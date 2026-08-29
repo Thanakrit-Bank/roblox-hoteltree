@@ -104,7 +104,7 @@ Config.HarvestAreaPerItem = 500   -- studs² ต่อ 1 harvestable/จุด (
 Config.HarvestMaxPerPlot  = 8     -- 🌾 เพดาน harvestable ต่อลานดรอป 1 แปลง (ลาน 100×50 = 5,000 studs² ÷ AreaPerItem 500 = 10 → ตัดที่ค่านี้)
 -- 🙌 ท่าถือของมือซ้าย (off-hand) — ใส่ asset id หลังอัปโหลด `ServerStorage.Animations.OffHandHold`
 --    (right-click ที่ KeyframeSequence → Save to Roblox → เอา id มาใส่ตรงนี้) · ว่าง = ไม่เล่นท่า (แขนห้อยตามปกติ)
-Config.OffHandHoldAnimId = "rbxassetid://77634930695764"   -- อัปโหลดจาก ServerStorage.Animations.OffHandHold (2026-08-23)
+Config.OffHandHoldAnimId = "rbxassetid://90148861923841"   -- อัปโหลดจาก ServerStorage.Animations.OffHandHold (2026-08-23)
 
 Config.HarvestPlotGrade   = 1     -- เกรดวัตถุดิบของลานประจำแปลง (ติดเป็น attribute Grade บน node — เผื่อแยกเกรดในอนาคต)
 Config.HarvestMinSpacing = 3      -- ช่องว่างเสริมนอกเหนือรัศมีจริงของแต่ละตัว (กันทับตามขนาดจริง: ต้นไม้~15 ดอก/แครอท~4)
