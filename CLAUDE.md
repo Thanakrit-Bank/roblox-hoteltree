@@ -100,6 +100,10 @@
 - **`Config.StartingCash = 100000000000` (100B) เป็นเงินของผู้เจ้าของเกมเอง — ห้ามเปลี่ยนเอง** (ผู้ใช้ปรับเป็น 100B เมื่อ 2026-08-07; เปลี่ยนได้เฉพาะเมื่อผู้ใช้สั่งตรงๆ)
 - **หยุด Play mode** ก่อนแก้ไฟล์ (แก้ไม่ได้ตอน Play — จะขึ้น "Edit datamodel is not available in Play mode")
 - **เตือนผู้ใช้ให้กด Ctrl+S** ทุกครั้งหลังจบงาน (การเปลี่ยนแปลงจาก MCP ต้อง save เอง)
+- 🔄 **เตือน "Update Repo" คู่กับ Ctrl+S ทุกครั้ง** (ผู้ใช้สั่ง 2026-08-23) — โค้ดที่แก้ผ่าน MCP อยู่แค่ในเพลส ต้อง export ขึ้น git ด้วย
+  - repo: **https://github.com/Thanakrit-Bank/roblox-hoteltree** (private) · remote `origin` ตั้งไว้แล้วที่ `E:\Roblox-Project\roblox-hoteltree`
+  - **วิธีอัปเดต (Claude ทำให้ได้เอง ~30 วินาที):** รัน `scripts/export_from_studio.py` เป็น background → `execute_luau` ให้ Studio POST ทุกสคริปต์มาที่ `http://127.0.0.1:34873/write` → ปิดเซิร์ฟเวอร์ → `git add -A && git commit && git push`
+  - **ไฟล์เพลส `place/HotelTree.rbxl` (Git LFS)** อัปเดตอัตโนมัติไม่ได้ — ผู้ใช้ต้อง `Ctrl+S` แล้ว `File → Save to File As...` ทับไฟล์เดิมเอง (จำเป็นเฉพาะตอนที่**แก้โมเดล/instance** ไม่ใช่แค่แก้โค้ด)
 - หลังแก้โค้ดทุกครั้ง เช็ค `loadstring(script.Source) ~= nil` เพื่อยืนยัน compile ผ่าน
 - **📋 ต้องแสดง "รายการที่ต้องทำในอนาคต" ท้ายทุกคำตอบที่จบงาน** — คู่กับการเตือน Ctrl+S เสมอ
   - อ่าน/อัปเดตรายการจริงที่ `PROJECT_HANDOFF.md` §4 (ที่เดียว เป็น source of truth)
