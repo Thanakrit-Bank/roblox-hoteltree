@@ -1,0 +1,25 @@
+# ---- Roblox ----
+*.rbxlx.lock
+*.rbxl.lock
+# ไฟล์เพลสสำรองอัตโนมัติของ Studio (ไม่ต้องเก็บ)
+AutoSaves/
+*.rbxl.bak
+*.rbxlx.bak
+
+# ---- เครื่องมือ ----
+.aftman/
+node_modules/
+__pycache__/
+*.pyc
+
+# ---- ระบบปฏิบัติการ / เอดิเตอร์ ----
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# ---- ของชั่วคราวจากงานพัฒนา ----
+scratch/
+tmp/
+*.log

@@ -1,0 +1,58 @@
+-- ตัวโหลดหลัก: บูต service + จัดการ lifecycle ผู้เล่น
+local Players = game:GetService("Players")
+local SSS = game:GetService("ServerScriptService")
+local Services = SSS:WaitForChild("Services")
+
+local DataService      = require(Services.DataService)
+local EconomyService   = require(Services.EconomyService)
+local PlotService      = require(Services.PlotService)
+local CharacterService = require(Services.CharacterService)
+local MaterialService  = require(Services.MaterialService)
+local CraftService     = require(Services.CraftService)
+local ToolService    = require(Services.ToolService)
+local GuestService   = require(Services.GuestService)
+local CloudService   = require(Services.CloudService)
+local ShopService    = require(Services.ShopService)
+
+DataService.Init()
+EconomyService.Init()
+PlotService.Init()
+CharacterService.Init()
+MaterialService.Init()
+CraftService.Init()
+ToolService.Init()
+GuestService.Init()
+CloudService.Init()
+ShopService.Init()
+
+-- เรียก fn แบบกันพัง: service ตัวใดตัวหนึ่ง error จะไม่ตัด service ถัดไป (โปรไฟล์โหลดมาแล้ว)
+local function safe(label, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then warn("[Main] "..label.." error: "..tostring(err)) end
+end
+
+local function onPlayerAdded(player)
+    local profile = DataService.Load(player)   -- ยิลด์: เริ่ม ProfileStore session
+    if not profile then return end             -- โหลดไม่สำเร็จ/ถูก kick
+    safe("AssignPlot", PlotService.AssignPlot, player, profile)
+    safe("Economy", EconomyService.OnPlayerReady, player, profile)
+    safe("Material", MaterialService.OnPlayerReady, player, profile)
+    safe("Craft", CraftService.OnPlayerReady, player, profile)
+    safe("Tool", ToolService.OnPlayerReady, player, profile)
+    safe("Guest", GuestService.OnPlayerReady, player, profile)
+    safe("Shop", ShopService.OnPlayerReady, player, profile)
+end
+
+local function onPlayerRemoving(player)
+    safe("EconomyLeaving", EconomyService.OnPlayerLeaving, player)
+    safe("ReleasePlot", PlotService.ReleasePlot, player)
+    DataService.Release(player)   -- ต้องรันเสมอ (เซฟ+ปลด session lock) — ไม่ห่อ pcall เพื่อให้ error โผล่ชัด
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(onPlayerRemoving)
+for _, p in ipairs(Players:GetPlayers()) do
+    task.spawn(onPlayerAdded, p)
+end
+
+print("[HotelTycoon] Server services started.")

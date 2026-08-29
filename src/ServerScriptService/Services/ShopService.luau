@@ -1,0 +1,237 @@
+-- ร้านค้า (Shop) + กระเป๋า (Bag)
+--   · ซื้อไอเทมจากโฟลเดอร์ workspace."ไอเทมขาย" (นิยามใน ShopDefs)
+--   · effect: heal / speed (กดใช้ หมดไป) · light / stamina / harvest (ถือไว้ มีผลตลอด)
+--   · อัปเกรดกระเป๋า: เพิ่ม cap ต่อชนิด + จำนวนช่องพก (Config.BagLevels)
+local Players = game:GetService("Players")
+local RS      = game:GetService("ReplicatedStorage")
+
+local Config       = require(RS.Modules.Config)
+local ShopDefs     = require(RS.Modules.ShopDefs)
+local NumberFormat = require(RS.Modules.NumberFormat)
+local DataService  = require(script.Parent.DataService)
+
+local Remotes = RS:WaitForChild("Remotes")
+local Notify              = Remotes:WaitForChild("Notify")
+local RequestBuyShopItem  = Remotes:WaitForChild("RequestBuyShopItem")
+local RequestBagUpgrade   = Remotes:WaitForChild("RequestBagUpgrade")
+local SyncShop            = Remotes:WaitForChild("SyncShop")
+local RequestShopSync     = Remotes:WaitForChild("RequestShopSync")
+
+local ShopService = {}
+local EconomyService, ToolService   -- lazy require (กัน circular)
+
+-- ---------- กระเป๋า ----------
+function ShopService.BagInfo(profile)
+    local lv = math.clamp(profile and profile.BagLevel or 1, 1, #Config.BagLevels)
+    return Config.BagLevels[lv], lv
+end
+
+-- เพดานต่อชนิด (ใช้ร่วมทั้งวัตถุดิบและไอเทมร้าน) — แทน Config.MaterialStackCap เดิม
+function ShopService.StackCap(profile)
+    local info = ShopService.BagInfo(profile)
+    return (info and info.cap) or Config.MaterialStackCap or 99
+end
+
+-- จำนวน "ชนิด" ที่พกติดตัวได้พร้อมกัน
+function ShopService.SlotCap(profile)
+    local info = ShopService.BagInfo(profile)
+    return (info and info.slots) or 8
+end
+
+function ShopService.PushSync(player)
+    local profile = DataService.Get(player); if not profile then return end
+    local info, lv = ShopService.BagInfo(profile)
+    local nxt = Config.BagLevels[lv + 1]
+    SyncShop:FireClient(player, {
+        Items    = profile.ShopItems or {},
+        BagLevel = lv,
+        BagCap   = info.cap,
+        BagSlots = info.slots,
+        NextCost = nxt and nxt.cost or nil,
+        NextCap  = nxt and nxt.cap or nil,
+        NextSlots= nxt and nxt.slots or nil,
+        OffHand  = profile.OffHand or false,   -- 🤚 ไอเทมในมือซ้าย (false = ว่าง — ส่ง nil ผ่าน remote ไม่ได้)
+    })
+end
+
+-- ---------- ซื้อ ----------
+local function buy(player, itemId)
+    local def = ShopDefs.Get(itemId); if not def then return end
+    local profile = DataService.Get(player); if not profile then return end
+    profile.ShopItems = profile.ShopItems or {}
+
+    local have = profile.ShopItems[itemId] or 0
+    local stackMax = math.min(def.stack or 1, ShopService.StackCap(profile))
+    if have >= stackMax then
+        Notify:FireClient(player, string.format("You already have the max %s (%d)", def.name, stackMax))
+        return
+    end
+    if (profile.Cash or 0) < def.price then
+        Notify:FireClient(player, "Not enough money (need $"..NumberFormat.Abbreviate(def.price)..")")
+        return
+    end
+    -- เครื่องมือ (stack 1) ซื้อซ้ำไม่ได้ — กันเสียเงินฟรี
+    profile.Cash -= def.price
+    profile.ShopItems[itemId] = have + 1
+
+    EconomyService = EconomyService or require(script.Parent.EconomyService)
+    ToolService    = ToolService    or require(script.Parent.ToolService)
+    EconomyService.PushSync(player)
+    ShopService.PushSync(player)
+    ToolService.Refresh(player)
+    Notify:FireClient(player, string.format("Bought %s for $%s", def.name, NumberFormat.Abbreviate(def.price)))
+end
+
+-- ---------- ใช้ไอเทม (consumable) ----------
+local speedUntil = {}    -- [userId] = os.clock() ที่ผลยาความเร็วหมด
+
+local function applyConsumable(player, def)
+    local char = player.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum then return false end
+    if def.effect == "heal" then
+        -- ใช้ได้เสมอ แม้เลือดเต็ม (ผู้ใช้สั่ง 2026-08-22) — เดิมบล็อกไว้ตอน HP เต็ม
+        hum.Health = math.min(hum.MaxHealth, hum.Health + (def.value or 50))
+        return true
+    elseif def.effect == "speed" then
+        -- 🔁 กินซ้ำได้ แต่ "ไม่ซ้อนทับ": ความเร็วคงที่ (ไม่บวกทบ) และเวลา **รีเซ็ตใหม่เต็ม** (ไม่สะสมต่อกัน)
+        --    client อ่าน SpeedBoost (คุมความเร็ว) + SpeedBoostUntil (นับถอยหลังโชว์เวลาที่เหลือ)
+        local dur = def.duration or 20
+        local until_ = os.clock() + dur
+        speedUntil[player.UserId] = until_
+        player:SetAttribute("SpeedBoost", def.value or 8)
+        player:SetAttribute("SpeedBoostLeft", dur)
+        task.spawn(function()
+            while player.Parent and speedUntil[player.UserId] == until_ do
+                local left = until_ - os.clock()
+                if left <= 0 then break end
+                player:SetAttribute("SpeedBoostLeft", math.ceil(left))
+                task.wait(0.25)
+            end
+            -- หมดเวลาเฉพาะเมื่อยังเป็นรอบล่าสุด (ถ้ากินซ้ำ until_ จะเปลี่ยน → รอบเก่าเลิกทำงานเงียบ ๆ)
+            if player.Parent and speedUntil[player.UserId] == until_ then
+                speedUntil[player.UserId] = nil
+                player:SetAttribute("SpeedBoost", 0)
+                player:SetAttribute("SpeedBoostLeft", 0)
+            end
+        end)
+        return true
+    end
+    return false
+end
+
+local function use(player, itemId)
+    local def = ShopDefs.Get(itemId); if not def then return end
+    if def.kind ~= "consumable" then return end   -- equip = ถือแล้วมีผลเอง ไม่ต้องกดใช้
+    local profile = DataService.Get(player); if not profile then return end
+    local have = (profile.ShopItems or {})[itemId] or 0
+    if have <= 0 then return end
+    if not applyConsumable(player, def) then return end
+
+    profile.ShopItems[itemId] = have - 1
+    if profile.ShopItems[itemId] <= 0 then profile.ShopItems[itemId] = nil end
+    ToolService = ToolService or require(script.Parent.ToolService)
+    ShopService.PushSync(player)
+    ToolService.Refresh(player)
+    Notify:FireClient(player, "Used "..def.name)
+end
+
+-- ---------- อัปเกรดกระเป๋า ----------
+local function upgradeBag(player)
+    local profile = DataService.Get(player); if not profile then return end
+    local _, lv = ShopService.BagInfo(profile)
+    local nxt = Config.BagLevels[lv + 1]
+    if not nxt then
+        Notify:FireClient(player, "🎒 Bag is already at max level")
+        return
+    end
+    if (profile.Cash or 0) < nxt.cost then
+        Notify:FireClient(player, "Not enough money (need $"..NumberFormat.Abbreviate(nxt.cost)..")")
+        return
+    end
+    profile.Cash -= nxt.cost
+    profile.BagLevel = lv + 1
+
+    EconomyService = EconomyService or require(script.Parent.EconomyService)
+    ToolService    = ToolService    or require(script.Parent.ToolService)
+    EconomyService.PushSync(player)
+    ShopService.PushSync(player)
+    ToolService.Refresh(player)
+    Notify:FireClient(player, string.format("🎒 Bag upgraded to Lv.%d — stack %d, %d slots", lv + 1, nxt.cap, nxt.slots))
+end
+
+-- ---------- effect ของไอเทมที่ "ถือไว้" ----------
+-- โบนัสเก็บวัตถุดิบ (จอบ/ขวาน) — MaterialService เรียกตอนเก็บ
+function ShopService.HarvestMultiplier(player, matId)
+    local profile = DataService.Get(player); if not profile then return 1 end
+    local items = profile.ShopItems or {}
+    local group = ShopDefs.MaterialGroup[matId]
+    local char = player.Character
+    local held = char and char:FindFirstChildOfClass("Tool")
+    local offId = player:GetAttribute("OffHandItem")   -- 🤚 ถือมือซ้ายก็ได้โบนัสเท่ากัน (แค่กดใช้ไม่ได้)
+    local mult = 1
+    for id, count in pairs(items) do
+        local def = ShopDefs.Get(id)
+        if def and count > 0 and def.effect == "harvest" and def.group == group then
+            -- ต้อง "ถืออยู่" เท่านั้นถึงได้โบนัส — มือขวา (Tool) หรือมือซ้าย (off-hand)
+            if (held and held:GetAttribute("ShopItemId") == id) or offId == id then
+                mult = math.max(mult, def.value or 2)
+            end
+        end
+    end
+    return mult
+end
+
+-- ให้ ToolService เรียกได้ตอนผู้เล่นกดใช้ไอเทมจากมือ (Tool.Activated)
+function ShopService.UseItem(player, itemId)
+    use(player, itemId)
+end
+
+function ShopService.Init()
+    RequestBuyShopItem.OnServerEvent:Connect(function(player, itemId)
+        if type(itemId) == "string" then buy(player, itemId) end
+    end)
+    RequestBagUpgrade.OnServerEvent:Connect(function(player) upgradeBag(player) end)
+    -- client ขอ sync เอง หลังต่อ handler เสร็จ (กัน push ตอน join หลุด — pattern เดียวกับ RequestRoomSync)
+    RequestShopSync.OnServerEvent:Connect(function(player) ShopService.PushSync(player) end)
+
+    -- โคลนโมเดลไอเทมขายไปเก็บที่ ReplicatedStorage.ShopModels (ToolService/UI ใช้ทำภาพ)
+    local src = workspace:FindFirstChild("ไอเทมขาย")
+    local dst = RS:FindFirstChild("ShopModels")
+    if dst then dst:Destroy() end
+    dst = Instance.new("Folder"); dst.Name = "ShopModels"; dst.Parent = RS
+    if src then
+        for _, c in ipairs(src:GetChildren()) do
+            local cl = c:Clone()
+            for _, d in ipairs(cl:GetDescendants()) do
+                if d:IsA("BasePart") then d.Anchored = false; d.CanCollide = false end
+            end
+            if cl:IsA("BasePart") then cl.Anchored = false; cl.CanCollide = false end
+            cl.Parent = dst
+        end
+    end
+    -- 🪄 FlyingCarpet: เอาเฉพาะ "ชิ้นส่วน" ไปทำไอคอน (ตัว Tool จริงเก็บที่ ServerStorage — ToolService clone ไปใช้)
+    local carpetSrc = workspace:FindFirstChild("FlyingCarpet")
+                   or game:GetService("StarterPack"):FindFirstChild("FlyingCarpet")
+                   or game:GetService("ServerStorage"):FindFirstChild("FlyingCarpet")
+    if carpetSrc and not dst:FindFirstChild("FlyingCarpet") then
+        local icon = Instance.new("Model")
+        icon.Name = "FlyingCarpet"
+        for _, d in ipairs(carpetSrc:GetChildren()) do
+            if d:IsA("BasePart") then
+                local p = d:Clone()
+                p.Anchored = false; p.CanCollide = false; p.Transparency = 0
+                p.Parent = icon
+            end
+        end
+        if #icon:GetChildren() > 0 then icon.Parent = dst else icon:Destroy() end
+    end
+
+    Players.PlayerRemoving:Connect(function(p) speedUntil[p.UserId] = nil end)
+end
+
+function ShopService.OnPlayerReady(player)
+    ShopService.PushSync(player)
+end
+
+return ShopService
