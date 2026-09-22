@@ -9,16 +9,28 @@ local Config       = require(RS.Modules.Config)
 local ShopDefs     = require(RS.Modules.ShopDefs)
 local NumberFormat = require(RS.Modules.NumberFormat)
 local DataService  = require(script.Parent.DataService)
+local RateLimit    = require(RS.Modules.RateLimit)   -- 🛡️ กันยิง remote รัว (ตัวกลางตัวเดียวทั้งเกม)
 
-local Remotes = RS:WaitForChild("Remotes")
-local Notify              = Remotes:WaitForChild("Notify")
-local RequestBuyShopItem  = Remotes:WaitForChild("RequestBuyShopItem")
-local RequestBagUpgrade   = Remotes:WaitForChild("RequestBagUpgrade")
-local SyncShop            = Remotes:WaitForChild("SyncShop")
-local RequestShopSync     = Remotes:WaitForChild("RequestShopSync")
+-- 📮 remote ทุกตัวผ่านตัวห่อกลาง — timeout+warn อยู่ใน Modules.Remotes จุดเดียว (โมดูลนี้ใช้ได้ทั้ง client/server)
+-- ⏱ timeout 10 วิ อยู่ในตัวห่อ: หาไม่เจอ → warn ชื่อ remote + บรรทัดผู้เรียก แล้วคืน nil (ไม่ค้างเงียบ)
+local Remotes = require(RS.Modules.Remotes)
+local Notify              = Remotes.get("Notify")
+local RequestBuyShopItem  = Remotes.get("RequestBuyShopItem")
+local RequestBagUpgrade   = Remotes.get("RequestBagUpgrade")
+local SyncShop            = Remotes.get("SyncShop")
+local RequestShopSync     = Remotes.get("RequestShopSync")
+if not (Notify and RequestBuyShopItem and RequestBagUpgrade and SyncShop and RequestShopSync) then
+    -- ห้าม error ตรงนี้: Main require โมดูลนี้แบบไม่ห่อ pcall — พังที่นี่คือ service ที่เหลือไม่ได้บูตด้วย
+    warn("[ShopService] remote ที่จำเป็นไม่ครบ — เฉพาะฟีเจอร์ที่ใช้ remote ตัวที่หายจะถูกปิด (Remotes.get บอกชื่อไว้ข้างบนแล้ว)")
+end
 
 local ShopService = {}
 local EconomyService, ToolService   -- lazy require (กัน circular)
+
+-- ข้อความเด้งหาผู้เล่น — Notify หายไปไม่ควรทำให้การซื้อ/อัปเกรดพังทั้งระบบ (แค่ไม่มีข้อความ)
+local function notify(player, text)
+    if Notify then Notify:FireClient(player, text) end
+end
 
 -- ---------- กระเป๋า ----------
 function ShopService.BagInfo(profile)
@@ -26,10 +38,11 @@ function ShopService.BagInfo(profile)
     return Config.BagLevels[lv], lv
 end
 
--- เพดานต่อชนิด (ใช้ร่วมทั้งวัตถุดิบและไอเทมร้าน) — แทน Config.MaterialStackCap เดิม
+-- เพดานต่อชนิด (ใช้ร่วมทั้งวัตถุดิบและไอเทมร้าน) — มาจาก Config.BagLevels[lv].cap ทางเดียว
+-- 99 = กันเหนียวเฉยๆ กรณี BagLevels พัง (Config.MaterialStackCap ถูกลบทิ้งแล้ว 2026-09-18 — ไม่มีผู้อ่านอื่น)
 function ShopService.StackCap(profile)
     local info = ShopService.BagInfo(profile)
-    return (info and info.cap) or Config.MaterialStackCap or 99
+    return (info and info.cap) or 99
 end
 
 -- จำนวน "ชนิด" ที่พกติดตัวได้พร้อมกัน
@@ -42,6 +55,7 @@ function ShopService.PushSync(player)
     local profile = DataService.Get(player); if not profile then return end
     local info, lv = ShopService.BagInfo(profile)
     local nxt = Config.BagLevels[lv + 1]
+    if not SyncShop then return end
     SyncShop:FireClient(player, {
         Items    = profile.ShopItems or {},
         BagLevel = lv,
@@ -63,11 +77,11 @@ local function buy(player, itemId)
     local have = profile.ShopItems[itemId] or 0
     local stackMax = math.min(def.stack or 1, ShopService.StackCap(profile))
     if have >= stackMax then
-        Notify:FireClient(player, string.format("You already have the max %s (%d)", def.name, stackMax))
+        notify(player, string.format("You already have the max %s (%d)", def.name, stackMax))
         return
     end
     if (profile.Cash or 0) < def.price then
-        Notify:FireClient(player, "Not enough money (need $"..NumberFormat.Abbreviate(def.price)..")")
+        notify(player, "Not enough money (need $"..NumberFormat.Abbreviate(def.price)..")")
         return
     end
     -- เครื่องมือ (stack 1) ซื้อซ้ำไม่ได้ — กันเสียเงินฟรี
@@ -79,7 +93,7 @@ local function buy(player, itemId)
     EconomyService.PushSync(player)
     ShopService.PushSync(player)
     ToolService.Refresh(player)
-    Notify:FireClient(player, string.format("Bought %s for $%s", def.name, NumberFormat.Abbreviate(def.price)))
+    notify(player, string.format("Bought %s for $%s", def.name, NumberFormat.Abbreviate(def.price)))
 end
 
 -- ---------- ใช้ไอเทม (consumable) ----------
@@ -133,7 +147,7 @@ local function use(player, itemId)
     ToolService = ToolService or require(script.Parent.ToolService)
     ShopService.PushSync(player)
     ToolService.Refresh(player)
-    Notify:FireClient(player, "Used "..def.name)
+    notify(player, "Used "..def.name)
 end
 
 -- ---------- อัปเกรดกระเป๋า ----------
@@ -142,11 +156,11 @@ local function upgradeBag(player)
     local _, lv = ShopService.BagInfo(profile)
     local nxt = Config.BagLevels[lv + 1]
     if not nxt then
-        Notify:FireClient(player, "🎒 Bag is already at max level")
+        notify(player, "🎒 Bag is already at max level")
         return
     end
     if (profile.Cash or 0) < nxt.cost then
-        Notify:FireClient(player, "Not enough money (need $"..NumberFormat.Abbreviate(nxt.cost)..")")
+        notify(player, "Not enough money (need $"..NumberFormat.Abbreviate(nxt.cost)..")")
         return
     end
     profile.Cash -= nxt.cost
@@ -157,7 +171,7 @@ local function upgradeBag(player)
     EconomyService.PushSync(player)
     ShopService.PushSync(player)
     ToolService.Refresh(player)
-    Notify:FireClient(player, string.format("🎒 Bag upgraded to Lv.%d — stack %d, %d slots", lv + 1, nxt.cap, nxt.slots))
+    notify(player, string.format("🎒 Bag upgraded to Lv.%d — stack %d, %d slots", lv + 1, nxt.cap, nxt.slots))
 end
 
 -- ---------- effect ของไอเทมที่ "ถือไว้" ----------
@@ -188,12 +202,25 @@ function ShopService.UseItem(player, itemId)
 end
 
 function ShopService.Init()
-    RequestBuyShopItem.OnServerEvent:Connect(function(player, itemId)
-        if type(itemId) == "string" then buy(player, itemId) end
-    end)
-    RequestBagUpgrade.OnServerEvent:Connect(function(player) upgradeBag(player) end)
+    -- remote หายตัวไหน ปิดเฉพาะฟีเจอร์ที่ใช้ตัวนั้น ไม่ลากทั้ง service ตกไปด้วย
+    if RequestBuyShopItem then
+        RequestBuyShopItem.OnServerEvent:Connect(function(player, itemId)
+            if not RateLimit.check(player, "BuyShopItem", RateLimit.Action) then return end
+            if type(itemId) == "string" then buy(player, itemId) end
+        end)
+    end
+    if RequestBagUpgrade then
+        RequestBagUpgrade.OnServerEvent:Connect(function(player)
+            if RateLimit.check(player, "BagUpgrade", RateLimit.Action) then upgradeBag(player) end
+        end)
+    end
     -- client ขอ sync เอง หลังต่อ handler เสร็จ (กัน push ตอน join หลุด — pattern เดียวกับ RequestRoomSync)
-    RequestShopSync.OnServerEvent:Connect(function(player) ShopService.PushSync(player) end)
+    if RequestShopSync then
+        RequestShopSync.OnServerEvent:Connect(function(player)
+            -- ⏱ 1 วิ: ตอบด้วยการ serialize รายการของร้านทั้งก้อน — client ขอแค่ตอนเปิดร้าน/ตอนพร้อม
+            if RateLimit.check(player, "ShopSync", RateLimit.Sync) then ShopService.PushSync(player) end
+        end)
+    end
 
     -- โคลนโมเดลไอเทมขายไปเก็บที่ ReplicatedStorage.ShopModels (ToolService/UI ใช้ทำภาพ)
     local src = workspace:FindFirstChild("ไอเทมขาย")

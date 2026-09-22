@@ -1,7 +1,13 @@
 -- ตัวโหลดหลัก: บูต service + จัดการ lifecycle ผู้เล่น
 local Players = game:GetService("Players")
 local SSS = game:GetService("ServerScriptService")
-local Services = SSS:WaitForChild("Services")
+-- ⏱ WaitForChild มี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local Services = SSS:WaitForChild("Services", WAIT)
+if not Services then
+    warn(("[Main] ไม่พบ ServerScriptService.Services ภายใน %d วิ — หยุดการบูตบริการ"):format(WAIT))
+    return
+end
 
 local DataService      = require(Services.DataService)
 local EconomyService   = require(Services.EconomyService)

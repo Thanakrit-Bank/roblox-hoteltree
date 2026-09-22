@@ -2,20 +2,50 @@ local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local PPS = game:GetService("ProximityPromptService")
 local UIS = game:GetService("UserInputService")
-local Modules = RS:WaitForChild("Modules")
-local MaterialDefs = require(Modules:WaitForChild("MaterialDefs"))
-local RoomDefs = require(Modules:WaitForChild("RoomDefs"))
-local RoomCraftDefs = require(Modules:WaitForChild("RoomCraftDefs"))
-local NumberFormat = require(Modules:WaitForChild("NumberFormat"))
-local Remotes = RS:WaitForChild("Remotes")
-local RequestCraft = Remotes:WaitForChild("RequestCraft")
-local SyncInventory = Remotes:WaitForChild("SyncInventory")
-local SyncRoomItems = Remotes:WaitForChild("SyncRoomItems")
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[CraftController] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
+
+local Modules = waitFor(RS, "Modules")
+local RemotesM = waitFor(Modules, "Remotes")
+local MaterialDefsM = waitFor(Modules, "MaterialDefs")
+local RoomDefsM = waitFor(Modules, "RoomDefs")
+local RoomCraftDefsM = waitFor(Modules, "RoomCraftDefs")
+local NumberFormatM = waitFor(Modules, "NumberFormat")
+local UILifeM = waitFor(Modules, "UILifecycle")   -- 🔁 ตัวช่วยปิด UI ตอนตาย/เกิดใหม่ (ไม่มีก็ยังเปิดหน้าคราฟต์ได้)
+if not (RemotesM and MaterialDefsM and RoomDefsM and RoomCraftDefsM and NumberFormatM) then
+    warn("[CraftController] โมดูลที่จำเป็นไม่ครบ — หยุดทำงาน (หน้าคราฟต์จะไม่เปิด)")
+    return
+end
+
+-- 📮 remote ทุกตัวผ่านตัวห่อกลาง — timeout+warn อยู่ใน Modules.Remotes จุดเดียว
+local Remotes = require(RemotesM)
+local RequestCraft = Remotes.get("RequestCraft")
+local SyncInventory = Remotes.get("SyncInventory")
+local SyncRoomItems = Remotes.get("SyncRoomItems")
+-- 💰 ยอดเงินสด — แบบเดียวกับ RoomManageController · ไม่บังคับ: ไม่มี remote นี้หน้าคราฟก็ยังเปิดได้ (server ยังกันเงินไม่พออยู่ดี)
+local SyncData = Remotes.get("SyncData")
+if not (RequestCraft and SyncInventory and SyncRoomItems) then
+    warn("[CraftController] remote ที่จำเป็นไม่ครบ — หยุดทำงาน (หน้าคราฟต์จะไม่เปิด)")
+    return
+end
+local MaterialDefs = require(MaterialDefsM)
+local RoomDefs = require(RoomDefsM)
+local RoomCraftDefs = require(RoomCraftDefsM)
+local NumberFormat = require(NumberFormatM)
+local UILifecycle = UILifeM and require(UILifeM)
 
 local player = Players.LocalPlayer
 local gui = script.Parent
 
 local mats, roomItems = {}, {}
+local currentCash = 0   -- 💰 ยอดเงินสดล่าสุดจาก SyncData — ใช้เทียบกับ RoomCraftDefs.cash
 local detailGrade = nil
 
 local COL = {
@@ -23,29 +53,58 @@ local COL = {
     green = Color3.fromRGB(70,170,90), gray = Color3.fromRGB(90,96,110),
 }
 
-local function affordable(recipe)
+-- แยกเงื่อนไข 2 ตัว เพื่อระบายสีได้ถูกบรรทัด (วัตถุดิบพอแต่เงินไม่พอ = แดงเฉพาะบรรทัดเงิน)
+local function affordMats(recipe)
     for matId, amt in pairs(recipe.cost) do if (mats[matId] or 0) < amt then return false end end
     return true
 end
+local function affordCash(recipe)
+    if not SyncData then return true end   -- ไม่รู้ยอดเงิน = ไม่บล็อกฝั่ง client (server เช็คซ้ำอยู่แล้ว)
+    return currentCash >= (recipe.cash or 0)
+end
+local function affordable(recipe)
+    return affordMats(recipe) and affordCash(recipe)
+end
 local function costStr(recipe)
     local parts={}
-    for matId, amt in pairs(recipe.cost) do
-        local m=MaterialDefs.Get(matId); parts[#parts+1]=string.format("%s %d (have %d)", m and m.name or matId, amt, mats[matId] or 0)
+    for _, m in ipairs(MaterialDefs.List) do   -- เรียงตาม MaterialDefs (pairs สลับลำดับได้)
+        local amt = recipe.cost[m.id]
+        if amt then parts[#parts+1]=string.format("%s %d (have %d)", m.name, amt, mats[m.id] or 0) end
     end
     return table.concat(parts, ", ")
+end
+-- 💰 บรรทัดต้นทุนเงินสด — สูตรที่ไม่มี cash (หรือ cash = 0) คืน nil = ไม่ขึ้นบรรทัดนี้เลย
+local function cashStr(recipe)
+    local c = recipe.cash or 0
+    if c <= 0 then return nil end
+    local color = affordCash(recipe) and "#78dc96" or "#e06b6b"
+    if not SyncData then
+        return string.format('<font color="#c8cdd8">Money: $%s</font>', NumberFormat.Abbreviate(c))
+    end
+    return string.format('<font color="%s">Money: $%s (have $%s)</font>', color,
+        NumberFormat.Abbreviate(c), NumberFormat.Abbreviate(currentCash))
+end
+-- จำนวนห้องเกรดนี้ที่มี — key จริงคือ "<grade>_<modelId>" (หลายแบบต่อเกรด) จึงต้องรวมทุก key
+local function ownedOf(grade)
+    local prefix, n = grade.."_", 0
+    for key, c in pairs(roomItems) do if key:sub(1, #prefix)==prefix then n+=c end end
+    return n
 end
 local function detailFor(grade)
     local recipe=RoomCraftDefs.Get(grade); local def=RoomDefs.Get(grade)
     if not recipe or not def then return end
     local ok=affordable(recipe)
-    local costColor = ok and "#78dc96" or "#e06b6b"
+    local costColor = affordMats(recipe) and "#78dc96" or "#e06b6b"
+    local lines = {
+        string.format("Income +$%s/s", NumberFormat.Abbreviate(def.income)),
+        string.format('<font color="%s">Cost: %s</font>', costColor, costStr(recipe)),
+    }
+    local cash = cashStr(recipe)
+    if cash then lines[#lines+1] = cash end
+    lines[#lines+1] = string.format("Owned: %d", ownedOf(grade))
     return {
         title=def.name, color=def.color, grade=grade, affordable=ok,
-        rich = table.concat({
-            string.format("Income +$%s/s", NumberFormat.Abbreviate(def.income)),
-            string.format('<font color="%s">Cost: %s</font>', costColor, costStr(recipe)),
-            string.format("Owned: %d", roomItems[tostring(grade)] or 0),
-        }, "\n"),
+        rich = table.concat(lines, "\n"),
     }
 end
 
@@ -78,11 +137,16 @@ do local g=Instance.new("UIGridLayout"); g.CellSize=UDim2.fromOffset(104,118); g
 local footer = Instance.new("TextLabel")
 footer.AnchorPoint=Vector2.new(0.5,1); footer.Position=UDim2.new(0.5,0,1,0); footer.Size=UDim2.new(1,0,0,18); footer.BackgroundTransparency=1
 footer.Font=Enum.Font.Gotham; footer.TextScaled=true; footer.TextColor3=Color3.fromRGB(150,155,170)
-footer.Text="Hover/hold a room to see its recipe, then craft"; footer.Parent=panel
+footer.Text="Hover to preview · click (or hold) a room to pin it, then craft"; footer.Parent=panel
 do local cc=Instance.new("UITextSizeConstraint"); cc.MaxTextSize=12; cc.Parent=footer end
 
 -- ===== detail popup (เลเยอร์แยก เหมือน InventoryUI) =====
-local detailLayer = Instance.new("ScreenGui"); detailLayer.Name="CraftDetailLayer"; detailLayer.ResetOnSpawn=false; detailLayer.DisplayOrder=905; detailLayer.Parent=player:WaitForChild("PlayerGui")
+local playerGui = waitFor(player, "PlayerGui")
+if not playerGui then
+    warn("[CraftController] ไม่พบ PlayerGui — หยุดทำงาน")
+    return
+end
+local detailLayer = Instance.new("ScreenGui"); detailLayer.Name="CraftDetailLayer"; detailLayer.ResetOnSpawn=false; detailLayer.DisplayOrder=905; detailLayer.Parent=playerGui
 local backdrop = Instance.new("TextButton"); backdrop.Size=UDim2.fromScale(1,1); backdrop.BackgroundColor3=Color3.new(0,0,0); backdrop.BackgroundTransparency=0.45; backdrop.Text=""; backdrop.AutoButtonColor=false; backdrop.Visible=false; backdrop.Parent=detailLayer
 local popup = Instance.new("Frame"); popup.Name="Detail"; popup.AnchorPoint=Vector2.new(0.5,1); popup.Position=UDim2.new(0.5,0,0.84,0)
 popup.Size=UDim2.fromOffset(380,112); popup.BackgroundColor3=Color3.fromRGB(34,37,47); popup.BorderSizePixel=0; popup.Visible=false; popup.Parent=detailLayer
@@ -100,24 +164,30 @@ local dCraft=Instance.new("TextButton"); dCraft.AnchorPoint=Vector2.new(1,1); dC
 dCraft.Font=Enum.Font.GothamBold; dCraft.TextScaled=true; dCraft.TextColor3=Color3.new(1,1,1); dCraft.BackgroundColor3=COL.green; dCraft.Text="Craft"; dCraft.BorderSizePixel=0; dCraft.Parent=popup
 do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,8); c.Parent=dCraft
    local cc=Instance.new("UITextSizeConstraint"); cc.MaxTextSize=15; cc.Parent=dCraft end
+-- ปุ่มปิดหน้าที่ปักด้วยเมาส์ (ปักด้วยการกดค้างบนจอสัมผัสยังปิดด้วย backdrop เหมือนเดิม)
+local dClose=Instance.new("TextButton"); dClose.Name="Unpin"; dClose.AnchorPoint=Vector2.new(1,0); dClose.Position=UDim2.new(1,0,0,0); dClose.Size=UDim2.fromOffset(22,22)
+dClose.Font=Enum.Font.GothamBold; dClose.Text="X"; dClose.TextSize=13; dClose.TextColor3=Color3.new(1,1,1); dClose.BackgroundColor3=Color3.fromRGB(180,60,60); dClose.BorderSizePixel=0; dClose.Visible=false; dClose.Parent=popup
+do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,6); c.Parent=dClose end
 
-local detailPinned, hideTok = false, 0
+-- pinByMouse: ปักด้วยคลิกเมาส์ → ไม่มี backdrop (ให้คลิกช่องอื่นเพื่อสลับได้) + มีปุ่ม X · ปักด้วยกดค้าง (touch) = backdrop เหมือนเดิม
+local detailPinned, pinByMouse, hideTok = false, false, 0
 local hoverGrade, overPopup = nil, false
-local function hideDetail() popup.Visible=false; backdrop.Visible=false; detailPinned=false; detailGrade=nil end
+local function hideDetail() popup.Visible=false; backdrop.Visible=false; dClose.Visible=false; detailPinned=false; pinByMouse=false; detailGrade=nil end
 local function scheduleHide() hideTok+=1; local t=hideTok; task.delay(0.12, function() if hideTok==t and not detailPinned and not hoverGrade and not overPopup then hideDetail() end end) end
-local function showDetail(grade, pinned)
+local function showDetail(grade, pinned, byMouse)
     local d=detailFor(grade); if not d then return end
-    detailGrade=grade; detailPinned = pinned and true or false
+    detailGrade=grade; detailPinned = pinned and true or false; pinByMouse = detailPinned and byMouse and true or false
     dSw.BackgroundColor3=d.color; popStroke.Color=d.color
     dTitle.Text="🏠  "..d.title
     dLines.Text=d.rich
     if d.affordable then dCraft.BackgroundColor3=COL.green; dCraft.AutoButtonColor=true; dCraft.Active=true
     else dCraft.BackgroundColor3=COL.gray; dCraft.AutoButtonColor=false; dCraft.Active=false end
-    backdrop.Visible=detailPinned; popup.Visible=true
+    backdrop.Visible=detailPinned and not pinByMouse; dClose.Visible=pinByMouse; popup.Visible=true
 end
 popup.MouseEnter:Connect(function() overPopup=true; hideTok+=1 end)
 popup.MouseLeave:Connect(function() overPopup=false; if not detailPinned then scheduleHide() end end)
 backdrop.MouseButton1Click:Connect(hideDetail)
+dClose.MouseButton1Click:Connect(hideDetail)
 dCraft.MouseButton1Click:Connect(function()
     if detailGrade and dCraft.Active then RequestCraft:FireServer(detailGrade) end
 end)
@@ -141,12 +211,16 @@ local function makeCell(order, grade)
     badge.Font=Enum.Font.GothamBold; badge.TextSize=12; badge.TextColor3=Color3.fromRGB(120,220,150); badge.Text=""; badge.Parent=cell
     do local cc=Instance.new("UICorner"); cc.CornerRadius=UDim.new(0,6); cc.Parent=badge end
 
-    cell.MouseEnter:Connect(function() cell.BackgroundColor3=COL.cardHover; if not press then hoverGrade=grade; showDetail(grade, false) end end)
+    -- ปักอยู่ = hover ช่องอื่นไม่เปลี่ยนหน้า (เดิมลากเมาส์จาก F ไปปุ่ม Craft ผ่านช่อง B แล้วหน้าเปลี่ยนเป็น B)
+    cell.MouseEnter:Connect(function() cell.BackgroundColor3=COL.cardHover; if not press then hoverGrade=grade; if not detailPinned then showDetail(grade, false) end end end)
     cell.MouseLeave:Connect(function() cell.BackgroundColor3=COL.card; if hoverGrade==grade then hoverGrade=nil end; scheduleHide() end)
     cell.InputBegan:Connect(function(inp)
         if inp.UserInputType==Enum.UserInputType.Touch then
             press=grade; lpToken+=1; local myTok=lpToken
             task.delay(0.35, function() if press==grade and lpToken==myTok then showDetail(grade, true) end end)
+        elseif inp.UserInputType==Enum.UserInputType.MouseButton1 then
+            -- คลิกเมาส์: ช่องเดิมที่ปักอยู่ = เลิกปัก · ช่องอื่น = ปักช่องใหม่
+            if detailPinned and detailGrade==grade then hideDetail() else showDetail(grade, true, true) end
         end
     end)
     return { cell=cell, badge=badge }
@@ -161,23 +235,41 @@ end)
 
 local function refreshCells()
     for grade, c in pairs(cells) do
-        local n = roomItems[tostring(grade)] or 0
+        local n = ownedOf(grade)
         c.badge.Text = n>0 and ("x"..n) or ""
+        c.badge.Visible = n>0   -- ไม่มีห้อง = ซ่อน badge (เดิมค้างเป็นกล่องดำว่าง)
     end
 end
 
-closeBtn.MouseButton1Click:Connect(function() panel.Visible=false; hideDetail() end)
+local function closePanel() panel.Visible=false; hideDetail() end
+closeBtn.MouseButton1Click:Connect(closePanel)
+
+-- 💀 ตาย/เกิดใหม่ = ปิดเอง (ScreenGui ตั้ง ResetOnSpawn = false จึงไม่ปิดให้) — detail layer อยู่ใน hideDetail แล้ว
+if UILifecycle then UILifecycle.bindClose(closePanel) end
 
 SyncInventory.OnClientEvent:Connect(function(t) if type(t)=="table" then mats=t
-    if panel.Visible then refreshCells(); if detailGrade then showDetail(detailGrade, detailPinned) end end end end)
+    if panel.Visible then refreshCells(); if detailGrade then showDetail(detailGrade, detailPinned, pinByMouse) end end end end)
 SyncRoomItems.OnClientEvent:Connect(function(t) if type(t)=="table" then roomItems=t
-    if panel.Visible then refreshCells(); if detailGrade then showDetail(detailGrade, detailPinned) end end end end)
+    if panel.Visible then refreshCells(); if detailGrade then showDetail(detailGrade, detailPinned, pinByMouse) end end end end)
+-- 💰 ยอดเงินเปลี่ยน → รีเฟรชหน้าคราฟด้วย (ปุ่ม Craft เปิด/ปิดตามเงินที่มีจริง)
+if SyncData then
+    SyncData.OnClientEvent:Connect(function(d) if type(d)=="table" and d.Cash then currentCash=d.Cash
+        if panel.Visible then refreshCells(); if detailGrade then showDetail(detailGrade, detailPinned, pinByMouse) end end end end)
+end
 
 PPS.PromptTriggered:Connect(function(prompt)
-    if prompt.Name=="CraftPrompt" then panel.Visible=true; refreshCells() end
+    if prompt.Name~="CraftPrompt" then return end
+    -- เปิดได้เฉพาะโต๊ะในแปลงตัวเอง (server เช็คเจ้าของ+ระยะซ้ำอีกชั้นตอนคราฟ)
+    local plots = workspace:FindFirstChild("Plots")
+    local plot = prompt.Parent
+    while plot and plot.Parent ~= plots do plot = plot.Parent end
+    if not plot or plot:GetAttribute("OwnerId") ~= player.UserId then return end
+    panel.Visible=true; refreshCells()
 end)
 
 
 -- ขอ sync คลังห้องตอนพร้อม (กัน push แรกตอน join หลุด → hotbar โชว์ x0)
-local RequestRoomSync = Remotes:WaitForChild("RequestRoomSync")
-task.defer(function() RequestRoomSync:FireServer() end)
+local RequestRoomSync = Remotes.get("RequestRoomSync")
+if RequestRoomSync then
+    task.defer(function() RequestRoomSync:FireServer() end)
+end

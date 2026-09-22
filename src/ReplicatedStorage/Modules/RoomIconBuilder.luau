@@ -1,7 +1,11 @@
 -- สร้าง ViewportFrame แสดงโมเดลห้องจริงเป็นไอคอน (ใช้ร่วมกันทั้ง InventoryUI/RollUI)
 local RoomIconBuilder = {}
 local RS = game:GetService("ReplicatedStorage")
-local RoomModelsFolder = RS:WaitForChild("RoomModels")
+-- ⏱ timeout 10 วิ — โมดูลนี้ถูก require จาก controller ฝั่ง client หลายตัว ถ้าค้างตรงนี้ UI ดับทั้งเกม
+local RoomModelsFolder = RS:WaitForChild("RoomModels", 10)
+if not RoomModelsFolder then
+    warn("[RoomIconBuilder] ไม่พบ ReplicatedStorage.RoomModels ภายใน 10 วิ — ไอคอนห้องจะว่าง (PlotService.Init เป็นคนสร้างโฟลเดอร์นี้)")
+end
 
 -- ทิศ "ด้านหน้า" ของโมเดล = จากศูนย์กลาง → ชิ้น "ประตู" (snap เข้าแกน 90° ให้ตรงกับ PlotService.computeDoorAngle)
 -- คืน Vector3 แนวราบ (XZ) หรือ nil ถ้าหาประตูไม่เจอ/ใกล้ศูนย์กลางเกินไป
@@ -46,6 +50,7 @@ end
 local modelCache = {}
 local function getModel(modelId)
     if modelId and modelCache[modelId] then return modelCache[modelId] end
+    if not RoomModelsFolder then return nil end   -- ไม่มีโฟลเดอร์ — คืน nil ให้ไอคอนว่าง แทนที่จะ error
     local m = modelId and RoomModelsFolder:FindFirstChild(modelId)
     if not m then m = RoomModelsFolder:GetChildren()[1] end  -- fallback กัน modelId ไม่พบ
     if m and modelId then modelCache[modelId] = m end

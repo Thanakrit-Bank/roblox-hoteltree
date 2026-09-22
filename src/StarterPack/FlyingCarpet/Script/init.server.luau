@@ -1,10 +1,26 @@
 Tool = script.Parent
-Handle = Tool:WaitForChild("Handle")
+
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+	local inst = parent and parent:WaitForChild(name, WAIT)
+	if not inst then
+		warn(("[FlyingCarpet] ไม่พบ %s.%s ภายใน %d วิ"):format(parent and parent:GetFullName() or "nil", name, WAIT))
+	end
+	return inst
+end
+
+Handle = waitFor(Tool, "Handle")
 
 Players = game:GetService("Players")
 Debris = game:GetService("Debris")
 
-RemovalMonitor = script:WaitForChild("RemovalMonitor")
+RemovalMonitor = waitFor(script, "RemovalMonitor")
+
+if not (Handle and RemovalMonitor) then
+	warn("[FlyingCarpet] ชิ้นส่วนที่จำเป็นไม่ครบ — หยุดทำงาน (พรมจะไม่ตอบสนอง)")
+	return
+end
 
 CarpetPieces = {
 	{MeshId = 223079795, Angle = 160},
@@ -64,7 +80,7 @@ RainbowColors = {
 }
 
 Animations = {
-	Sit = {Animation = Tool:WaitForChild("Sit"), FadeTime = nil, Weight = nil, Speed = nil, Duration = nil},
+	Sit = {Animation = waitFor(Tool, "Sit"), FadeTime = nil, Weight = nil, Speed = nil, Duration = nil},
 }
 
 Grips = {
@@ -79,7 +95,12 @@ ServerControl = (Tool:FindFirstChild("ServerControl") or Instance.new("RemoteFun
 ServerControl.Name = "ServerControl"
 ServerControl.Parent = Tool
 
-ClientControl = (Tool:FindFirstChild("ClientControl") or Instance.new("RemoteFunction"))
+-- S->C: เปลี่ยน RemoteFunction:InvokeClient -> RemoteEvent:FireClient (2026-09-18)
+-- ของเดิม server ยิงแล้วค้างรอ client ตอบ (pcall กัน error ได้ แต่กัน yield ไม่ได้)
+-- ตรวจแล้ว OnClientInvoke ฝั่ง client ไม่มี return และจุดเรียกทั้ง 2 จุดก็ไม่ใช้ค่ากลับ
+local existingCC = Tool:FindFirstChild("ClientControl")
+if existingCC and not existingCC:IsA("RemoteEvent") then existingCC:Destroy(); existingCC = nil end
+ClientControl = (existingCC or Instance.new("RemoteEvent"))
 ClientControl.Name = "ClientControl"
 ClientControl.Parent = Tool
 
@@ -201,7 +222,9 @@ function Activated()
 		end	
 		
 		spawn(function()
-			InvokeClient("PlayAnimation", Animations.Sit)
+			if Animations.Sit and Animations.Sit.Animation then
+				InvokeClient("PlayAnimation", Animations.Sit)
+			end
 			Tool.Grip = Grips.Flying
 		end)
 
@@ -282,7 +305,9 @@ function Activated()
 		end
 		spawn(function()
 			Tool.Grip = Grips.Normal
-			InvokeClient("StopAnimation", Animations.Sit)
+			if Animations.Sit and Animations.Sit.Animation then
+				InvokeClient("StopAnimation", Animations.Sit)
+			end
 		end)
 	end
 	
@@ -302,11 +327,11 @@ function Equipped(Mouse)
 	if Humanoid then
 		if Humanoid.RigType == Enum.HumanoidRigType.R15 then
 			Animations = {
-				Sit = {Animation = Tool:WaitForChild("SitR15"), FadeTime = nil, Weight = nil, Speed = nil, Duration = nil},
+				Sit = {Animation = waitFor(Tool, "SitR15"), FadeTime = nil, Weight = nil, Speed = nil, Duration = nil},
 			}
 		else
 			Animations = {
-				Sit = {Animation = Tool:WaitForChild("Sit"), FadeTime = nil, Weight = nil, Speed = nil, Duration = nil},
+				Sit = {Animation = waitFor(Tool, "Sit"), FadeTime = nil, Weight = nil, Speed = nil, Duration = nil},
 			}
 		end
 	end
@@ -332,12 +357,12 @@ function OnServerInvoke(player, mode, value)
 	end
 end
 
+-- ยิงแล้วไปต่อทันที ไม่รอ client (คงชื่อเดิมไว้ จุดเรียกไม่ต้องแก้)
 function InvokeClient(Mode, Value)
-	local ClientReturn = nil
+	if not Player then return end
 	pcall(function()
-		ClientReturn = ClientControl:InvokeClient(Player, Mode, Value)
+		ClientControl:FireClient(Player, Mode, Value)
 	end)
-	return ClientReturn
 end
 
 CleanUp()

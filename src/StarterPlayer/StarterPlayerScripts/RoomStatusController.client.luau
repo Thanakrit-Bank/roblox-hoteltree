@@ -2,25 +2,52 @@
 -- โชว์เฉพาะตอนเข้าใกล้ (BillboardGui.MaxDistance) · ข้อมูล occupancy จาก SyncGuests
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
-local Modules = RS:WaitForChild("Modules")
-local RoomDefs = require(Modules:WaitForChild("RoomDefs"))
-local GuestDefs = require(Modules:WaitForChild("GuestDefs"))
-local Remotes = RS:WaitForChild("Remotes")
-local SyncGuests = Remotes:WaitForChild("SyncGuests")
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[RoomStatusController] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
+
+local Modules = waitFor(RS, "Modules")
+local RemotesM = waitFor(Modules, "Remotes")
+local RoomDefsM = waitFor(Modules, "RoomDefs")
+local GuestDefsM = waitFor(Modules, "GuestDefs")
+if not (RemotesM and RoomDefsM and GuestDefsM) then
+    warn("[RoomStatusController] โมดูลที่จำเป็นไม่ครบ — หยุดทำงาน (แถบสถานะห้องจะไม่ขึ้น)")
+    return
+end
+
+-- 📮 remote ทุกตัวผ่านตัวห่อกลาง — timeout+warn อยู่ใน Modules.Remotes จุดเดียว
+local Remotes = require(RemotesM)
+local SyncGuests = Remotes.get("SyncGuests")
+local SyncReserved = Remotes.get("SyncReserved")
+if not (SyncGuests and SyncReserved) then
+    warn("[RoomStatusController] remote ที่จำเป็นไม่ครบ — หยุดทำงาน (แถบสถานะห้องจะไม่ขึ้น)")
+    return
+end
+local RoomDefs = require(RoomDefsM)
+local GuestDefs = require(GuestDefsM)
 local player = Players.LocalPlayer
 
 local MAX_DIST = 75
 local occByPlot = {}   -- [plotIdx] = { [slotId] = {typeId, checkoutAt, stayTime} }
 local resvByPlot = {}  -- [plotIdx] = { [slotId] = true } ห้องที่ถูกจอง (จาก SyncReserved)
-local bars = {}        -- [pad] = { gui, gradeLbl, statusLbl, barBg, fill, slotId, plotIdx }
+local bars = {}        -- [pad] = { gui, gradeLbl, statusLbl, barBg, fill, slotId, plotIdx, conns, roomConn }
+-- fwd: makeBar ผูก signal ตั้งแต่ตอนสร้างป้าย จึงต้องประกาศตัวแปรไว้ก่อนของจริงด้านล่าง
+local updateBar, update, hookPad
 
 SyncGuests.OnClientEvent:Connect(function(plotIdx, data)
     occByPlot[plotIdx] = data or {}
+    if update then update() end   -- 🔔 ข้อมูลแขกมาถึง = วาดป้ายเลย (เดิมรอลูป 0.15 วิ)
 end)
 
-local SyncReserved = Remotes:WaitForChild("SyncReserved")
 SyncReserved.OnClientEvent:Connect(function(plotIdx, data)
     resvByPlot[plotIdx] = data or {}
+    if update then update() end
 end)
 
 local function makeBar(pad, plotIdx)
@@ -50,7 +77,32 @@ local function makeBar(pad, plotIdx)
     fill.BorderSizePixel=0; fill.Parent=barBg
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1,0)
     bars[pad] = { gui=bb, gradeLbl=gradeLbl, statusLbl=statusLbl, barBg=barBg, fill=fill,
-                  slotId=pad:GetAttribute("SlotId"), plotIdx=plotIdx }
+                  slotId=pad:GetAttribute("SlotId"), plotIdx=plotIdx, conns={} }
+    hookPad(pad)                        -- 🔔 ป้ายนี้ขยับตาม signal ของ pad/ห้องของมันเอง
+    updateBar(pad, bars[pad])           -- เติมข้อความครั้งแรกทันที (เดิมรอลูปรอบถัดไป)
+end
+
+-- ตัด connection ของป้ายที่ถูกทิ้ง — ช่อง/ห้องเกิดดับได้ตลอด ห้ามปล่อยค้าง
+local function unhookBar(b)
+    for _, c in ipairs(b.conns or {}) do if c then c:Disconnect() end end
+    if b.conns then table.clear(b.conns) end
+    if b.roomConn then b.roomConn:Disconnect(); b.roomConn = nil end
+end
+
+-- ค่าที่ updateBar อ่านจริง: Locked/Grade/Tier ของ pad · การมี-ไม่มีชิ้น Room · attribute Height ของห้อง
+function hookPad(pad)
+    local b = bars[pad]; if not b then return end
+    local function ping() updateBar(pad, bars[pad]) end
+    for _, attr in ipairs({"Locked", "Grade", "Tier"}) do
+        table.insert(b.conns, pad:GetAttributeChangedSignal(attr):Connect(ping))
+    end
+    local function hookRoom(room)
+        if b.roomConn then b.roomConn:Disconnect(); b.roomConn = nil end
+        if room then b.roomConn = room:GetAttributeChangedSignal("Height"):Connect(ping) end
+    end
+    table.insert(b.conns, pad.ChildAdded:Connect(function(c) if c.Name == "Room" then hookRoom(c); ping() end end))
+    table.insert(b.conns, pad.ChildRemoved:Connect(function(c) if c.Name == "Room" then hookRoom(nil); ping() end end))
+    hookRoom(pad:FindFirstChild("Room"))
 end
 
 local function ownPlot()
@@ -63,7 +115,7 @@ end
 
 local function rescan()
     for pad, b in pairs(bars) do
-        if not pad.Parent then b.gui:Destroy(); bars[pad] = nil end
+        if not pad.Parent then unhookBar(b); b.gui:Destroy(); bars[pad] = nil end
     end
     local plot = ownPlot(); if not plot then return end
     local plotIdx = tonumber(plot.Name:match("%d+")) or 0
@@ -73,9 +125,10 @@ local function rescan()
     end
 end
 
-local function update()
-    for pad, b in pairs(bars) do
-        if pad.Parent then
+-- อัปเดต "ป้ายเดียว" — ถูกเรียกจาก signal ของค่าที่ป้ายนั้นอ่าน (เดิมไล่ใหม่ทั้งหมดทุก 0.15 วิ)
+function updateBar(pad, b)
+    do
+        if pad and b and pad.Parent then
             local locked = pad:GetAttribute("Locked")
             local grade = pad:GetAttribute("Grade")
             local roomPart = pad:FindFirstChild("Room")
@@ -115,13 +168,52 @@ local function update()
     end
 end
 
+function update()
+    for pad, b in pairs(bars) do updateBar(pad, b) end
+end
+
+-- 🔔 เดิม: ลูปไล่ทุกป้ายทุก 0.15 วิ และ rescan ทุก 2 วิ
+--    ตอนนี้: ป้ายขยับตาม signal ของค่าที่มันอ่าน (attribute ของ pad/ห้อง + remote SyncGuests/SyncReserved)
+--    เหลือ tick วินาทีละครั้งไว้ "เดินเลขถอยหลัง" อย่างเดียว เพราะ os.time() ไม่มี signal ให้ฟัง
+--    และแตะเฉพาะป้ายที่ Enabled อยู่ + มีแขกพักจริงเท่านั้น (ป้ายว่าง/ซ่อนอยู่ไม่ถูกแตะ)
 task.spawn(function()
-    local t = 0
     while true do
-        update()
-        t += 0.15
-        if t >= 2 then t = 0; rescan() end
-        task.wait(0.15)
+        task.wait(1)
+        for pad, b in pairs(bars) do
+            if pad.Parent and b.gui.Enabled then
+                local occ = occByPlot[b.plotIdx] and occByPlot[b.plotIdx][b.slotId]
+                if occ and occ.checkoutAt then updateBar(pad, b) end
+            end
+        end
     end
 end)
-rescan()
+
+-- โครงสร้างแปลง: ช่องถูกเพิ่ม/รื้อ หรือแปลงเปลี่ยนเจ้าของ = สแกนใหม่ (เดิมโพลทุก 2 วิ)
+local plotConns = {}
+local function hookOwnPlot()
+    for _, c in ipairs(plotConns) do if c then c:Disconnect() end end
+    table.clear(plotConns)
+    local plot = ownPlot(); if not plot then return end
+    local slots = plot:FindFirstChild("Slots"); if not slots then return end
+    table.insert(plotConns, slots.ChildAdded:Connect(function() task.defer(rescan) end))
+    table.insert(plotConns, slots.ChildRemoved:Connect(function() task.defer(rescan) end))
+end
+
+local function onPlotChanged()
+    rescan()
+    hookOwnPlot()
+end
+
+do
+    local plots = workspace:WaitForChild("Plots", WAIT)
+    if not plots then
+        warn("[RoomStatusController] ไม่พบ workspace.Plots ภายใน 10 วิ — แถบสถานะห้องจะไม่ขึ้น")
+    else
+        local function watchPlot(p) p:GetAttributeChangedSignal("OwnerId"):Connect(onPlotChanged) end
+        for _, p in ipairs(plots:GetChildren()) do watchPlot(p) end
+        plots.ChildAdded:Connect(function(p) watchPlot(p); onPlotChanged() end)
+        plots.ChildRemoved:Connect(onPlotChanged)
+    end
+end
+
+onPlotChanged()

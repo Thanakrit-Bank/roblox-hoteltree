@@ -1,9 +1,23 @@
 -- เมนูเลือกชั้นลิฟต์ (เด้งเมื่อกด ElevatorPrompt)
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
-local Remotes = RS:WaitForChild("Remotes")
-local ShowElevator = Remotes:WaitForChild("ShowElevator")
-local RequestElevatorGo = Remotes:WaitForChild("RequestElevatorGo")
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[ElevatorController] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
+
+local Remotes = waitFor(RS, "Remotes")
+local ShowElevator = waitFor(Remotes, "ShowElevator")
+local RequestElevatorGo = waitFor(Remotes, "RequestElevatorGo")
+if not (ShowElevator and RequestElevatorGo) then
+    warn("[ElevatorController] ของที่จำเป็นไม่ครบ — หยุดทำงาน (เมนูลิฟต์จะไม่เด้ง)")
+    return
+end
 
 local gui = script.Parent
 

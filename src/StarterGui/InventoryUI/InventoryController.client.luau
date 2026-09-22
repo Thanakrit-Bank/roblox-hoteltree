@@ -2,26 +2,62 @@ local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local PPS = game:GetService("ProximityPromptService")
 local UIS = game:GetService("UserInputService")
-local Modules = RS:WaitForChild("Modules")
-local MaterialDefs = require(Modules:WaitForChild("MaterialDefs"))
-local RoomDefs = require(Modules:WaitForChild("RoomDefs"))
-local RoomModelDefs = require(Modules:WaitForChild("RoomModelDefs"))
-local RoomIconBuilder = require(Modules:WaitForChild("RoomIconBuilder"))
-local RoomCraftDefs = require(Modules:WaitForChild("RoomCraftDefs"))
-local NumberFormat = require(Modules:WaitForChild("NumberFormat"))
-local Remotes = RS:WaitForChild("Remotes")
-local SyncInventory = Remotes:WaitForChild("SyncInventory")
-local SyncShop = Remotes:WaitForChild("SyncShop")
-local ShopDefs = require(RS:WaitForChild("Modules"):WaitForChild("ShopDefs"))
+local GuiService = game:GetService("GuiService")   -- ใช้หา GUI inset ตอนเทียบพิกัดเมาส์กับ AbsolutePosition
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[InventoryController] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
+
+local Modules = waitFor(RS, "Modules")
+local RemotesM = waitFor(Modules, "Remotes")
+local MaterialDefsM = waitFor(Modules, "MaterialDefs")
+local RoomDefsM = waitFor(Modules, "RoomDefs")
+local RoomModelDefsM = waitFor(Modules, "RoomModelDefs")
+local RoomIconM = waitFor(Modules, "RoomIconBuilder")
+local RoomCraftDefsM = waitFor(Modules, "RoomCraftDefs")
+local NumberFormatM = waitFor(Modules, "NumberFormat")
+local ShopDefsM = waitFor(Modules, "ShopDefs")
+local UILifeM = waitFor(Modules, "UILifecycle")   -- 🔁 ตัวช่วยปิด UI ตอนตาย/เกิดใหม่ (ไม่มีก็ยังเปิดกระเป๋าได้)
+if not (RemotesM and MaterialDefsM and RoomDefsM and RoomModelDefsM and RoomIconM and RoomCraftDefsM
+    and NumberFormatM and ShopDefsM) then
+    warn("[InventoryController] โมดูลที่จำเป็นไม่ครบ — หยุดทำงาน (กระเป๋าจะไม่เปิด)")
+    return
+end
+
+-- 📮 remote ทุกตัวผ่านตัวห่อกลาง — timeout+warn อยู่ใน Modules.Remotes จุดเดียว
+local Remotes = require(RemotesM)
 local shopItems = {}   -- ไอเทมจากร้าน (tab Items)
-local SyncRoomItems = Remotes:WaitForChild("SyncRoomItems")
-local RequestPlaceRoom = Remotes:WaitForChild("RequestPlaceRoom")
-local RequestRecycleRoom = Remotes:WaitForChild("RequestRecycleRoom")
-local RequestDiscardItem  = Remotes:WaitForChild("RequestDiscardItem")
+local SyncInventory = Remotes.get("SyncInventory")
+local SyncShop = Remotes.get("SyncShop")
+local SyncRoomItems = Remotes.get("SyncRoomItems")
+local RequestPlaceRoom = Remotes.get("RequestPlaceRoom")
+local RequestRecycleRoom = Remotes.get("RequestRecycleRoom")
+local RequestDiscardItem  = Remotes.get("RequestDiscardItem")
+if not (SyncInventory and SyncShop and SyncRoomItems and RequestPlaceRoom and RequestRecycleRoom and RequestDiscardItem) then
+    warn("[InventoryController] remote ที่จำเป็นไม่ครบ — หยุดทำงาน (กระเป๋าจะไม่เปิด)")
+    return
+end
+local MaterialDefs = require(MaterialDefsM)
+local RoomDefs = require(RoomDefsM)
+local RoomModelDefs = require(RoomModelDefsM)
+local RoomIconBuilder = require(RoomIconM)
+local RoomCraftDefs = require(RoomCraftDefsM)
+local NumberFormat = require(NumberFormatM)
+local ShopDefs = require(ShopDefsM)
+local UILifecycle = UILifeM and require(UILifeM)
 
 local player = Players.LocalPlayer
 local gui = script.Parent
-local invDragBegin = player:WaitForChild("PlayerGui"):WaitForChild("HotbarUI"):WaitForChild("InvDragBegin")
+-- สะพานไป HotbarController (ลากจากกระเป๋ามาลงช่อง) — ไม่มีก็ยังเปิดกระเป๋าได้ แค่ลากไม่ได้
+local invDragBegin = waitFor(waitFor(waitFor(player, "PlayerGui"), "HotbarUI"), "InvDragBegin")
+if not invDragBegin then
+    warn("[InventoryController] ไม่พบ InvDragBegin — ลากไอเทมจากกระเป๋าลง hotbar จะใช้ไม่ได้")
+end
 
 local mats, roomItems = {}, {}
 local currentTab = "materials"
@@ -147,7 +183,7 @@ do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,8); c.Parent=canc
    local cc=Instance.new("UITextSizeConstraint"); cc.MaxTextSize=14; cc.Parent=cancelBtn end
 
 -- ===== detail layer (tooltip hover + modal click) =====
-local detailLayer = Instance.new("ScreenGui"); detailLayer.Name="InvDetailLayer"; detailLayer.ResetOnSpawn=false; detailLayer.DisplayOrder=900; detailLayer.Parent=player.PlayerGui
+local detailLayer = Instance.new("ScreenGui"); detailLayer.Name="InvDetailLayer"; detailLayer.ResetOnSpawn=false; detailLayer.DisplayOrder=900; detailLayer.ZIndexBehavior=Enum.ZIndexBehavior.Sibling; detailLayer.Parent=player.PlayerGui
 
 -- --- TOOLTIP (hover) ---
 local tooltip = Instance.new("Frame"); tooltip.Name="Tooltip"
@@ -166,10 +202,12 @@ ttLines.Font=Enum.Font.Gotham; ttLines.TextSize=12; ttLines.TextColor3=Color3.fr
 
 -- --- MODAL (click) ---
 local backdrop = Instance.new("TextButton"); backdrop.Name="Backdrop"; backdrop.Size=UDim2.fromScale(1,1)
-backdrop.BackgroundColor3=Color3.new(0,0,0); backdrop.BackgroundTransparency=0.45; backdrop.Text=""; backdrop.AutoButtonColor=false; backdrop.Visible=false; backdrop.Parent=detailLayer
+backdrop.BackgroundColor3=Color3.new(0,0,0); backdrop.BackgroundTransparency=0.45; backdrop.Text=""; backdrop.AutoButtonColor=false; backdrop.Visible=false; backdrop.ZIndex=1; backdrop.Parent=detailLayer
 local modal = Instance.new("Frame"); modal.Name="Modal"
 modal.AnchorPoint=Vector2.new(0.5,0.5); modal.Position=UDim2.fromScale(0.5,0.5)
 modal.Size=UDim2.fromOffset(320,240); modal.BackgroundColor3=Color3.fromRGB(34,37,47); modal.BorderSizePixel=0; modal.Visible=false; modal.Parent=detailLayer
+modal.Active = true
+modal.ZIndex = 2   -- อยู่เหนือ backdrop ชัดเจน (ZIndexBehavior=Sibling ลูกใน Modal จึงลอยตาม Modal ทั้งชั้น)
 do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,14); c.Parent=modal
    local st=Instance.new("UIStroke"); st.Thickness=2; st.Parent=modal
    local p=Instance.new("UIPadding"); p.PaddingTop=UDim.new(0,14); p.PaddingBottom=UDim.new(0,12); p.PaddingLeft=UDim.new(0,14); p.PaddingRight=UDim.new(0,14); p.Parent=modal end
@@ -177,13 +215,13 @@ local modStroke = modal:FindFirstChildWhichIsA("UIStroke")
 local modClose=Instance.new("TextButton"); modClose.AnchorPoint=Vector2.new(1,0); modClose.Position=UDim2.new(1,0,0,0); modClose.Size=UDim2.fromOffset(28,28)
 modClose.Font=Enum.Font.GothamBold; modClose.TextScaled=true; modClose.Text="✕"; modClose.TextColor3=Color3.new(1,1,1); modClose.BackgroundColor3=Color3.fromRGB(80,84,96); modClose.BorderSizePixel=0; modClose.Parent=modal
 do local cc=Instance.new("UICorner"); cc.CornerRadius=UDim.new(0,7); cc.Parent=modClose end
-local modSw=Instance.new("Frame"); modSw.Size=UDim2.fromOffset(16,16); modSw.Position=UDim2.fromOffset(0,2); modSw.BorderSizePixel=0; modSw.Parent=modal
+local modSw=Instance.new("Frame"); modSw.Name="Swatch"; modSw.Size=UDim2.fromOffset(16,16); modSw.Position=UDim2.fromOffset(0,2); modSw.BorderSizePixel=0; modSw.Parent=modal
 do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,4); c.Parent=modSw end
 local modTitle=Instance.new("TextLabel"); modTitle.Position=UDim2.fromOffset(22,0); modTitle.Size=UDim2.new(1,-52,0,26); modTitle.BackgroundTransparency=1
 modTitle.Font=Enum.Font.GothamBold; modTitle.TextSize=19; modTitle.TextColor3=Color3.new(1,1,1); modTitle.TextXAlignment=Enum.TextXAlignment.Left; modTitle.Text=""; modTitle.Parent=modal
 local modLines=Instance.new("TextLabel"); modLines.Position=UDim2.fromOffset(0,34); modLines.Size=UDim2.new(1,0,0,88); modLines.BackgroundTransparency=1
 modLines.Font=Enum.Font.Gotham; modLines.TextSize=13; modLines.TextColor3=Color3.fromRGB(190,196,210); modLines.TextXAlignment=Enum.TextXAlignment.Left; modLines.TextYAlignment=Enum.TextYAlignment.Top; modLines.TextWrapped=true; modLines.Text=""; modLines.Parent=modal
-local btnRow=Instance.new("Frame"); btnRow.AnchorPoint=Vector2.new(0.5,1); btnRow.Position=UDim2.new(0.5,0,1,-8); btnRow.Size=UDim2.new(1,-16,0,42); btnRow.BackgroundTransparency=1; btnRow.Parent=modal
+local btnRow=Instance.new("Frame"); btnRow.Name="Buttons"; btnRow.AnchorPoint=Vector2.new(0.5,1); btnRow.Position=UDim2.new(0.5,0,1,-8); btnRow.Size=UDim2.new(1,-16,0,42); btnRow.BackgroundTransparency=1; btnRow.Parent=modal
 do local l=Instance.new("UIListLayout"); l.FillDirection=Enum.FillDirection.Horizontal; l.HorizontalAlignment=Enum.HorizontalAlignment.Right; l.Padding=UDim.new(0,6); l.Parent=btnRow end
 local function mkBtn(name, order, color, txt)
     local b=Instance.new("TextButton"); b.Name=name; b.LayoutOrder=order; b.Size=UDim2.new(0.31,0,1,0)
@@ -202,8 +240,9 @@ local hoverKey, overTooltip = nil, false
 local hideTok, discardArm, discardTok = 0, false, 0
 local enterPlacement  -- fwd
 
-local function fillDetail(key, titleLbl, linesLbl, swFrame, strokeInst)
-    local d=detailFor(key); if not d then return end
+-- d: ส่งของที่ detailFor คืนมาแล้วเข้ามาได้ (จุดเรียกที่คำนวณไว้แล้วจะได้ไม่ต้องเรียกซ้ำ)
+local function fillDetail(key, titleLbl, linesLbl, swFrame, strokeInst, d)
+    d = d or detailFor(key); if not d then return end
     if swFrame then swFrame.BackgroundColor3=d.color end
     if strokeInst then strokeInst.Color=d.color end
     titleLbl.Text=iconFor(key).."  "..d.title
@@ -233,8 +272,18 @@ end
 local function showModal(key)
     currentKey=key; modalOpen=true; resetDiscard()
     local cat=key:match("^(%a+):")
-    fillDetail(key, modTitle, modLines, modSw, modStroke)
-    bPlace.Visible=(cat=="room"); bRecycle.Visible=(cat=="room" and detailFor(key) and detailFor(key).room~=nil and RoomCraftDefs.Get(detailFor(key).room)~=nil)
+    local d=detailFor(key)   -- เรียกครั้งเดียวจริง ๆ แล้วส่งต่อให้ fillDetail (เดิมเรียกซ้ำ 3 รอบ) · คืน nil ได้ถ้าเจอ grade ที่ไม่รู้จัก
+    if d then
+        fillDetail(key, modTitle, modLines, modSw, modStroke, d)
+    else
+        -- ไอเทม/grade ที่ไม่รู้จัก: ไม่มีข้อมูลให้เติม — เปิด modal ได้ตามปกติ แต่ต้องไม่ค้างข้อความของชิ้นก่อนหน้า
+        warn("[InventoryController] ไม่รู้จักไอเทม "..tostring(key).." — เปิดหน้ารายละเอียดแบบว่าง")
+        modTitle.Text=iconFor(key).."  "..key
+        modLines.Text=""
+    end
+    bPlace.Visible=(cat=="room")
+    -- ต้องเช็ค d ก่อนใช้: เดิม detailFor คืน nil → Visible ถูก assign เป็น nil → error และ modal ไม่เปิดทั้งอัน
+    bRecycle.Visible=(cat=="room" and d~=nil and d.room~=nil and RoomCraftDefs.Get(d.room)~=nil)
     bDiscard.Visible=true
     backdrop.Visible=true; modal.Visible=true
 end
@@ -245,7 +294,19 @@ local function refreshModal()
     if count>0 then showModal(currentKey) else hideModal() end
 end
 modClose.MouseButton1Click:Connect(hideModal)
-backdrop.MouseButton1Click:Connect(hideModal)
+-- 🖱 คลิก backdrop ให้ปิดหน้าได้เฉพาะเมื่อจุดคลิกอยู่ "นอก" กรอบ Modal จริง ๆ
+-- ลูกใน Modal เป็น TextLabel (Active=false, InputSink=None) จึงไม่ดักคลิกเอง คลิกกลางเนื้อความเลยลอดลงมาถึง backdrop แล้วปิดหน้าไปเอง
+-- เช็คขอบเขตแบบนี้ทนกว่าไล่ตั้ง Active=true ทีละลูก — ลูกที่เพิ่มทีหลังไม่ต้องตามแก้
+local function clickInsideModal()
+    if not modal.Visible then return false end
+    local m = UIS:GetMouseLocation() - GuiService:GetGuiInset()   -- GetMouseLocation นับรวมแถบบน, AbsolutePosition ไม่นับ
+    local p, s = modal.AbsolutePosition, modal.AbsoluteSize
+    return m.X >= p.X and m.X <= p.X + s.X and m.Y >= p.Y and m.Y <= p.Y + s.Y
+end
+backdrop.MouseButton1Click:Connect(function()
+    if clickInsideModal() then return end
+    hideModal()
+end)
 bPlace.MouseButton1Click:Connect(function()
     local ik=currentKey and currentKey:match("^room:(.+)$"); hideModal(); if ik then enterPlacement(ik) end
 end)
@@ -339,8 +400,11 @@ local function makeCell(order, key, color, name, count)
         end
     end)
     -- คลิก = เปิด modal (พร้อมซ่อน tooltip)
+    -- 🐛 2026-09-18: เดิมมี `if not dragging then` คร่อมอยู่ — เมาส์ขยับเกิน 8 px ระหว่างกด/ปล่อย → dragging=true (บรรทัด :429-437)
+    --    → คลิกหายเงียบๆ ไม่มี error ไม่มี feedback (อาการที่รินเจอ: "กด cell แล้ว Modal.Visible ยัง false")
+    --    การ์ดกันไม่จำเป็นเลย: MouseButton1Click ยิงเฉพาะตอนกดลง+ปล่อย "บนช่องเดิม" ถ้าลากไปปล่อยที่ hotbar มันไม่ยิงอยู่แล้ว
     cell.MouseButton1Click:Connect(function()
-        if not dragging then hideTooltip(); showModal(key) end
+        hideTooltip(); showModal(key)
     end)
     return cell
 end
@@ -402,7 +466,8 @@ UIS.InputChanged:Connect(function(inp)
     if press and not dragging then
         local dx,dy = inp.Position.X-press.sx, inp.Position.Y-press.sy
         if dx*dx+dy*dy > 64 then
-            dragging=true; lpToken+=1; hideDetail(); invDragBegin:Fire(press.key)
+            dragging=true; lpToken+=1; hideDetail()
+            if invDragBegin then invDragBegin:Fire(press.key) end
         end
     end
 end)
@@ -422,8 +487,16 @@ game:GetService("UserInputService").InputBegan:Connect(function(input, gp)
         if panel.Visible then renderContent() else hideDetail() end
     end
 end)
-closeBtn.MouseButton1Click:Connect(function() panel.Visible=false; hideDetail() end)
+local function closePanel() panel.Visible=false; hideTooltip(); hideDetail() end
+closeBtn.MouseButton1Click:Connect(closePanel)
 cancelBtn.MouseButton1Click:Connect(exitPlacement)
+
+-- 💀 ตาย/เกิดใหม่ = ปิดกระเป๋า+tooltip+modal และ "ยกเลิกโหมดวางห้อง" ด้วย
+--    exitPlacement ล้าง selectedGrade + ซ่อนแบนเนอร์ + ปิด PlacePrompt ที่เปิดค้างไว้ (ไม่ใช่แค่ซ่อน)
+if UILifecycle then
+    UILifecycle.bindClose(closePanel)
+    UILifecycle.bindClose(exitPlacement)
+end
 
 PPS.PromptTriggered:Connect(function(prompt)
     if prompt.Name~="PlacePrompt" or not selectedGrade then return end
@@ -447,8 +520,10 @@ setTab("materials")
 
 
 -- ขอ sync คลังห้องตอนพร้อม (กัน push แรกตอน join หลุด → hotbar โชว์ x0)
-local RequestRoomSync = Remotes:WaitForChild("RequestRoomSync")
-task.defer(function() RequestRoomSync:FireServer() end)
+local RequestRoomSync = Remotes.get("RequestRoomSync")
+if RequestRoomSync then
+    task.defer(function() RequestRoomSync:FireServer() end)
+end
 
 -- 🧰 ไอเทมจากร้าน (tab Items)
 SyncShop.OnClientEvent:Connect(function(t)
@@ -457,4 +532,9 @@ SyncShop.OnClientEvent:Connect(function(t)
     if panel.Visible and currentTab == "items" then renderContent() end
 end)
 -- ขอ sync เองหลังต่อ handler (push ตอน join มาก่อน controller พร้อม จะหลุด)
-pcall(function() Remotes:WaitForChild("RequestShopSync"):FireServer() end)
+do
+    local RequestShopSync = Remotes.get("RequestShopSync")
+    if RequestShopSync then
+        pcall(function() RequestShopSync:FireServer() end)
+    end
+end

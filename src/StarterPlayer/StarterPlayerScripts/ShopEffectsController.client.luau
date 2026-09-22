@@ -59,21 +59,45 @@ end)
 
 -- 🧵 เชือก: บอก StaminaController ผ่าน attribute ให้ลด drain ครึ่งหนึ่ง
 -- ⚡ ยาความเร็ว: server ตั้ง attribute "SpeedBoost" ให้แล้ว — ที่นี่แค่ทำให้ตัวละครเร็วขึ้นจริง
-task.spawn(function()
-    while true do
-        local mult = 1
-        local ids = {}   -- ⚠️ อย่าใส่ nil กลางตารางแล้ว ipairs — มันจะหยุดที่รูทันที (มือซ้ายจะถูกข้าม)
-        local h, o = heldShopId(), offHandShopId()
-        if h then ids[#ids+1] = h end
-        if o then ids[#ids+1] = o end
-        for _, id in ipairs(ids) do   -- มือขวาหรือมือซ้ายก็ได้ผลเท่ากัน
-            local def = ShopDefs.Get(id)
-            if def and def.effect == "stamina" then mult = math.min(mult, def.value or 0.5) end
-        end
-        player:SetAttribute("StaminaDrainMult", mult)
-        task.wait(0.3)
+-- 🔔 เดิมโพลค่านี้ทุก 0.3 วิ — แต่ค่าที่มันอ่านมี signal ครบทั้งคู่:
+--    มือขวา = Tool เข้า/ออกจาก Character (+ attribute ShopItemId ของชิ้นที่ถือ)
+--    มือซ้าย = player attribute "OffHandItem"   ⇒ คิดใหม่เฉพาะตอนของในมือเปลี่ยนจริง
+local function applyStaminaMult()
+    local mult = 1
+    local ids = {}   -- ⚠️ อย่าใส่ nil กลางตารางแล้ว ipairs — มันจะหยุดที่รูทันที (มือซ้ายจะถูกข้าม)
+    local h, o = heldShopId(), offHandShopId()
+    if h then ids[#ids+1] = h end
+    if o then ids[#ids+1] = o end
+    for _, id in ipairs(ids) do   -- มือขวาหรือมือซ้ายก็ได้ผลเท่ากัน
+        local def = ShopDefs.Get(id)
+        if def and def.effect == "stamina" then mult = math.min(mult, def.value or 0.5) end
     end
-end)
+    player:SetAttribute("StaminaDrainMult", mult)
+end
+
+local staminaConns = {}   -- ChildAdded/ChildRemoved ของร่างปัจจุบัน — ร่างใหม่ผูกใหม่ ตัดของเก่าเสมอ
+local toolAttrConn        -- attribute ของ Tool ชิ้นที่ถืออยู่ตอนนี้ (ถือทีละชิ้น เก็บช่องเดียวพอ)
+local function watchHeldTool(tool)
+    if toolAttrConn then toolAttrConn:Disconnect(); toolAttrConn = nil end
+    if tool then toolAttrConn = tool:GetAttributeChangedSignal("ShopItemId"):Connect(applyStaminaMult) end
+    applyStaminaMult()
+end
+local function hookToolWatch(char)
+    for _, c in ipairs(staminaConns) do if c then c:Disconnect() end end
+    table.clear(staminaConns)
+    if not char then watchHeldTool(nil); return end
+    table.insert(staminaConns, char.ChildAdded:Connect(function(inst)
+        if inst:IsA("Tool") then watchHeldTool(inst) end
+    end))
+    table.insert(staminaConns, char.ChildRemoved:Connect(function(inst)
+        if inst:IsA("Tool") then watchHeldTool(char:FindFirstChildOfClass("Tool")) end
+    end))
+    watchHeldTool(char:FindFirstChildOfClass("Tool"))
+end
+
+player:GetAttributeChangedSignal("OffHandItem"):Connect(applyStaminaMult)
+player.CharacterAdded:Connect(hookToolWatch)
+hookToolWatch(player.Character)
 
 local function applySpeed()
     local char = player.Character
@@ -87,7 +111,11 @@ player.CharacterAdded:Connect(function() task.wait(0.5) applySpeed() end)
 applySpeed()
 
 -- ⏱️ ป้ายบอกเวลาเอฟเฟคที่เหลือ (ยาความเร็ว) — กินซ้ำ = รีเซ็ตเวลา ไม่ซ้อนทับ
-local pg = player:WaitForChild("PlayerGui")
+local pg = player:WaitForChild("PlayerGui", 10)   -- ⏱ มี timeout — ไม่มาใน 10 วิ เลิกทำป้ายบัฟ ดีกว่าค้างเงียบๆ
+if not pg then
+    warn("[ShopEffectsController] ไม่พบ PlayerGui ภายใน 10 วิ — ป้ายเวลาบัฟจะไม่ขึ้น (ส่วนความเร็วด้านบนทำงานปกติ)")
+    return
+end
 local buffGui = Instance.new("ScreenGui")
 buffGui.Name = "BuffGui"; buffGui.ResetOnSpawn = false; buffGui.Parent = pg
 

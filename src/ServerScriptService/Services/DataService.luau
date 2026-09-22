@@ -10,15 +10,41 @@ local DataService = {}
 
 local PROFILE_TEMPLATE = {
     Cash = Config.StartingCash,
+    CashFrac = 0,                   -- เศษทศนิยมของรายได้ออฟไลน์ที่ยังไม่ครบ 1 — ทบรอบหน้า (EconomyService.OnPlayerReady) ให้ Cash เป็นจำนวนเต็มเสมอ
     Plot = { Slots = {}, UnlockedSlots = Config.StartingSlots, TreeLevel = 1 },
     Inventory = {},                 -- คลังวัตถุดิบ (key = material id ตาม MaterialDefs — เพิ่มตอนเก็บ)
     RoomItems = {},                 -- ไอเทมห้องที่ซื้อแล้วรอวาง [gradeStr]=count
     ShopItems = {},                 -- ไอเทมที่ซื้อจากร้าน (key = id ตาม ShopDefs)
     BagLevel = 1,                   -- ระดับกระเป๋า (Config.BagLevels) — cap ต่อชนิด + จำนวนช่องพก
     RollerLevel = 1,                -- ระดับแท่นสุ่มห้อง (Config.RollerLevels) — ตัวคูณโชคเกรดห้อง
+    RollsSinceRare = 0,             -- 🎯 pity: สุ่มติดกันกี่ครั้งแล้วยังไม่ได้เกรดหายาก (Config.Pity) — ได้แล้วรีเซ็ต 0 · โปรไฟล์เก่า Reconcile เติมให้เป็น 0
     Stats = { Playtime = 0, Built = 0 },
     LastLogout = 0,                 -- 0 = ผู้เล่นใหม่ (ยังไม่เคยเซฟ) -> ไม่คิดรายได้ออฟไลน์
+    -- ⬇️ 3 ตัวนี้ ToolService สร้างเองตอนใช้มาตลอด (`:312-313`, `:185`) — ยกขึ้นมาประกาศใน template ให้ Reconcile เติมให้โปรไฟล์เก่า
+    --    (โค้ดที่สร้างเองใน ToolService คงไว้เหมือนเดิม ไม่ได้ถอด — กันโปรไฟล์ที่โหลดมาก่อน Reconcile รอบนี้)
+    Carried = {},                   -- ชุดที่พกติดตัว (key "material:<id>" / "shop:<id>" / "<grade>_<modelId>")
+    SeenItems = {},                 -- ชนิดที่เคยอยู่ในคลังแล้ว (ใช้แยก "ของที่เพิ่งได้มาใหม่จริง ๆ")
+    OffHand = false,                -- ไอเทมมือซ้าย · false = ไม่ถืออะไร
+                                    --   ⚠️ ใช้ false ไม่ใช่ nil เพราะ template ของ ProfileStore เก็บค่า nil ไม่ได้ (เท่ากับไม่มี field)
+                                    --   false เป็น falsy เหมือน nil ⇒ ทุกจุดที่เช็ค `if profile.OffHand` / `if id then` ทำงานเหมือนเดิมทุกประการ
+    Version = 1,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
 }
+
+-- 🔢 migration ตาม schema version — จุดเดียวของทั้งเกมที่ไต่เวอร์ชันข้อมูลผู้เล่น (เรียกหลัง Reconcile เสมอ)
+-- วิธีเพิ่มขั้นใหม่: เขียน `if v < N then ...ย้ายข้อมูล...; v = N end` ต่อท้าย แล้วขยับทั้ง SCHEMA_VERSION และ PROFILE_TEMPLATE.Version เป็น N
+-- ⚠️ ห้ามเปลี่ยนความหมาย field เดิม ห้ามลบของผู้เล่นในนี้ — migration ที่ทำข้อมูลหาย กู้คืนไม่ได้
+-- หมายเหตุขอบเขตรอบแรก: โปรไฟล์ก่อนมี Version จะถูก Reconcile เติมเป็น 1 ไปแล้ว ⇒ แยกจากโปรไฟล์ใหม่ไม่ได้
+-- ซึ่งไม่เป็นไร เพราะ v0→v1 ไม่มีการย้ายข้อมูลเลย (เพิ่ม field ล้วน ๆ ซึ่ง Reconcile จัดการครบ) — ตั้งแต่ v2 ไปจะแยกได้ชัด
+local SCHEMA_VERSION = 1
+local function migrateSchema(data)
+    if type(data) ~= "table" then return end
+    local v = tonumber(data.Version) or 0
+    if v < 1 then
+        v = 1   -- v0 = โปรไฟล์ก่อนมี Version — field ที่ขาด (Carried/SeenItems/OffHand) Reconcile เติมให้แล้ว ไม่ต้องทำอะไรเพิ่ม
+    end
+    -- ประกาศขั้นถัดไปตรงนี้: if v < 2 then ... v = 2 end
+    data.Version = math.max(v, SCHEMA_VERSION)   -- โปรไฟล์จากบิลด์ใหม่กว่า (v สูงกว่า) คงเลขเดิมไว้ ไม่ถอยหลัง
+end
 
 local PlayerStore = ProfileStore.New("PlayerData_v1", PROFILE_TEMPLATE)
 
@@ -42,6 +68,7 @@ function DataService.Load(player)
 
     profile:AddUserId(player.UserId)   -- GDPR
     profile:Reconcile()                -- เติม field ใหม่ ๆ ที่เพิ่มภายหลัง
+    migrateSchema(profile.Data)        -- 🔢 ไต่เวอร์ชันข้อมูล (ต้องอยู่หลัง Reconcile — ไม่งั้น field ใหม่ยังไม่มีให้ดู)
 
     -- 🧪 เทส (Studio เท่านั้น — มี guard IsStudio จึงไม่หลุดเข้าเกมจริง): เติมห้อง SSS (grade 9) ในคลังให้พอเทส L1-L5 (สูงสุด 66 ช่อง)
     if game:GetService("RunService"):IsStudio() then

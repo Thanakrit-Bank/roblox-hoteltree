@@ -4,20 +4,48 @@ local RS      = game:GetService("ReplicatedStorage")
 local player  = Players.LocalPlayer
 local gui     = script.Parent
 
-local Config          = require(RS.Modules.Config)
-local ShopDefs        = require(RS.Modules.ShopDefs)
-local NumberFormat    = require(RS.Modules.NumberFormat)
-local RoomIconBuilder = require(RS.Modules.RoomIconBuilder)   -- ไอคอนโมเดลจริง (ViewportFrame)
-RS:WaitForChild("ShopModels", 10)   -- server clone โมเดลสินค้าตอน ShopService.Init — รอก่อนสร้างแถว
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[ShopController] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
 
-local Remotes = RS:WaitForChild("Remotes")
-local SyncShop           = Remotes:WaitForChild("SyncShop")
-local ShowBagUpgrade     = Remotes:WaitForChild("ShowBagUpgrade")
-local RequestBuyShopItem = Remotes:WaitForChild("RequestBuyShopItem")
-local RequestBagUpgrade  = Remotes:WaitForChild("RequestBagUpgrade")
+local Modules         = waitFor(RS, "Modules")
+local ConfigM         = waitFor(Modules, "Config")
+local ShopDefsM       = waitFor(Modules, "ShopDefs")
+local NumberFormatM   = waitFor(Modules, "NumberFormat")
+local RoomIconM       = waitFor(Modules, "RoomIconBuilder")   -- ไอคอนโมเดลจริง (ViewportFrame)
+local UILifeM         = waitFor(Modules, "UILifecycle")       -- 🔁 ตัวช่วยปิด UI ตอนตาย/เกิดใหม่ (ไม่มีก็ยังเปิดร้านได้)
+
+local Remotes = waitFor(RS, "Remotes")
+local SyncShop           = waitFor(Remotes, "SyncShop")
+local ShowBagUpgrade     = waitFor(Remotes, "ShowBagUpgrade")
+local RequestBuyShopItem = waitFor(Remotes, "RequestBuyShopItem")
+local RequestBagUpgrade  = waitFor(Remotes, "RequestBagUpgrade")
+if not (ConfigM and ShopDefsM and NumberFormatM and RoomIconM
+    and SyncShop and ShowBagUpgrade and RequestBuyShopItem and RequestBagUpgrade) then
+    warn("[ShopController] ของที่จำเป็นไม่ครบ — หยุดทำงาน (หน้าต่างร้านจะไม่เปิด)")
+    return
+end
+local Config          = require(ConfigM)
+local ShopDefs        = require(ShopDefsM)
+local NumberFormat    = require(NumberFormatM)
+local RoomIconBuilder = require(RoomIconM)
+local UILifecycle     = UILifeM and require(UILifeM)
+
+-- server clone โมเดลสินค้าตอน ShopService.Init — รอก่อนสร้างแถว (ไม่มาก็ไปต่อ ไอคอนจะว่างเฉยๆ)
+if not waitFor(RS, "ShopModels") then
+    warn("[ShopController] ไม่พบ ShopModels — แถวสินค้าจะไม่มีไอคอนโมเดล")
+end
 
 local state = { Items = {}, BagLevel = 1, BagCap = 99, BagSlots = 8 }
 local showBuy   -- forward: makeRow ใช้ก่อนที่ popup ยืนยันซื้อจะถูกประกาศด้านล่าง
+local buyPop    -- forward: ปุ่มปิดร้าน (ด้านล่าง) อ้าง buyPop ก่อนที่ Frame จริงจะถูกสร้าง
+local closeShop -- forward: ปุ่ม X อยู่ก่อน buyPop — ตัวปิดจริงประกาสหลัง popup ทั้งสองอัน
 
 -- ===== หน้าต่างร้าน =====
 local panel = Instance.new("Frame")
@@ -42,7 +70,7 @@ closeBtn.BackgroundColor3 = Color3.fromRGB(190, 60, 60); closeBtn.Text = "X"
 closeBtn.Font = Enum.Font.GothamBold; closeBtn.TextScaled = true; closeBtn.TextColor3 = Color3.new(1,1,1)
 closeBtn.BorderSizePixel = 0; closeBtn.Parent = panel
 do local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = closeBtn end
-closeBtn.MouseButton1Click:Connect(function() panel.Visible = false ; buyPop.Visible = false end)
+closeBtn.MouseButton1Click:Connect(function() closeShop() end)
 
 local scroll = Instance.new("ScrollingFrame")
 scroll.Size = UDim2.new(1, -24, 1, -66); scroll.Position = UDim2.fromOffset(12, 56)
@@ -143,7 +171,7 @@ end
 
 -- ===== popup ยืนยันซื้อรายไอเทม =====
 -- ราคาสูงถึง $8M — กดปุ่มในแถวแล้วซื้อทันทีเสี่ยงพลาด จึงให้ยืนยันก่อนเสมอ
-local buyPop = Instance.new("Frame")
+buyPop = Instance.new("Frame")   -- forward-declared ไว้บนสุดแล้ว (closeBtn ใช้ก่อนถึงบรรทัดนี้)
 buyPop.Name = "BuyPopup"; buyPop.Size = UDim2.fromOffset(420, 300)
 buyPop.Position = UDim2.new(0.5, -210, 0.5, -150)
 buyPop.BackgroundColor3 = Color3.fromRGB(28, 30, 38); buyPop.BorderSizePixel = 0
@@ -158,14 +186,14 @@ buyIcon.BackgroundColor3 = Color3.fromRGB(36, 39, 48); buyIcon.BorderSizePixel =
 do local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 9); c.Parent = buyIcon end
 local buyIconStroke = Instance.new("UIStroke"); buyIconStroke.Color = Color3.fromRGB(255, 200, 90); buyIconStroke.Thickness = 1.5; buyIconStroke.Parent = buyIcon
 
-local buyTitle = Instance.new("TextLabel")
+local buyTitle = Instance.new("TextLabel"); buyTitle.Name = "Title"
 buyTitle.Size = UDim2.new(1, -104, 0, 36); buyTitle.Position = UDim2.fromOffset(90, 28)
 buyTitle.BackgroundTransparency = 1; buyTitle.Font = Enum.Font.GothamBold; buyTitle.TextScaled = true
 buyTitle.TextColor3 = Color3.fromRGB(245, 245, 250); buyTitle.ZIndex = 21; buyTitle.Text = ""
 buyTitle.TextXAlignment = Enum.TextXAlignment.Left; buyTitle.Parent = buyPop
 do local ct = Instance.new("UITextSizeConstraint"); ct.MaxTextSize = 24; ct.Parent = buyTitle end
 
-local buyBody = Instance.new("TextLabel")
+local buyBody = Instance.new("TextLabel"); buyBody.Name = "Body"
 buyBody.Size = UDim2.new(1, -32, 0, 136); buyBody.Position = UDim2.fromOffset(16, 88)
 buyBody.BackgroundTransparency = 1; buyBody.Font = Enum.Font.Gotham; buyBody.TextScaled = true
 buyBody.TextColor3 = Color3.fromRGB(210, 215, 228); buyBody.TextWrapped = true
@@ -173,7 +201,7 @@ buyBody.TextYAlignment = Enum.TextYAlignment.Top; buyBody.ZIndex = 21; buyBody.T
 buyBody.Parent = buyPop
 do local ct = Instance.new("UITextSizeConstraint"); ct.MaxTextSize = 16; ct.Parent = buyBody end
 
-local buyNo = Instance.new("TextButton")
+local buyNo = Instance.new("TextButton"); buyNo.Name = "Cancel"
 buyNo.Size = UDim2.fromOffset(160, 46); buyNo.Position = UDim2.fromOffset(30, 232)
 buyNo.BackgroundColor3 = Color3.fromRGB(90, 94, 105); buyNo.Font = Enum.Font.GothamBold
 buyNo.TextScaled = true; buyNo.TextColor3 = Color3.new(1,1,1); buyNo.Text = "Cancel"
@@ -182,7 +210,7 @@ do local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent
 do local ct = Instance.new("UITextSizeConstraint"); ct.MaxTextSize = 18; ct.Parent = buyNo end
 buyNo.MouseButton1Click:Connect(function() buyPop.Visible = false end)
 
-local buyYes = Instance.new("TextButton")
+local buyYes = Instance.new("TextButton"); buyYes.Name = "Confirm"
 buyYes.Size = UDim2.fromOffset(200, 46); buyYes.Position = UDim2.fromOffset(200, 232)
 buyYes.BackgroundColor3 = Color3.fromRGB(70, 160, 90); buyYes.Font = Enum.Font.GothamBold
 buyYes.TextScaled = true; buyYes.TextColor3 = Color3.new(1,1,1); buyYes.Text = "Buy"
@@ -225,45 +253,52 @@ function showBuy(def)
     buyPop.Visible = true
 end
 
+-- ปิดร้าน (ปุ่ม X ด้านหัวและตอนตาย/เกิดใหม่ใช้ตัวเดียวกัน)
+function closeShop()
+    panel.Visible = false
+    buyPop.Visible = false
+end
+
 -- ===== popup อัปเกรดกระเป๋า =====
 local bagPop = Instance.new("Frame")
 bagPop.Name = "BagPopup"; bagPop.Size = UDim2.fromOffset(400, 230)
 bagPop.Position = UDim2.new(0.5, -200, 0.5, -115)
 bagPop.BackgroundColor3 = Color3.fromRGB(28, 30, 38); bagPop.BorderSizePixel = 0
-bagPop.Visible = false; bagPop.Parent = gui
+bagPop.Visible = false; bagPop.Active = true; bagPop.ZIndex = 20; bagPop.Parent = gui
 do local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 12); c.Parent = bagPop end
 do local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(140, 200, 255); st.Thickness = 2; st.Parent = bagPop end
 
 local bagTitle = Instance.new("TextLabel")
 bagTitle.Size = UDim2.new(1, -24, 0, 40); bagTitle.Position = UDim2.fromOffset(12, 12)
 bagTitle.BackgroundTransparency = 1; bagTitle.Font = Enum.Font.GothamBold; bagTitle.TextScaled = true
-bagTitle.TextColor3 = Color3.fromRGB(180, 220, 255); bagTitle.Text = "🎒 Upgrade Bag"; bagTitle.Parent = bagPop
+bagTitle.TextColor3 = Color3.fromRGB(180, 220, 255); bagTitle.Text = "🎒 Upgrade Bag"; bagTitle.ZIndex = 21; bagTitle.Parent = bagPop
 do local ct = Instance.new("UITextSizeConstraint"); ct.MaxTextSize = 24; ct.Parent = bagTitle end
 
 local bagBody = Instance.new("TextLabel")
 bagBody.Size = UDim2.new(1, -24, 0, 100); bagBody.Position = UDim2.fromOffset(12, 54)
 bagBody.BackgroundTransparency = 1; bagBody.Font = Enum.Font.Gotham; bagBody.TextScaled = true
 bagBody.TextColor3 = Color3.fromRGB(225, 228, 238); bagBody.TextWrapped = true; bagBody.Text = ""
-bagBody.Parent = bagPop
+bagBody.ZIndex = 21; bagBody.Parent = bagPop
 do local ct = Instance.new("UITextSizeConstraint"); ct.MaxTextSize = 16; ct.Parent = bagBody end
 
-local bagNo = Instance.new("TextButton")
+local bagNo = Instance.new("TextButton"); bagNo.Name = "Cancel"
 bagNo.Size = UDim2.fromOffset(150, 44); bagNo.Position = UDim2.fromOffset(30, 168)
 bagNo.BackgroundColor3 = Color3.fromRGB(90, 94, 105); bagNo.Font = Enum.Font.GothamBold
 bagNo.TextScaled = true; bagNo.TextColor3 = Color3.new(1,1,1); bagNo.Text = "Cancel"
-bagNo.BorderSizePixel = 0; bagNo.Parent = bagPop
+bagNo.BorderSizePixel = 0; bagNo.ZIndex = 21; bagNo.Parent = bagPop
 do local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = bagNo end
-bagNo.MouseButton1Click:Connect(function() bagPop.Visible = false end)
+local function closeBag() bagPop.Visible = false end
+bagNo.MouseButton1Click:Connect(closeBag)
 
-local bagYes = Instance.new("TextButton")
+local bagYes = Instance.new("TextButton"); bagYes.Name = "Confirm"
 bagYes.Size = UDim2.fromOffset(150, 44); bagYes.Position = UDim2.fromOffset(220, 168)
 bagYes.BackgroundColor3 = Color3.fromRGB(70, 160, 90); bagYes.Font = Enum.Font.GothamBold
 bagYes.TextScaled = true; bagYes.TextColor3 = Color3.new(1,1,1); bagYes.Text = "Upgrade"
-bagYes.BorderSizePixel = 0; bagYes.Parent = bagPop
+bagYes.BorderSizePixel = 0; bagYes.ZIndex = 21; bagYes.Parent = bagPop
 do local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = bagYes end
 bagYes.MouseButton1Click:Connect(function()
     RequestBagUpgrade:FireServer()
-    bagPop.Visible = false
+    closeBag()
 end)
 
 local function showBag()
@@ -294,6 +329,17 @@ end)
 
 ShowBagUpgrade.OnClientEvent:Connect(showBag)
 
+-- 💀 ตาย/เกิดใหม่ = ปิดทุกบานของร้านเอง (ScreenGui ตั้ง ResetOnSpawn = false จึงไม่ปิดให้)
+if UILifecycle then
+    UILifecycle.bindClose(closeShop)
+    UILifecycle.bindClose(closeBag)
+end
+
 
 -- ขอ sync เองหลังต่อ handler (กัน push ตอน join หลุด)
-pcall(function() Remotes:WaitForChild("RequestShopSync"):FireServer() end)
+do
+    local RequestShopSync = waitFor(Remotes, "RequestShopSync")
+    if RequestShopSync then
+        pcall(function() RequestShopSync:FireServer() end)
+    end
+end

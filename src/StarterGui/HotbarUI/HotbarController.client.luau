@@ -4,45 +4,85 @@ local CAS = game:GetService("ContextActionService")
 local UIS = game:GetService("UserInputService")
 local StarterGui = game:GetService("StarterGui")
 
-local Modules = RS:WaitForChild("Modules")
-local MaterialDefs = require(Modules:WaitForChild("MaterialDefs"))
-local RoomDefs = require(Modules:WaitForChild("RoomDefs"))
-local RoomIconBuilder = require(Modules:WaitForChild("RoomIconBuilder"))
-local ShopDefs = require(Modules:WaitForChild("ShopDefs"))
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[HotbarController] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
+
+local Modules = waitFor(RS, "Modules")
+local RemotesM = waitFor(Modules, "Remotes")
+local MaterialDefsM = waitFor(Modules, "MaterialDefs")
+local RoomDefsM = waitFor(Modules, "RoomDefs")
+local RoomIconM = waitFor(Modules, "RoomIconBuilder")
+local ShopDefsM = waitFor(Modules, "ShopDefs")
 local shopItems = {}
-local Remotes = RS:WaitForChild("Remotes")
-local SyncInventory = Remotes:WaitForChild("SyncInventory")
-local SyncRoomItems = Remotes:WaitForChild("SyncRoomItems")
+if not (RemotesM and MaterialDefsM and RoomDefsM and RoomIconM and ShopDefsM) then
+    warn("[HotbarController] โมดูลที่จำเป็นไม่ครบ — หยุดทำงาน (hotbar จะไม่ขึ้น)")
+    return
+end
+
+-- 📮 remote ทุกตัวผ่านตัวห่อกลาง — timeout+warn อยู่ใน Modules.Remotes จุดเดียว
+local Remotes = require(RemotesM)
+local SyncInventory = Remotes.get("SyncInventory")
+local SyncRoomItems = Remotes.get("SyncRoomItems")
+if not (SyncInventory and SyncRoomItems) then
+    warn("[HotbarController] remote ที่จำเป็นไม่ครบ — หยุดทำงาน (hotbar จะไม่ขึ้น)")
+    return
+end
+local MaterialDefs = require(MaterialDefsM)
+local RoomDefs = require(RoomDefsM)
+local RoomIconBuilder = require(RoomIconM)
+local ShopDefs = require(ShopDefsM)
 
 local player = Players.LocalPlayer
 local gui = script.Parent
-local invDragBegin = gui:WaitForChild("InvDragBegin")
+local invDragBegin = waitFor(gui, "InvDragBegin")
+if not invDragBegin then
+    -- สร้างตัวสำรองแทน — สคริปต์จะได้ทำงานต่อ (แค่ลากจากกระเป๋าจะไม่มีสัญญาณมา)
+    warn("[HotbarController] ไม่พบ InvDragBegin — สร้าง BindableEvent สำรองไว้กัน error")
+    invDragBegin = Instance.new("BindableEvent")
+    invDragBegin.Name = "InvDragBegin"
+    invDragBegin.Parent = gui
+end
 
 -- 🎒 ขอพก/เลิกพกไอเทม — server เป็นคนสร้าง/ลบ Tool จริง (ลากเข้าช่องเฉยๆ ไม่มี Tool จะกดไม่ขึ้น)
-local RequestCarryItem = Remotes:WaitForChild("RequestCarryItem", 10)
-local RequestOffHand   = Remotes:WaitForChild("RequestOffHand", 10)   -- 🤚 ช่องมือซ้าย
+local RequestCarryItem = Remotes.get("RequestCarryItem")
+local RequestOffHand   = Remotes.get("RequestOffHand")   -- 🤚 ช่องมือซ้าย
 local offKey = nil        -- key ของไอเทมที่ถือมือซ้าย (รูปแบบ "shop:<id>")
 local function requestOffHand(itemId)
     if RequestOffHand then RequestOffHand:FireServer(itemId) end
 end
 local pendingCarry = {}   -- key → เวลาหมดอายุ: เพิ่งขอพก รอ Tool จาก server (อย่าเพิ่งล้างช่อง)
 local suppress    = {}   -- key → เวลาหมดอายุ: เพิ่งสั่งเลิกพก (อย่าให้ autofill ดูดกลับขึ้นมา)
+local reconcile   -- fwd: เก็บกวาดช่องหลัง pendingCarry/suppress หมดอายุ (ตัวจริงอยู่หลัง autofill)
 local function requestCarry(addKey, removeKey)
     if not RequestCarryItem then return end
     if addKey    then pendingCarry[addKey]    = os.clock() + 3 end
     if removeKey then suppress[removeKey]     = os.clock() + 3 ; pendingCarry[removeKey] = nil end
     RequestCarryItem:FireServer(addKey, removeKey)
+    -- ⏳ ไม่มีลูปโพลคอยทุก 0.6 วิแล้ว — นัดเก็บกวาดครั้งเดียวตอน pending/suppress หมดอายุ
+    --    (Tool ที่ขอไม่มาจริง = ล้างช่อง · เลิกพกไม่สำเร็จ = ดูดขึ้นช่องเดิม)
+    task.delay(3.05, function() if reconcile then reconcile() end end)
 end
 
 local SLOTS = 8                 -- จำนวนช่องสูงสุดที่สร้างไว้ (ซ่อน/แสดงตามระดับกระเป๋า)
-local SyncShop = Remotes:WaitForChild("SyncShop")
+local SyncShop = Remotes.get("SyncShop")
+if not SyncShop then
+    warn("[HotbarController] ไม่พบ SyncShop — ช่องตามระดับกระเป๋าจะไม่อัปเดต")
+    return
+end
 local bagSlots = nil            -- ช่องที่ปลดแล้วตามระดับกระเป๋า (nil = ยังไม่ sync → แสดงครบ)
 local slots, known = {}, {}
 local equippedSlot = nil
 local mats, roomItems = {}, {}
 local slotFrames = {}
 local press, drag = nil, nil
-local equipSlot, startDrag, render
+local equipSlot, startDrag, render, applyBagSlots
 
 local function hideNative() pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false) end) end
 hideNative()
@@ -84,7 +124,13 @@ local toastTok=0
 local function showToast(m) toast.Text=m; toastTok+=1; local t=toastTok; task.delay(1.5,function() if t==toastTok then toast.Text="" end end) end
 
 local ghostLayer = Instance.new("ScreenGui"); ghostLayer.Name="HBDragGhost"; ghostLayer.IgnoreGuiInset=true
-ghostLayer.DisplayOrder=1000; ghostLayer.ResetOnSpawn=false; ghostLayer.Parent=player:WaitForChild("PlayerGui")
+ghostLayer.DisplayOrder=1000; ghostLayer.ResetOnSpawn=false
+local playerGui = waitFor(player, "PlayerGui")
+if not playerGui then
+    warn("[HotbarController] ไม่พบ PlayerGui — หยุดทำงาน")
+    return
+end
+ghostLayer.Parent=playerGui
 local ghost = Instance.new("Frame"); ghost.Size=UDim2.fromOffset(52,52); ghost.AnchorPoint=Vector2.new(0.5,0.5)
 ghost.BackgroundColor3=Color3.fromRGB(50,54,66); ghost.BackgroundTransparency=0.15; ghost.Visible=false; ghost.Parent=ghostLayer
 do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,9); c.Parent=ghost
@@ -217,6 +263,8 @@ function render()
         sfi.stroke.Color = (equippedSlot==i) and Color3.fromRGB(255,215,90) or Color3.fromRGB(70,75,90)
         sfi.stroke.Thickness = (equippedSlot==i) and 3 or 2
     end
+    -- 🎒 จำนวนช่องที่โชว์ขึ้นกับ bagSlots + ช่องสุดท้ายที่มีของ ⇒ อัปท้าย render ทุกครั้ง (เดิมโพลทุก 0.5 วิ)
+    if applyBagSlots then applyBagSlots() end
 end
 
 local function slotOfKey(key) for i=1,SLOTS do if slots[i]==key then return i end end end
@@ -229,6 +277,7 @@ local function autofill()
         end end end end
     render()
 end
+function reconcile() autofill() end   -- autofill เรียก render() ท้ายสุดอยู่แล้ว (ต้องอยู่หลัง autofill — จะมองเห็น upvalue)
 
 local function slotUnderPoint(x, y)
     for i=1,SLOTS do
@@ -362,7 +411,8 @@ for i,kc in ipairs(keyMap) do
 end
 
 local function hookChar(char)
-    char.ChildAdded:Connect(function(c) if c:IsA("Tool") then task.wait(); updateEquippedHighlight() end end)
+    -- Tool เข้า Character ตรง ๆ (server สั่งให้พก) — ต้อง autofill ด้วย ไม่ใช่แค่หาช่องที่ถืออยู่
+    char.ChildAdded:Connect(function(c) if c:IsA("Tool") then task.wait(); autofill(); updateEquippedHighlight() end end)
     char.ChildRemoved:Connect(function(c) if c:IsA("Tool") then task.wait(); updateEquippedHighlight() end end)
     task.wait(0.4); autofill(); updateEquippedHighlight()
 end
@@ -372,19 +422,35 @@ player.CharacterAdded:Connect(function(c) hideNative(); hookChar(c) end)
 local function onSync() autofill(); render() end
 SyncInventory.OnClientEvent:Connect(function(t) if type(t)=="table" then mats=t; onSync() end end)
 SyncRoomItems.OnClientEvent:Connect(function(t) if type(t)=="table" then roomItems=t; onSync() end end)
-task.spawn(function() while true do task.wait(0.6); autofill() end end)
+
+-- 🎒 ของเข้า/ออกกระเป๋า = เหตุการณ์ (เดิมโพล autofill ทุก 0.6 วิ)
+--    เกิดใหม่หนี่ง = Backpack ใบใหม่ ⇒ ผูกใหม่ทุกใบ และ :Disconnect ใบเก่าเสมอ (กัน connection ค้าง)
+local packConns = {}
+local function autofillSoon() task.defer(autofill) end   -- รอให้ attribute Cat/Id ของ Tool มาครบก่อนอ่าน
+local function hookBackpack()
+    for _, c in ipairs(packConns) do c:Disconnect() end
+    table.clear(packConns)
+    local pack = player:FindFirstChild("Backpack")
+    if not pack then return end
+    table.insert(packConns, pack.ChildAdded:Connect(function(c) if c:IsA("Tool") then autofillSoon() end end))
+    table.insert(packConns, pack.ChildRemoved:Connect(function(c) if c:IsA("Tool") then autofillSoon() end end))
+end
+hookBackpack()
+player.ChildAdded:Connect(function(c) if c:IsA("Backpack") then hookBackpack(); autofillSoon() end end)
 
 
 render()
 
 
 -- ขอ sync คลังห้องตอนพร้อม (กัน push แรกตอน join หลุด → hotbar โชว์ x0)
-local RequestRoomSync = Remotes:WaitForChild("RequestRoomSync")
-task.defer(function() RequestRoomSync:FireServer() end)
+local RequestRoomSync = Remotes.get("RequestRoomSync")
+if RequestRoomSync then
+    task.defer(function() RequestRoomSync:FireServer() end)
+end
 
 -- 🎒 แสดงช่อง hotbar ตามระดับกระเป๋า — ช่องที่ยังไม่ปลดจะถูกซ่อน
 -- เผื่อ 1 ช่องให้ของที่ไม่นับโควตากระเป๋า (เช่น Flying Carpet) และไม่ซ่อนช่องที่มีของอยู่จริง
-local function applyBagSlots()
+function applyBagSlots()
     if not bagSlots then return end
     local used = 0
     for k = 1, SLOTS do
@@ -410,12 +476,12 @@ SyncShop.OnClientEvent:Connect(function(t)
     applyBagSlots()
 end)
 
-task.spawn(function()
-    while true do
-        task.wait(0.5)
-        applyBagSlots()
-    end
-end)
+-- (เดิมมีลูปเรียก applyBagSlots ทุก 0.5 วิ — ย้ายไปท้าย render() แล้ว ช่องเปลี่ยนเมื่อไรก็อัปเมื่อนั้น)
 
 -- ขอ sync เองหลังต่อ handler (push ตอน join มาก่อน controller พร้อม จะหลุด)
-pcall(function() Remotes:WaitForChild("RequestShopSync"):FireServer() end)
+do
+    local RequestShopSync = Remotes.get("RequestShopSync")
+    if RequestShopSync then
+        pcall(function() RequestShopSync:FireServer() end)
+    end
+end

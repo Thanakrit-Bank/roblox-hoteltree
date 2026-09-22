@@ -2,16 +2,36 @@ local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local Remotes = RS:WaitForChild("Remotes")
-local GuestPaid = Remotes:WaitForChild("GuestPaid")
-local SyncData  = Remotes:WaitForChild("SyncData")
-local RoomDefs = require(RS.Modules:WaitForChild("RoomDefs"))
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[GuestController] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
+
+local Remotes = waitFor(RS, "Remotes")
+local GuestPaid = waitFor(Remotes, "GuestPaid")
+local SyncData  = waitFor(Remotes, "SyncData")
+local RoomDefsModule = waitFor(waitFor(RS, "Modules"), "RoomDefs")
+if not (GuestPaid and SyncData and RoomDefsModule) then
+    warn("[GuestController] ของที่จำเป็นไม่ครบ — หยุดทำงาน (ป้ายจ่ายเงินแขกจะไม่เด้ง)")
+    return
+end
+local RoomDefs = require(RoomDefsModule)
 
 local player = Players.LocalPlayer
 local gui = script.Parent
 
 -- ===== checkout pop-up (floating +$XX ตรงกลาง) =====
-local popLayer = Instance.new("ScreenGui"); popLayer.Name="GuestPopLayer"; popLayer.ResetOnSpawn=false; popLayer.DisplayOrder=800; popLayer.Parent=player:WaitForChild("PlayerGui")
+local playerGui = waitFor(player, "PlayerGui")
+if not playerGui then
+    warn("[GuestController] ไม่พบ PlayerGui — หยุดทำงาน")
+    return
+end
+local popLayer = Instance.new("ScreenGui"); popLayer.Name="GuestPopLayer"; popLayer.ResetOnSpawn=false; popLayer.DisplayOrder=800; popLayer.Parent=playerGui
 
 local function showCheckout(data)
     local lbl = Instance.new("TextLabel")

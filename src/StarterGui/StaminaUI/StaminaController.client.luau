@@ -4,7 +4,22 @@ local RunService = game:GetService("RunService")
 local CAS = game:GetService("ContextActionService")
 local TweenService = game:GetService("TweenService")
 
-local Config = require(RS:WaitForChild("Modules"):WaitForChild("Config"))
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[StaminaController] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
+
+local ConfigModule = waitFor(waitFor(RS, "Modules"), "Config")
+if not ConfigModule then
+    warn("[StaminaController] ไม่พบ Config — หยุดทำงาน (แถบ stamina จะไม่ขึ้น)")
+    return
+end
+local Config = require(ConfigModule)
 local player = Players.LocalPlayer
 local gui = script.Parent
 

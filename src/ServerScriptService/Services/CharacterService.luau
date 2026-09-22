@@ -32,9 +32,16 @@ local function inOwnSafeZone(plr, pos)
     return false
 end
 
+-- ⏱ WaitForChild มี timeout — ชิ้นส่วนไม่มาใน 10 วิ ให้ warn แล้วข้ามตัวนั้น ดีกว่าค้างเงียบ
+local WAIT = 10
+
 local function setupFallDamage(character)
-    local humanoid = character:WaitForChild("Humanoid")
-    local hrp = character:WaitForChild("HumanoidRootPart")
+    local humanoid = character:WaitForChild("Humanoid", WAIT)
+    local hrp = character:WaitForChild("HumanoidRootPart", WAIT)
+    if not (humanoid and hrp) then
+        warn(("[CharacterService] %s ไม่มี Humanoid/HumanoidRootPart ภายใน %d วิ — ข้าม fall damage ของตัวนี้"):format(character.Name, WAIT))
+        return
+    end
     local plr = Players:GetPlayerFromCharacter(character)
 
     local falling = false

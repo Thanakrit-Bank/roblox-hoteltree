@@ -1,5 +1,10 @@
 Tool = script.Parent
-Handle = Tool:WaitForChild("Handle")
+-- ⏱ timeout ทุกจุด — ชิ้นส่วนของ Tool หาย = ที่เหลือไม่มีประโยชน์ หยุดดีกว่าค้าง
+Handle = Tool:WaitForChild("Handle", 10)
+if not Handle then
+	warn("[FlyingCarpet] ไม่พบ Handle ภายใน 10 วิ — หยุดสคริปต์ฝั่ง client ของพรม")
+	return
+end
 
 Players = game:GetService("Players")
 RunService = game:GetService("RunService")
@@ -9,8 +14,12 @@ Camera = game:GetService("Workspace").CurrentCamera
 Animations = {}
 LocalObjects = {}
 
-ServerControl = Tool:WaitForChild("ServerControl")
-ClientControl = Tool:WaitForChild("ClientControl")
+ServerControl = Tool:WaitForChild("ServerControl", 10)
+ClientControl = Tool:WaitForChild("ClientControl", 10)
+if not (ServerControl and ClientControl) then
+	warn("[FlyingCarpet] ไม่พบ ServerControl/ClientControl ภายใน 10 วิ — หยุดสคริปต์ฝั่ง client ของพรม")
+	return
+end
 
 Rate = (1 / 60)
 
@@ -20,7 +29,13 @@ Rate = (1 / 60)
 local PlayerControls
 task.spawn(function()
 	local ok, controls = pcall(function()
-		return require(Players.LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule")):GetControls()
+		local ps = Players.LocalPlayer:WaitForChild("PlayerScripts", 10)
+		local pm = ps and ps:WaitForChild("PlayerModule", 10)
+		if not pm then
+			warn("[FlyingCarpet] ไม่พบ PlayerModule ภายใน 10 วิ — จะใช้การอ่านปุ่มตรงๆ แทน ControlModule")
+			return nil
+		end
+		return require(pm):GetControls()
 	end)
 	if ok then PlayerControls = controls end
 end)
@@ -252,6 +267,6 @@ function OnClientInvoke(mode, value)
 	end
 end
 
-ClientControl.OnClientInvoke = OnClientInvoke
+ClientControl.OnClientEvent:Connect(OnClientInvoke)   -- ตามฝั่ง server ที่เปลี่ยนเป็น RemoteEvent:FireClient แล้ว (2026-09-18)
 Tool.Equipped:connect(Equipped)
 Tool.Unequipped:connect(Unequipped)

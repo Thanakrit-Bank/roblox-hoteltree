@@ -17,8 +17,13 @@ local DataService = require(script.Parent.DataService)
 local SyncData    = RS.Remotes.SyncData
 local Notify      = RS.Remotes.Notify
 local SyncGuests  = RS.Remotes.SyncGuests
-local SyncReserved = RS.Remotes:FindFirstChild("SyncReserved") or Instance.new("RemoteEvent", RS.Remotes)
-SyncReserved.Name = "SyncReserved"
+-- ไม่ใช้ Instance.new(class, parent) ที่ deprecate แล้ว (ช้ากว่า + ตั้ง Parent ก่อนตั้งชื่อ = replicate ของชื่อ "RemoteEvent" ไปให้ client หนึ่งจังหวะ)
+local SyncReserved = RS.Remotes:FindFirstChild("SyncReserved")
+if not SyncReserved then
+    SyncReserved = Instance.new("RemoteEvent")
+    SyncReserved.Name = "SyncReserved"
+    SyncReserved.Parent = RS.Remotes
+end
 local GuestPaid   = RS.Remotes.GuestPaid
 local SyncQueueCount = RS.Remotes.SyncQueueCount
 
@@ -279,7 +284,7 @@ local function makeGuestModel(guestType, spawnPos)
     guestCounter += 1
     local gid = "G"..guestCounter
 
-    local hd = getRandomRealDescription()
+    local hd = (guestType.class ~= "vip") and getRandomRealDescription() or nil
     local usedRealAvatar = hd ~= nil
     if not hd then hd = GuestAppearance.CreateDescription(guestType.id) end
     growAvatarPoolAsync()  -- แอบขยาย pool ต่อเนื่อง (fire-and-forget ไม่บล็อก)
@@ -350,6 +355,28 @@ local function makeGuestModel(guestType, spawnPos)
     lbl.BackgroundTransparency=1; lbl.Font=Enum.Font.GothamBold; lbl.TextScaled=true
     lbl.TextColor3=Color3.fromRGB(235,238,245); lbl.TextStrokeTransparency=0.4; lbl.Text=""; lbl.Parent=bb
     do local cc=Instance.new("UITextSizeConstraint"); cc.MaxTextSize=14; cc.Parent=lbl end
+
+    -- 🎩 Accessory ตามชนิดลูกค้า — ต่อสาย GuestAppearance.CreateAccessories (2026-09-20 ข้อ 3)
+    --   ก่อนหน้านี้ ACCESSORY_BUILDERS มีครบทั้ง 7 ชนิดแต่ไม่มี call site ในทั้งเกม ⇒ หมวก/โบว์/เนคไทไม่เคยขึ้นตัวเลย
+    --   ใส่ให้ "ทุกตัว" ไม่ว่าหน้าตาจะมาจาก pool อวตาร์ผู้เล่นจริง (:287) หรือ PALETTES (:289) — จุดนี้อยู่หลังทั้งสองทาง
+    --   ข้ามเฉพาะ fallback Part ก้อนเดียว (:305-312) ที่ไม่มี Head/UpperTorso ⇒ ไม่มี HatAttachment/NeckAttachment ให้เกาะ (ใส่ไปก็ร่วงทิ้ง)
+    --   builder สร้างแค่ 1-2 Part ไม่ yield ⇒ ไม่ถ่วงเวลา spawn · ห่อ pcall ไว้: builder พัง = warn แล้วปล่อยลูกค้าออกมาหัวโล้าน ไม่ล้มทั้งตัว
+    if humanoid and model:FindFirstChild("Head") then
+        local okAcc, errAcc = pcall(function()
+            for _, acc in ipairs(GuestAppearance.CreateAccessories(guestType.id) or {}) do
+                if typeof(acc) == "Instance" and acc:IsA("Accessory") then
+                    -- accessory เกิดหลังลูปตั้ง CollisionGroup ข้างบน (:317-319) ⇒ ต้องตั้งเอง ไม่งั้นหมวกไปชนลูกค้าตัวอื่น
+                    for _, p in ipairs(acc:GetDescendants()) do
+                        if p:IsA("BasePart") then p.CollisionGroup = "Guests" end
+                    end
+                    humanoid:AddAccessory(acc)
+                end
+            end
+        end)
+        if not okAcc then
+            warn("[GuestService] ใส่ accessory ให้ " .. tostring(guestType.id) .. " ไม่สำเร็จ: " .. tostring(errAcc))
+        end
+    end
 
     model.Parent=workspace
     return model, gid
@@ -897,9 +924,21 @@ local function spawnGuest(entry, guestType)
     local plot, player = entry.plot, entry.player
     local plotIdx = tonumber(plot.Name:match("%d+")) or 0
 
+    -- 🎟 จองสล็อตงบ "ก่อน" จะมีการยิลด์ใดๆ (makeGuestModel โหลดอวตาร์จริง = ยิลด์ยาว)
+    --    เดิมลงทะเบียน activeByPlot หลังโหลดเสร็จ → master loop รอบถัดไป (ทุก 0.5s) นับไม่เห็นคนที่กำลังโหลด
+    --    แล้ว spawn ทับซ้อน ⇒ active ทะลุงบ (harness full3: active 11 / งบ 10 จำนวน 32 ครั้ง)
+    --    จองด้วยคีย์ชั่วคราว แล้วสลับเป็น gid จริงตอนโมเดลเกิด — คืนสล็อตทันทีถ้า spawn ไม่สำเร็จ
+    if not activeByPlot[plotIdx] then activeByPlot[plotIdx] = {} end
+    guestCounter += 1
+    local reserveKey = "R"..guestCounter   -- คนละ namespace กับ gid ("G"..n) จึงชนกันไม่ได้
+    activeByPlot[plotIdx][reserveKey] = guestType.id
+    local function releaseReserve()
+        if activeByPlot[plotIdx] then activeByPlot[plotIdx][reserveKey] = nil end
+    end
+
     -- หาห้องเป้าหมาย (grade ตรง) — ไม่สนว่าง แค่เช็คว่ามีห้องประเภทนี้ในแปลงไหม
     local slotId, pad = findTargetSlot(plot, guestType)
-    if not slotId then return end  -- ไม่มีห้องเกรดนี้เลยในแปลง -> ไม่ spawn
+    if not slotId then releaseReserve(); return end  -- ไม่มีห้องเกรดนี้เลยในแปลง -> ไม่ spawn
 
     local base = plot:FindFirstChild("Base")
     -- เกิดบนพื้นโล่งหน้าบันได (สแกนพ้นฐานต้น — L5 ต้นใหญ่จะเลื่อนจุดเกิดออกไม่ให้เกิดในเนื้อบันได)
@@ -951,6 +990,7 @@ local function spawnGuest(entry, guestType)
     if not queueByPlot[plotIdx] then queueByPlot[plotIdx] = {} end
     if not activeByPlot[plotIdx] then activeByPlot[plotIdx] = {} end
     activeByPlot[plotIdx][gid] = guestType.id   -- นับทันที (เก็บ typeId เพื่อนับแยกประเภท) กันสปอนซ้ำระหว่างเดิน
+    releaseReserve()   -- สลับคีย์จอง → gid จริง: ใส่ก่อนถอน จึงไม่มีจังหวะไหนที่คนนี้ "นับหาย" ไปจากงบ
 
     task.spawn(function()
         local function cleanupActive()
@@ -1409,6 +1449,9 @@ function GuestService.Init()
                 end
                 nextSpawn[plotIdx] = nextSpawn[plotIdx] or {}
 
+                -- ⭐ P1: แจกสล็อตตาม "ค้างคิวนานสุด" ไม่ใช่ลำดับใน GuestDefs.Types (เดิม backpacker/normal หัวแถวกินงบหมด)
+                --    รอบที่ 1 = เก็บชนิดที่ปลดล็อกแล้ว (rep ≥ minReputation) และถึงคิว พร้อมเวลาค้างคิว os.clock()-nt
+                local dueList = {}
                 for _, gt in ipairs(GuestDefs.Types) do
                     if rep >= (gt.minReputation or 0) then
                         -- effect 2: ปลดล็อกแล้ว
@@ -1417,22 +1460,30 @@ function GuestService.Init()
                             nextSpawn[plotIdx][gt.id] = os.clock() + math.random() * gt.spawnInterval
                             nt = nextSpawn[plotIdx][gt.id]
                         end
-                        if os.clock() >= nt then
-                            -- effect 1+3: รอบถัดไป = interval / (spawnMult * affinity)
-                            -- affinity โตตามชื่อเสียง (rep ต่ำ ≈ ไม่มีผล) — ตรง design: "ชื่อเสียงยิ่งสูง ลูกค้าเกรดสูงยิ่งมาถี่"
-                            local affinity = Reputation.AffinityMult(rep, gt.repAffinity)
-                            local eff = gt.spawnInterval / (spawnMult * affinity)
-                            nextSpawn[plotIdx][gt.id] = os.clock() + eff + math.random() * 1.5
-
-                            -- activeByPlot ครอบคลุมทั้งวงจรชีวิตแล้ว (spawn→ทำลาย) จึงนับที่เดียว ไม่บวก guestsByPlot ซ้ำ
-                            if totalActive < budget and (byType[gt.id] or 0) < shareCap then
-                                totalActive += 1                                   -- จองงบทันที (หลายชนิดในรอบเดียวไม่ทะลุ)
-                                byType[gt.id] = (byType[gt.id] or 0) + 1
-                                task.spawn(spawnGuest, entry, gt)
-                            end
-                        end
+                        local waited = os.clock() - nt
+                        if waited >= 0 then dueList[#dueList + 1] = { gt = gt, waited = waited } end
                     else
                         nextSpawn[plotIdx][gt.id] = nil  -- ยังไม่ปลดล็อก: รีเซ็ตตัวจับเวลา
+                    end
+                end
+                --    รอบที่ 2 = ค้างคิวนานสุดได้สล็อตก่อน — ชนิด interval ยาว (celebrity 60s) สะสมเวลาค้างได้มากกว่า จึงไม่อดตายท้ายแถว
+                table.sort(dueList, function(a, b) return a.waited > b.waited end)
+                for _, due in ipairs(dueList) do
+                    local gt = due.gt
+                    -- 🎯 เช็คงบ "ก่อน" แตะตัวจับเวลา — เดิมรีเซ็ต nextSpawn ทิ้งแม้งบเต็ม
+                    --    ชนิดที่ถึงคิวตอนงบเต็มจึงเสียคิวฟรีไปอีก 1 interval เต็ม แล้วชนิดอื่นแย่งงบไปก่อน
+                    --    = อาการ A ในรายงาน (premium/celebrity หายสลับกันทุกรอบ)
+                    --    งบเต็ม = "ยังไม่ถึงคิว" เฉยๆ ไม่ใช่ "ใช้คิวไปแล้ว" → ปล่อย nt ค้างไว้ ลองใหม่รอบหน้า (0.5s)
+                    -- activeByPlot ครอบคลุมทั้งวงจรชีวิตแล้ว (spawn→ทำลาย) จึงนับที่เดียว ไม่บวก guestsByPlot ซ้ำ
+                    if totalActive < budget and (byType[gt.id] or 0) < shareCap then
+                        -- effect 1+3: รอบถัดไป = interval / (spawnMult * affinity)
+                        -- affinity โตตามชื่อเสียง (rep ต่ำ ≈ ไม่มีผล) — ตรง design: "ชื่อเสียงยิ่งสูง ลูกค้าเกรดสูงยิ่งมาถี่"
+                        local affinity = Reputation.AffinityMult(rep, gt.repAffinity)
+                        local eff = gt.spawnInterval / (spawnMult * affinity)
+                        nextSpawn[plotIdx][gt.id] = os.clock() + eff + math.random() * 1.5   -- เลื่อนเฉพาะตอน spawn จริง
+                        totalActive += 1                                   -- จองงบทันที (หลายชนิดในรอบเดียวไม่ทะลุ)
+                        byType[gt.id] = (byType[gt.id] or 0) + 1
+                        task.spawn(spawnGuest, entry, gt)
                     end
                 end
             end

@@ -3,7 +3,14 @@ local Players = game:GetService("Players")
 local plr = Players.LocalPlayer
 local mouse = plr:GetMouse()
 local RS = game:GetService("ReplicatedStorage")
-local RequestPlaceRoom = RS:WaitForChild("Remotes"):WaitForChild("RequestPlaceRoom")
+-- ⏱ WaitForChild มี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local Remotes = RS:WaitForChild("Remotes", WAIT)
+local RequestPlaceRoom = Remotes and Remotes:WaitForChild("RequestPlaceRoom", WAIT)
+if not RequestPlaceRoom then
+    warn(("[RoomPlaceHandler] ไม่พบ ReplicatedStorage.Remotes.RequestPlaceRoom ภายใน %d วิ — หยุดทำงาน (วางห้องจะไม่ทำงาน)"):format(WAIT))
+    return
+end
 tool.Activated:Connect(function()
     if tool:GetAttribute("Cat") ~= "room" then return end
     local target = mouse.Target

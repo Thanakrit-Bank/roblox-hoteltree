@@ -28,13 +28,13 @@ ShopDefs.List = {
       tags = { "passive" },
       color = Color3.fromRGB(200, 175, 120) },
 
-    { id = "จอบ",        name = "Hoe",           desc = "Double yield from ground materials (carrot, flower).",
-      price = 3000000,  stack = 1,  kind = "equip",      effect = "harvest", value = 2, group = "ground",
+    { id = "จอบ",        name = "Hoe",           desc = "Double yield from ground materials (macaron, cotton candy).",
+      price = 400000,   stack = 1,  kind = "equip",      effect = "harvest", value = 2, group = "ground",   -- 💲 5.1-5 (2026-09-20): 3,000,000 → 400,000 · คืนทุนจากโบนัสเก็บของในเวลาที่สมเหตุผล
       tags = { "passive" },
       color = Color3.fromRGB(150, 200, 90) },
 
-    { id = "ขวาน",       name = "Axe",           desc = "Double yield from tree materials (fruits).",
-      price = 8000000,  stack = 1,  kind = "equip",      effect = "harvest", value = 2, group = "tree",
+    { id = "ขวาน",       name = "Axe",           desc = "Double yield from tree materials (candy, mint, orange cake).",
+      price = 600000,   stack = 1,  kind = "equip",      effect = "harvest", value = 2, group = "tree",     -- 💲 5.1-6 (2026-09-20): 8,000,000 → 600,000 (ขวานแพงกว่าจอบเล็กน้อยตามกลุ่มวัตถุดิบที่คุ้มกว่า)
       tags = { "passive" },
       color = Color3.fromRGB(190, 90, 70) },
     -- 🪄 ของแจก (ไม่ขายในร้าน) · readyTool = เป็น Tool สำเร็จรูปพร้อมสคริปต์ ต้อง clone ทั้งตัว
@@ -77,12 +77,9 @@ function ShopDefs.TagsOf(idOrDef)
     return out
 end
 
--- material id → กลุ่มเครื่องมือที่ให้โบนัส (จอบ = พื้นดิน · ขวาน = ผลไม้บนต้น)
-ShopDefs.MaterialGroup = {
-    test1 = "ground",   -- Carrot
-    test2 = "ground",   -- Flower
-    test3 = "tree",     -- Small Fruit
-    test4 = "tree",     -- Big Fruit
-}
+-- material id → กลุ่มเครื่องมือที่ให้โบนัส (จอบ = พื้นดิน · ขวาน = ผลไม้บนต้น) — อ่านจาก MaterialDefs.group ที่เดียว
+local MaterialDefs = require(script.Parent.MaterialDefs)
+ShopDefs.MaterialGroup = {}
+for _, m in ipairs(MaterialDefs.List) do ShopDefs.MaterialGroup[m.id] = m.group end
 
 return ShopDefs

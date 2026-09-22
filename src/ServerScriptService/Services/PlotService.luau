@@ -12,6 +12,7 @@ local MaterialDefs    = require(RS.Modules.MaterialDefs)
 local SlotUpgradeDefs = require(RS.Modules.SlotUpgradeDefs)
 local RoomModelDefs   = require(RS.Modules.RoomModelDefs)
 local Reputation      = require(RS.Modules.Reputation)  -- ใช้เช็คเกณฑ์ชื่อเสียงตอนอัปเกรดต้นไม้
+local RateLimit       = require(RS.Modules.RateLimit)   -- 🛡️ คูลดาวน์กันยิง remote รัว — ตัวกลางตัวเดียวทั้งเกม
 
 local DataService = require(script.Parent.DataService)
 local GuestService = require(script.Parent.GuestService)  -- ใช้รีเซ็ตลูกค้า/NPC ตอนอัปเกรดต้นไม้ (GuestService require แค่ DataService — ไม่ circular)
@@ -20,9 +21,11 @@ local EconomyService
 
 local Remotes        = RS.Remotes
 local Notify         = Remotes.Notify
-local RequestRoll    = Remotes.RequestRoll
-local RollResult     = Remotes.RollResult
-local RequestBuyRoll = Remotes.RequestBuyRoll
+-- 🗑️ ระบบสุ่มทีละใบ (RollUI) ถอดออก 2026-09-19 — วงจรปิดตาย: RollUI เปิดได้ด้วย RollResult เท่านั้น ซึ่งยิงจาก DoRoll ที่เรียกได้จากปุ่มใน RollUI เอง
+--    instance ลบถาวรแล้ว 2026-09-21 (ServerStorage._Trash_RollUI_20260919 ไม่มีอยู่ในเพลสอีกแล้ว) — ย้อนกลับได้จากไฟล์ dump เท่านั้น: out/roblox_backup_20260921_ceo4/_Trash_RollUI_20260919/PlotService_before_20260919_before.lua และ RollUI.RollController_before.lua
+-- local RequestRoll    = Remotes.RequestRoll      -- ถอดออก 2026-09-19 · ลบถาวร 2026-09-21
+-- local RollResult     = Remotes.RollResult       -- ยังอยู่ใน Remotes แต่ไม่มีใครยิง/ฟังแล้ว
+-- local RequestBuyRoll = Remotes.RequestBuyRoll   -- ถอดออก 2026-09-19 · ลบถาวร 2026-09-21
 local RequestUpgrade = Remotes.RequestUpgrade
 local RequestSell    = Remotes.RequestSell
 local SyncRoomItems  = Remotes.SyncRoomItems
@@ -37,15 +40,28 @@ local SyncInventory   = Remotes.SyncInventory
 local PlotService = {}
 local plotsFolder
 local ownerToPlot = {}
-local pendingRoll = {}   -- [userId] = grade
-local pendingRollModel = {}   -- [userId] = modelId (สุ่มพร้อมกับ grade)
-local lastRoll    = {}
+-- 🗑️ pendingRoll / pendingRollModel ถอดออกพร้อมระบบสุ่มทีละใบ 2026-09-19 (ใช้เฉพาะใน DoRoll/TryBuyRoll ที่ถอดออกแล้ว)
+-- local pendingRoll = {}   -- [userId] = grade
+-- local pendingRollModel = {}   -- [userId] = modelId (สุ่มพร้อมกับ grade)
+-- ⏱ คูลดาวน์ต่อผู้เล่นของไฟล์นี้ย้ายไป Modules.RateLimit ทั้งหมด (2026-09-18)
 local rollOfferByUser = {}   -- [userId] = { [1..4] = {grade, modelId} } — ห้องที่สุ่มได้บนแท่นแสดงห้อง 1-4
 local rollAnimToken = {}      -- [userId] = number (กันอนิเมชันสล็อตซ้อนตอนกดสุ่มซ้ำ)
 local rollBusy = {}           -- [userId] = true ระหว่างอนิเมชันสุ่มทำงาน (กันกดสุ่มซ้ำระหว่างสุ่ม)
+local charAddedConn = {}      -- [userId] = RBXScriptConnection ของ CharacterAdded (ต้อง :Disconnect() ใน ReleasePlot — ไม่งั้น rejoin แล้ว handler ซ้อน)
+-- ⏱ key ที่ไฟล์นี้ใช้: Roll4 (เดิม lastRoll · เปลี่ยนจาก "Roll" 2026-09-19 ตอนถอด DoRoll ออก) · RollerUpgrade 1 วิ (เดิม rollerCooldown) · TeleportToPlot 2 วิ (เดิม plotTpCooldown) · Elevator 3 วิ (เดิม elevatorCooldown)
+
+-- ⏱ WaitForChild ทุกจุดมี timeout — โมดูลนี้เป็น ModuleScript จึง return กลางคันไม่ได้
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[PlotService] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
 
 -- ---------- ภาพห้อง ----------
-local RoomModelsFolder = RS:WaitForChild("RoomModels")
+local RoomModelsFolder = waitFor(RS, "RoomModels")
 
 -- หาโมเดลใน workspace: ลูกตรงก่อน แล้วค่อยค้นลึก
 -- (ผู้ใช้จัดระเบียบย้ายแท่นเข้าโฟลเดอร์ เช่น "แท่นสำหรับใช้งานภายในโรงแรม" ได้โดยโค้ดไม่พัง)
@@ -97,8 +113,8 @@ end
 
 local function getModelInfo(modelId)
     if modelId and modelInfoCache[modelId] then return modelInfoCache[modelId] end
-    local template = modelId and RoomModelsFolder:FindFirstChild(modelId)
-    if not template then template = RoomModelsFolder:GetChildren()[1] end  -- fallback กันโปรไฟล์เก่า/id หาย
+    local template = modelId and RoomModelsFolder and RoomModelsFolder:FindFirstChild(modelId)
+    if not template and RoomModelsFolder then template = RoomModelsFolder:GetChildren()[1] end  -- fallback กันโปรไฟล์เก่า/id หาย
     if not template then return nil end
     local _, size = template:GetBoundingBox()
     local info = { template = template, footprint = math.max(size.X, size.Z), nativeHeight = size.Y, doorAngle = computeDoorAngle(template) }
@@ -343,6 +359,8 @@ local function pushRoomItems(player)
 end
 
 -- ---------- สุ่มเกรด ----------
+-- 🗑️ ถอดออก 2026-09-19 — ยิง RollResult ให้ RollUI ซึ่งถูกลบถาวรออกจากเพลสไปแล้ว 2026-09-21
+--[==[
 local function fireRollResult(player, grade, modelId)
     local def = RoomDefs.Get(grade)
     local mdef = RoomModelDefs.Get(modelId) or RoomModelDefs.List[1]
@@ -353,6 +371,7 @@ local function fireRollResult(player, grade, modelId)
         modelId = modelId, theme = mdef.theme, roomType = mdef.roomType, modelName = mdef.displayName,
     })
 end
+--]==]
 
 -- ============ ระบบสุ่ม 4 ห้องบน "แท่นแสดงห้อง 1-4" (สล็อตแมชชีน) ============
 local ROOM_DISPLAY_MAXFP = 11   -- footprint สูงสุดของห้องที่โชว์บนแท่น
@@ -409,13 +428,25 @@ local function showRoomOnPad(pad, grade, modelId, withBuy)
     end
 end
 
+-- 🎯 สุ่มเกรดห้อง 1 ครั้งพร้อมระบบ pity (Config.Pity) — จุดเดียวของเกมที่แตะตัวนับ profile.RollsSinceRare
+--    ไม่ได้เกรดหายาก = +1 · ได้ = รีเซ็ต 0 · การปรับ weight/การันตีอยู่ใน Economy ทั้งหมด
+--    ไม่มี profile (โหลดไม่ทัน) → ส่ง count = nil = สุ่มแบบเดิมเป๊ะ ไม่เสียหาย
+local function rollGradeWithPity(profile, luck)
+	local count = profile and (profile.RollsSinceRare or 0)
+	local grade = Economy.Roll(RoomDefs, luck, count)
+	if profile then
+		profile.RollsSinceRare = Economy.IsRare(RoomDefs, grade) and 0 or ((profile.RollsSinceRare or 0) + 1)
+	end
+	return grade
+end
+
 -- กดปุ่มสุ่ม → สุ่ม 4 ห้อง โชว์สล็อตแมชชีนบนแท่นแสดงห้อง 1-4
 function PlotService.DoRoll4(player)
-    local plot = getOwnedPlot(player); if not plot then return end
-    if rollBusy[player.UserId] then return end   -- 🚫 อนิเมชันสุ่มยังทำงานอยู่ — ห้ามกดสุ่มซ้ำ
-    local now = os.clock()
-    if lastRoll[player.UserId] and (now - lastRoll[player.UserId]) < 0.5 then return end
-    lastRoll[player.UserId] = now
+    local plot = getOwnedPlot(player); if not plot then Notify:FireClient(player, "You don't have a plot") return end
+    if rollBusy[player.UserId] then Notify:FireClient(player, "Still rolling…") return end   -- 🚫 อนิเมชันสุ่มยังทำงานอยู่ — ห้ามกดสุ่มซ้ำ
+    -- ⏱ ด่านสำรองกันยิงรัว — ทิ้งเงียบตามสัญญา Modules/RateLimit:6 (check() → false = ไม่ error ไม่แจ้งผู้เล่น)
+    --    key แยกเป็น "Roll4" แล้ว ไม่ปนกับ DoRoll เดิม (คูลดาวน์ 0.08) ที่ถอดออก 2026-09-19
+    if not RateLimit.check(player, "Roll4", 0.5) then return end
     rollBusy[player.UserId] = true
     local pads = getOfferPads(plot)
     local offer = {}
@@ -423,11 +454,17 @@ function PlotService.DoRoll4(player)
     local rollProfile = DataService.Get(player)
     local rlv = math.clamp((rollProfile and rollProfile.RollerLevel) or 1, 1, #Config.RollerLevels)
     local luck = Config.RollerLevels[rlv].luck
-    for i = 1, 4 do offer[i] = { grade = Economy.Roll(RoomDefs, luck), modelId = RoomModelDefs.RandomId() } end
+    -- 🎯 pity นับทีละใบเรียงกันทั้ง 4 ใบ (กดสุ่ม 1 ครั้ง = 4 roll จริง)
+    for i = 1, 4 do offer[i] = { grade = rollGradeWithPity(rollProfile, luck), modelId = RoomModelDefs.RandomId() } end
     rollOfferByUser[player.UserId] = offer
     local token = (rollAnimToken[player.UserId] or 0) + 1
     rollAnimToken[player.UserId] = token
-    task.delay(3.7, function() if rollAnimToken[player.UserId] == token then rollBusy[player.UserId] = nil end end)   -- ปลดล็อกหลังอนิเมชันจบ (~3.45 วิ + margin)
+    task.delay(3.7, function()
+        if rollAnimToken[player.UserId] == token then
+            Notify:FireClient(player, "🎲 4 rooms rolled — press E at a pad to buy")   -- ✅ บอกผู้เล่นว่าสุ่มครบแล้ว (ยิงครั้งเดียวหลัง 4 แท่น settle)
+            rollBusy[player.UserId] = nil
+        end
+    end)   -- ปลดล็อกหลังอนิเมชันจบ (~3.45 วิ + margin)
     for i = 1, 4 do
         local pad = pads[i]
         if pad then
@@ -466,6 +503,9 @@ function PlotService.BuyOfferAt(player, pad)
     clearPadDisplay(pad)
 end
 
+-- 🗑️ ถอดออกทั้งบล็อก 2026-09-19 (DoRoll + TryBuyRoll) — เป็นระบบสุ่มทีละใบของ RollUI ซึ่งเข้าไม่ถึงจากในเกม
+--    ระบบจริงที่ใช้อยู่คือ DoRoll4 (สุ่ม 4 ห้องบนแท่น) + BuyOfferAt ผ่าน BuyRoomPrompt — อย่าสับสนกับสองฟังก์ชันนี้
+--[==[
 -- กดแท่น = โชว์ผลล่าสุดที่ค้างอยู่ (ไม่สุ่มใหม่); forceNew = true เมื่อกด "สุ่มใหม่"
 function PlotService.DoRoll(player, forceNew)
     if not getOwnedPlot(player) then return end
@@ -474,10 +514,12 @@ function PlotService.DoRoll(player, forceNew)
         fireRollResult(player, pendingRoll[player.UserId], pendingRollModel[player.UserId])
         return
     end
-    local now = os.clock()
-    if lastRoll[player.UserId] and (now - lastRoll[player.UserId]) < 0.08 then return end
-    lastRoll[player.UserId] = now
-    local grade = Economy.Roll(RoomDefs)
+    if not RateLimit.check(player, "Roll", 0.08) then return end
+    -- 🎲 โชคจากระดับแท่นสุ่ม (Config.RollerLevels) — ดึงแบบเดียวกับ DoRoll4 ทุกประการ
+    local rollProfile = DataService.Get(player)
+    local rlv = math.clamp((rollProfile and rollProfile.RollerLevel) or 1, 1, #Config.RollerLevels)
+    local luck = Config.RollerLevels[rlv].luck
+    local grade = rollGradeWithPity(rollProfile, luck)   -- 🎯 pity นับรวมกับ DoRoll4 (ตัวนับเดียว)
     local modelId = RoomModelDefs.RandomId()
     pendingRoll[player.UserId] = grade
     pendingRollModel[player.UserId] = modelId
@@ -505,6 +547,7 @@ function PlotService.TryBuyRoll(player)
     pendingRoll[player.UserId] = nil
     PlotService.DoRoll(player, true)
 end
+--]==]
 
 -- วางไอเทมห้องลงช่องที่เลือก
 function PlotService.RequestPlaceRoom(player, slotId, itemKey)
@@ -587,20 +630,21 @@ end
 
 -- ---------- ปลดล็อกช่อง ----------
 -- เทมเพลตต้นไม้ตามระดับ (ประกาศไว้บนสุด เพราะถูกใช้ทั้ง RequestUnlockSlot/buildTreeAndPads/UpgradeTree)
-local PlotModelsFolder = game:GetService("ServerStorage"):WaitForChild("PlotModels")
+local PlotModelsFolder = waitFor(game:GetService("ServerStorage"), "PlotModels")
 
 -- โมเดล interactable (ผู้ใช้สร้างใน workspace) — โหลดเป็น template ตอน Init แล้ว clone ต่อ plot ใน createPlot
 local pedestalTemplate, craftTemplate   -- แท่นสุ่มห้อง / โต้ะคราฟของ (เลิกใช้ craftTemplate — คราฟย้ายไปแท่นคราฟไอเทม)
 local teleportTemplate, upgradeStandTemplate, craftItemTemplate   -- จากโฟลเดอร์ "ตำแหน่งวางโมเดลต่างๆ" (Teleport / เเท่นอัปเกรด 5 / แท่นคราฟไอเทม)
 local shopTemplate                      -- ร้านค้า (Shop) — โมเดลจากโฟลเดอร์เดียวกัน วางทุก plot
 local bagUpgradeTemplate                -- ที่อัปเกรดกระเป๋า — โมเดลจากโฟลเดอร์เดียวกัน วางทุก plot
-local dropAreaTemplate                  -- 🌾 จุดทดสอบดรอปวัตถุดิบ (Part 100×50) — MaterialService มา spawn harvestable บนนี้
+local DROP_ZONE_NAME = "โซนทดสอบไอเทมดรอปทั้งหมด"   -- 🌾 ชื่อ Part "ลานดรอปกลาง" ในแมพ (ลูกตรงของ Workspace)
+local sharedDropPad                     -- 🌾 ลานดรอปกลางโซนเดียวที่ Plot1-8 ใช้ร่วมกัน (แบบ ข · CEO 2026-09-18) — ไม่ clone ลานลงแต่ละแปลงแล้ว
 local upgradeStandTemplates = {}   -- แท่นอัปเกรดต้นไม้แยกตามระดับ [1..5] = เเท่นอัปเกรดต้นไม้ N (คง orient เดิม)
 local upgradeRefYaw = 0            -- yaw ของ reference (per-level หันหน้าตามนี้)
 
 local function getTreeTemplate(level)
     local name = Config.TreeLevels and Config.TreeLevels[level]
-    return name and PlotModelsFolder:FindFirstChild(name) or nil
+    return name and PlotModelsFolder and PlotModelsFolder:FindFirstChild(name) or nil
 end
 
 -- จำนวนช่องห้องสูงสุดของต้นไม้แต่ละระดับ (Level 1=6, Level 2=15)
@@ -652,19 +696,12 @@ function PlotService.RequestUnlockSlot(player, slotId)
     Notify:FireClient(player, string.format("Unlocked slot %d!", target))
 end
 
--- ---------- กดแท่นสุ่ม (UI ห้องเปิดฝั่ง client เอง) ----------
+-- ---------- prompt รวมในแปลง (UI ห้องเปิดฝั่ง client เอง) ----------
+-- ℹ️ RollPrompt ไม่อยู่ที่นี่แล้ว — ผูกที่ closure ของแต่ละแปลงตอนสร้าง (แบบ BagPrompt) กันยิงซ้ำ
 local function onTriggered(prompt, player)
     local part = prompt.Parent
     if not part then return end
-    if prompt.Name == "RollPrompt" then
-        local node = part
-        while node and node.Parent ~= plotsFolder do node = node.Parent end
-        local plot = node
-        if not plot or plot:GetAttribute("OwnerId") ~= player.UserId then
-            Notify:FireClient(player, "This isn't your pad"); return
-        end
-        PlotService.DoRoll4(player)
-    elseif prompt.Name == "BuyRoomPrompt" then
+    if prompt.Name == "BuyRoomPrompt" then
         local node2 = part
         while node2 and node2.Parent ~= plotsFolder do node2 = node2.Parent end
         if not node2 or node2:GetAttribute("OwnerId") ~= player.UserId then
@@ -1081,13 +1118,14 @@ local function placeUpgradeStand(plot, level, originX, originZ, baseY, faceAngle
         local pad = vis:FindFirstChild("แท่นเหยียบอัปเกรด", true)
         if pad then
             pad.CanTouch = true
-            local lastTouch = {}
+            local lastTouch = {}   -- [userId] = os.clock() — ใช้ UserId ไม่ใช่ Player object เป็น key ไม่งั้นถือ reference คนที่ออกไปแล้วตลอดอายุเซิร์ฟ
             pad.Touched:Connect(function(hit)
                 local plr = Players:GetPlayerFromCharacter(hit and hit.Parent)
                 if not plr or plot:GetAttribute("OwnerId") ~= plr.UserId then return end
                 local t = os.clock()
-                if lastTouch[plr] and t - lastTouch[plr] < 2 then return end
-                lastTouch[plr] = t
+                local uid = plr.UserId
+                if lastTouch[uid] and t - lastTouch[uid] < 2 then return end
+                lastTouch[uid] = t
                 local info = computeUpgradeInfo(plr, plot)
                 if info then ShowTreeUpgrade:FireClient(plr, info) end
             end)
@@ -1121,7 +1159,6 @@ local function floorOfY(stops, y)
     return best
 end
 
-local elevatorCooldown = {}   -- [userId] = os.clock() ตอนวาร์ป/เปิดเมนู (กันเหยียบซ้ำ 3 วิ)
 
 local function showElevatorMenu(player, plot)
     local floors = {1}
@@ -1138,9 +1175,7 @@ local function connectElevatorTouch(part, plot)
     part.Touched:Connect(function(hit)
         local plr = Players:GetPlayerFromCharacter(hit and hit.Parent)
         if not plr or plot:GetAttribute("OwnerId") ~= plr.UserId then return end
-        local cd = elevatorCooldown[plr.UserId]
-        if cd and (os.clock() - cd) < 3 then return end
-        elevatorCooldown[plr.UserId] = os.clock()
+        if not RateLimit.check(plr, "Elevator", 3) then return end   -- กันเหยียบซ้ำ 3 วิ
         showElevatorMenu(plr, plot)
     end)
 end
@@ -1158,7 +1193,7 @@ function PlotService.ElevatorGo(player, floor)
     local plot = getOwnedPlot(player); if not plot then return end
     local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    elevatorCooldown[player.UserId] = os.clock()   -- กันเหยียบซ้ำหลังวาร์ป 3 วิ
+    RateLimit.stamp(player, "Elevator")   -- กันเหยียบซ้ำหลังวาร์ป 3 วิ (นับคูลดาวน์ใหม่เฉย ๆ ไม่ต้องตรวจ)
     if floor <= 1 then
         local tp = plot:FindFirstChild("TeleportStand")
         local base = plot:FindFirstChild("Base")
@@ -1244,6 +1279,14 @@ local function createPlot(index, originX, originZ, baseY, mapCenterX, mapCenterZ
     prompt.Name = "RollPrompt"
     prompt.RequiresLineOfSight = false; prompt.MaxActivationDistance = 14; prompt.HoldDuration = 0
     prompt.ActionText = "Roll Room"; prompt.ObjectText = "Free"; prompt.Parent = rollHost
+    -- 🎲 ผูกที่ closure ของแปลงนี้โดยตรง (แบบเดียวกับ BagPrompt) — onTriggered จึงไม่มีสาขา RollPrompt อีก กันยิงซ้ำ
+    prompt.Triggered:Connect(function(player)
+        if PlotService.GetPlot(player) ~= plot then
+            Notify:FireClient(player, "This isn't your pad")
+            return
+        end
+        PlotService.DoRoll4(player)
+    end)
     -- 🎲 ปุ่มอัปเกรดแท่นสุ่ม (ชิ้น "ปุ่มอัปเกรด" ในโมเดลจุดสุ่มห้อง) → popup ยืนยัน
     if pvis then
         local upBtn = pvis:FindFirstChild("ปุ่มอัปเกรด", true)
@@ -1332,10 +1375,12 @@ local function createPlot(index, originX, originZ, baseY, mapCenterX, mapCenterZ
             Remotes.ShowBagUpgrade:FireClient(player)
         end)
     end
-    -- 🌾 ลานดรอปวัตถุดิบประจำแปลง — offset วัดจากตำแหน่งจริงในโฟลเดอร์เทียบ center ของ union Plot
-    --    MaterialService.Init หา Part ชื่อนี้ในทุก plot แล้ว spawn harvestable ลงไป (จุดเก่า "ดรอปของเกรด N" เลิกใช้แล้ว)
-    local dropVis = placeFolderModel(dropAreaTemplate, plot, originX, originZ, 225, -200, 0, baseY, faceAngle)
-    if dropVis then dropVis.Name = "จุดทดสอบดรอปวัตถุดิบ" end
+    -- 🌾 ลานดรอปวัตถุดิบ — แบบ ข (CEO 2026-09-18): "โซนกลางโซนเดียว" ที่ทุกแปลงใช้ร่วมกัน ไม่ clone ลานลงแปลงอีกแล้ว
+    --    ผูก ObjectValue ไว้ในแปลงให้ MaterialService.Init resolve ไปที่ Part กลางตัวเดียวกันได้ทุกแปลง (ตรวจสอบง่าย + ต่อยอดเป็นลานรายแปลงได้ภายหลัง)
+    if sharedDropPad and not plot:FindFirstChild("DropPadRef") then
+        local ref = Instance.new("ObjectValue")
+        ref.Name = "DropPadRef"; ref.Value = sharedDropPad; ref.Parent = plot
+    end
 
     local craft
     if craftVis then
@@ -1459,6 +1504,26 @@ function PlotService.UpgradeTree(player)
     Notify:FireClient(player, "🌳 Tree upgraded to Level "..nxt.."!")
 end
 
+-- 🧭 วาร์ปตัวละครไปจุดยืนกึ่งกลางระหว่างแท่นสุ่มห้องกับโต๊ะคราฟของแปลงที่ระบุ · คืน true ถ้าวาร์ปสำเร็จ
+-- ใช้ร่วมกัน 2 ทาง: respawn (AssignPlot) และปุ่ม Teleport บน HUD (PlotService.TeleportToOwnPlot)
+local function teleportCharToPlot(char, plot)
+    local hrp = char:FindFirstChild("HumanoidRootPart") or char:WaitForChild("HumanoidRootPart", 5)
+    local base = plot:FindFirstChild("Base")
+    local ped = plot:FindFirstChild("แท่นสุ่มห้อง")
+    local craft = plot:FindFirstChild("CraftItemStand")
+    if hrp and base and ped and craft then
+        -- spawn กึ่งกลางระหว่างแท่นสุ่มห้อง กับ โต๊ะคราฟไอเทม · หันหน้าเข้าต้นไม้
+        local pm, cm = ped:GetPivot().Position, craft:GetPivot().Position
+        local target = Vector3.new((pm.X + cm.X)/2, base.Position.Y + 3, (pm.Z + cm.Z)/2)
+        hrp.CFrame = CFrame.lookAt(target, Vector3.new(base.Position.X, target.Y, base.Position.Z))
+        return true
+    elseif hrp then
+        local pedestal = plot:FindFirstChild("Pedestal")   -- fallback
+        if pedestal then hrp.CFrame = CFrame.new(pedestal.Position + Vector3.new(0, 3, -8)); return true end
+    end
+    return false
+end
+
 -- ---------- จัดสรร ----------
 function PlotService.AssignPlot(player, profile)
     local chosen
@@ -1495,25 +1560,16 @@ function PlotService.AssignPlot(player, profile)
     local function teleportToPedestal(char)
         -- 🧪 Studio + ปิด flag = ไม่วาร์ป (spawn ที่ Test Here เพื่อเทสจุดอื่น) — เกมจริง (ไม่ใช่ Studio) วาร์ปเสมอ ไม่กระทบ
         if game:GetService("RunService"):IsStudio() and Config.TeleportToPlotOnSpawn == false then return end
-        local hrp = char:WaitForChild("HumanoidRootPart", 5)
-        local base = chosen:FindFirstChild("Base")
-        local ped = chosen:FindFirstChild("แท่นสุ่มห้อง")
-        local craft = chosen:FindFirstChild("CraftItemStand")
-        if hrp and base and ped and craft then
-            -- spawn กึ่งกลางระหว่างแท่นสุ่มห้อง กับ โต๊ะคราฟไอเทม · หันหน้าเข้าต้นไม้
-            local pm, cm = ped:GetPivot().Position, craft:GetPivot().Position
-            local target = Vector3.new((pm.X + cm.X)/2, base.Position.Y + 3, (pm.Z + cm.Z)/2)
-            hrp.CFrame = CFrame.lookAt(target, Vector3.new(base.Position.X, target.Y, base.Position.Z))
-        elseif hrp then
-            local pedestal = chosen:FindFirstChild("Pedestal")   -- fallback
-            if pedestal then hrp.CFrame = CFrame.new(pedestal.Position + Vector3.new(0, 3, -8)) end
-        end
+        teleportCharToPlot(char, chosen)
     end
     task.defer(function()
         local char = player.Character or player.CharacterAdded:Wait()
         teleportToPedestal(char)
     end)
-    player.CharacterAdded:Connect(teleportToPedestal)
+    -- เก็บ connection ไว้ และตัดตัวเก่าก่อนทุกครั้ง — ไม่งั้น AssignPlot รอบสอง (rejoin เซิร์ฟเดิม) จะผูก handler ซ้อนแล้ว teleport ซ้ำ
+    local prevConn = charAddedConn[player.UserId]
+    if prevConn then prevConn:Disconnect() end
+    charAddedConn[player.UserId] = player.CharacterAdded:Connect(teleportToPedestal)
 end
 
 function PlotService.ReleasePlot(player)
@@ -1531,15 +1587,32 @@ function PlotService.ReleasePlot(player)
         plot:SetAttribute("OwnerId", 0)
     end
     ownerToPlot[player.UserId] = nil
-    pendingRoll[player.UserId] = nil
-    pendingRollModel[player.UserId] = nil   -- เดิมลืมล้างตัวนี้ ทำให้ตารางโตตามจำนวนผู้เล่นที่เคยเข้า
-    lastRoll[player.UserId] = nil
+    -- pendingRoll/pendingRollModel ถอดออกพร้อมระบบสุ่มทีละใบ 2026-09-19 — ไม่มีตารางให้ล้างแล้ว
     rollOfferByUser[player.UserId] = nil
     rollAnimToken[player.UserId] = nil
     rollBusy[player.UserId] = nil
+    -- คูลดาวน์ 4 ตัวของไฟล์นี้อยู่ใน Modules.RateLimit แล้ว — ล้างทีละ key ไม่ใช่ล้างทั้งคน (จะไปโดนคูลดาวน์ของ service อื่น)
+    for _, k in ipairs({ "Roll4", "Elevator", "RollerUpgrade", "TeleportToPlot" }) do RateLimit.clear(player, k) end
+    local conn = charAddedConn[player.UserId]   -- ตัด handler CharacterAdded ทิ้ง (ไม่งั้นค้างตลอดอายุเซิร์ฟ + ซ้อนตอน rejoin)
+    if conn then conn:Disconnect() end
+    charAddedConn[player.UserId] = nil
 end
 
 function PlotService.GetPlot(player) return ownerToPlot[player.UserId] end
+
+-- ---------- 🧭 ปุ่ม "Teleport to my plot" บน HUD ----------
+-- server เป็นคนตรวจเองว่าคนขอมีแปลงจริง — client ส่งมาแค่ "กดแล้ว" ไม่มีพารามิเตอร์ให้ปลอม
+function PlotService.TeleportToOwnPlot(player)
+    local plot = getOwnedPlot(player)
+    if not plot then Notify:FireClient(player, "You don't have a plot yet"); return end
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    if not RateLimit.check(player, "TeleportToPlot", 2) then return end   -- debounce 2 วิ/คน
+    if not teleportCharToPlot(char, plot) then
+        Notify:FireClient(player, "Can't find the landing spot on your plot right now")
+    end
+end
 
 -- ---------- 🎲 อัปเกรดแท่นสุ่มห้อง ----------
 function PlotService.RollerInfo(player)
@@ -1580,6 +1653,8 @@ end
 
 function PlotService.Init()
     Remotes.ConfirmRollerUpgrade.OnServerEvent:Connect(function(player)
+        -- 🛡️ debounce 1 วิ/คน — ปุ่มฝั่ง client กดรัวได้ ไม่มีตัวนี้ handler ถูกยิงท่วม (แต่ละครั้ง serialize RollerInfo กลับ)
+        if not RateLimit.check(player, "RollerUpgrade", 1) then return end
         PlotService.UpgradeRoller(player)
         local info = PlotService.RollerInfo(player)
         if info then Remotes.ShowRollerUpgrade:FireClient(player, info) end   -- รีเฟรช popup ให้เห็นระดับใหม่
@@ -1601,7 +1676,8 @@ function PlotService.Init()
         local SS = game:GetService("ServerStorage")
         local function cloneRef(nm) local m = refFolder:FindFirstChild(nm); if m then local c = m:Clone(); c.Parent = SS; return c end end
         teleportTemplate = cloneRef("Teleport")
-        upgradeStandTemplate = cloneRef("เเท่นอัปเกรด 5") or cloneRef("เเท่นอัปเกรดต้นไม้ 5")   -- reference (ทิศ + fallback)
+        -- ชื่อจริงในโฟลเดอร์คือ "เเท่นอัปเกรดต้นไม้ 5" — ของเดิมเรียก "เเท่นอัปเกรด 5" ก่อน ซึ่งไม่มีจริง ⇒ คืน nil ทุกครั้งแล้วตกไป fallback (ตรวจโฟลเดอร์จริง 2026-09-18)
+        upgradeStandTemplate = cloneRef("เเท่นอัปเกรดต้นไม้ 5")   -- reference (ทิศของแท่นอัปเกรด per-level)
         craftItemTemplate = cloneRef("แท่นคราฟไอเทม")
         -- ⚠️ ผู้ใช้เปลี่ยนชื่อโมเดลเป็น "จุดสุ่มห้อง" (2026-08-22) — ลองชื่อใหม่ก่อน แล้ว fallback ชื่อเดิม
         --    instance ที่วางลง plot ยังตั้งชื่อ "แท่นสุ่มห้อง" เหมือนเดิม จุดอื่นในโค้ดจึงไม่ต้องแก้
@@ -1609,10 +1685,15 @@ function PlotService.Init()
         shopTemplate = cloneRef("Shop")   -- ร้านค้า: วางทุก plot ตาม offset ในโฟลเดอร์
         if shopTemplate then for _, d in ipairs(shopTemplate:GetDescendants()) do if d:IsA("BasePart") then d.Anchored = true end end end
         bagUpgradeTemplate = cloneRef("ที่อัปเกรดกระเป๋า")   -- ที่อัปเกรดกระเป๋า: วางทุก plot ตาม offset ในโฟลเดอร์
-        dropAreaTemplate = cloneRef("จุดทดสอบดรอปวัตถุดิบ")   -- 🌾 ลานเก็บวัตถุดิบประจำแปลง (Part เดี่ยว)
-        if dropAreaTemplate then
-            if dropAreaTemplate:IsA("BasePart") then dropAreaTemplate.Anchored = true end
-            for _, d in ipairs(dropAreaTemplate:GetDescendants()) do if d:IsA("BasePart") then d.Anchored = true end end
+        -- 🌾 แบบ ข (CEO 2026-09-18): ลานดรอป = Part "โซนทดสอบไอเทมดรอปทั้งหมด" ใต้ Workspace โซนเดียว ใช้ร่วมทุกแปลง
+        --    ⚠️ ห้ามใช้ cloneRef: มันค้นเฉพาะลูกของโฟลเดอร์ reference แต่โซนนี้เป็นลูกตรงของ Workspace → หาไม่เจอ (นี่คือบั๊ก "ลานดรอป 0 แปลง")
+        --    หาในโฟลเดอร์ก่อน (เผื่อ CEO ลากเข้าไปทีหลัง) แล้วค่อย findWs ทั้ง workspace · ไม่ย้าย/ไม่ clone — ใช้ตัวจริงในแมพเลย
+        sharedDropPad = refFolder:FindFirstChild(DROP_ZONE_NAME) or findWs(DROP_ZONE_NAME)
+        if sharedDropPad and sharedDropPad:IsA("BasePart") then
+            sharedDropPad.Anchored = true   -- ต้นฉบับในแมพ Anchored=false: แผ่น 200×200 CanCollide จะร่วงทันทีที่ Play ถ้าไม่ล็อก
+        end
+        if not sharedDropPad then
+            warn("[PlotService] ไม่พบลานดรอปกลาง \"" .. DROP_ZONE_NAME .. "\" ใน Workspace — จะไม่มีวัตถุดิบเกิดเลย")   -- เดิมพังแบบเงียบสนิท
         end
         if bagUpgradeTemplate then
             if bagUpgradeTemplate:IsA("BasePart") then bagUpgradeTemplate.Anchored = true end   -- Union เดี่ยว: anchor ตัวเอง (ไม่มี descendants)
@@ -1653,21 +1734,30 @@ function PlotService.Init()
     end
 
     PPS.PromptTriggered:Connect(onTriggered)
-    RequestRoll.OnServerEvent:Connect(function(p) PlotService.DoRoll(p, true) end)
-    RequestBuyRoll.OnServerEvent:Connect(function(p) PlotService.TryBuyRoll(p) end)
-    RequestUpgrade.OnServerEvent:Connect(function(p, slotId) PlotService.RequestUpgrade(p, slotId) end)
-    RequestSell.OnServerEvent:Connect(function(p, slotId) PlotService.RequestSell(p, slotId) end)
-    RequestPlaceRoom.OnServerEvent:Connect(function(p, slotId, grade) PlotService.RequestPlaceRoom(p, slotId, grade) end)
-    RequestUnlockSlot.OnServerEvent:Connect(function(p, slotId) PlotService.RequestUnlockSlot(p, slotId) end)
-    ConfirmTreeUpgrade.OnServerEvent:Connect(function(p) PlotService.UpgradeTree(p) end)
-    RequestElevatorGo.OnServerEvent:Connect(function(p, floor) PlotService.ElevatorGo(p, floor) end)
+    -- 🛡️ ทุก remote C→S ผ่าน RateLimit ก่อน (ยิงรัวไม่ทำให้ของเพิ่ม — handler ตรวจซ้ำอยู่แล้ว — แต่กิน CPU server ได้)
+    -- 🗑️ ถอด handler ของระบบสุ่มทีละใบออก 2026-09-19 (remote 2 ตัวถูกลบถาวรแล้ว 2026-09-21)
+    -- RequestRoll.OnServerEvent:Connect(function(p) PlotService.DoRoll(p, true) end)
+    -- RequestBuyRoll.OnServerEvent:Connect(function(p) if RateLimit.check(p, "BuyRoll", RateLimit.Action) then PlotService.TryBuyRoll(p) end end)
+    RequestUpgrade.OnServerEvent:Connect(function(p, slotId) if RateLimit.check(p, "Upgrade", RateLimit.Action) then PlotService.RequestUpgrade(p, slotId) end end)
+    RequestSell.OnServerEvent:Connect(function(p, slotId) if RateLimit.check(p, "Sell", RateLimit.Action) then PlotService.RequestSell(p, slotId) end end)
+    RequestPlaceRoom.OnServerEvent:Connect(function(p, slotId, grade) if RateLimit.check(p, "PlaceRoom", RateLimit.Action) then PlotService.RequestPlaceRoom(p, slotId, grade) end end)
+    RequestUnlockSlot.OnServerEvent:Connect(function(p, slotId) if RateLimit.check(p, "UnlockSlot", RateLimit.Action) then PlotService.RequestUnlockSlot(p, slotId) end end)
+    ConfirmTreeUpgrade.OnServerEvent:Connect(function(p) if RateLimit.check(p, "TreeUpgrade", 0.5) then PlotService.UpgradeTree(p) end end)   -- rebuild ต้นทั้งต้น = คำขอที่แพงที่สุดในไฟล์
+    RequestElevatorGo.OnServerEvent:Connect(function(p, floor) if RateLimit.check(p, "ElevatorGo", RateLimit.Action) then PlotService.ElevatorGo(p, floor) end end)
 
     -- 🔄 client ขอ sync คลังห้องตอนพร้อม (แก้ race: push ตอน join หลุดก่อน client ต่อ handler → hotbar/คลังโชว์ x0)
     local RequestRoomSync = Remotes:FindFirstChild("RequestRoomSync")
     if not RequestRoomSync then
         RequestRoomSync = Instance.new("RemoteEvent"); RequestRoomSync.Name = "RequestRoomSync"; RequestRoomSync.Parent = Remotes
     end
-    RequestRoomSync.OnServerEvent:Connect(function(p) pushRoomItems(p) end)
+    RequestRoomSync.OnServerEvent:Connect(function(p) if RateLimit.check(p, "RoomSync", RateLimit.Sync) then pushRoomItems(p) end end)   -- ⏱ 1 วิ: ตอบด้วย serialize คลังห้องทั้งก้อน
+
+    -- 🧭 ปุ่ม Teleport บน HUD → วาร์ปกลับแปลงตัวเอง (สร้าง remote เองแบบเดียวกับ RequestRoomSync — ไม่ต้องแก้ game tree)
+    local RequestTeleportToPlot = Remotes:FindFirstChild("RequestTeleportToPlot")
+    if not RequestTeleportToPlot then
+        RequestTeleportToPlot = Instance.new("RemoteEvent"); RequestTeleportToPlot.Name = "RequestTeleportToPlot"; RequestTeleportToPlot.Parent = Remotes
+    end
+    RequestTeleportToPlot.OnServerEvent:Connect(function(p) PlotService.TeleportToOwnPlot(p) end)   -- ⏱ 2 วิ อยู่ใน TeleportToOwnPlot เอง
 end
 
 return PlotService

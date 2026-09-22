@@ -1,10 +1,28 @@
 -- Popup ยืนยันอัปเกรดต้นไม้ (เด้งเมื่อเหยียบแท่นเหยียบอัปเกรด)
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
-local Remotes = RS:WaitForChild("Remotes")
-local ShowTreeUpgrade = Remotes:WaitForChild("ShowTreeUpgrade")
-local ConfirmTreeUpgrade = Remotes:WaitForChild("ConfirmTreeUpgrade")
-local NumberFormat = require(RS:WaitForChild("Modules"):WaitForChild("NumberFormat"))
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[TreeUpgradeController] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
+
+local Remotes = waitFor(RS, "Remotes")
+local ShowTreeUpgrade = waitFor(Remotes, "ShowTreeUpgrade")
+local ConfirmTreeUpgrade = waitFor(Remotes, "ConfirmTreeUpgrade")
+local ModulesF = waitFor(RS, "Modules")
+local NumberFormatModule = waitFor(ModulesF, "NumberFormat")
+local UILifeM = waitFor(ModulesF, "UILifecycle")   -- 🔁 ตัวช่วยปิด UI ตอนตาย/เกิดใหม่ (ไม่มีก็ยังเด้ง popup ได้)
+if not (ShowTreeUpgrade and ConfirmTreeUpgrade and NumberFormatModule) then
+    warn("[TreeUpgradeController] ของที่จำเป็นไม่ครบ — หยุดทำงาน (popup อัปเกรดต้นไม้จะไม่เด้ง)")
+    return
+end
+local NumberFormat = require(NumberFormatModule)
+local UILifecycle = UILifeM and require(UILifeM)
 
 local gui = script.Parent   -- ScreenGui TreeUpgradeUI
 
@@ -85,10 +103,15 @@ local function show(info)
     dim.Visible = true
 end
 
+local function hide() dim.Visible = false end
+
 ShowTreeUpgrade.OnClientEvent:Connect(show)
-btnCancel.Activated:Connect(function() dim.Visible = false end)
+btnCancel.Activated:Connect(hide)
 btnConfirm.Activated:Connect(function()
     if not btnConfirm.Active then return end
     ConfirmTreeUpgrade:FireServer()
-    dim.Visible = false
+    hide()
 end)
+
+-- 💀 ตาย/เกิดใหม่ = ปิดเอง (ScreenGui ตั้ง ResetOnSpawn = false จึงไม่ปิดให้)
+if UILifecycle then UILifecycle.bindClose(hide) end

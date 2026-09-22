@@ -8,6 +8,7 @@ local RoomDefs       = require(RS.Modules.RoomDefs)
 local RoomModelDefs  = require(RS.Modules.RoomModelDefs)
 local DataService    = require(script.Parent.DataService)
 local ShopDefs       = require(RS.Modules.ShopDefs)
+local RateLimit      = require(RS.Modules.RateLimit)   -- 🛡️ กันยิง remote รัว (ตัวกลางตัวเดียวทั้งเกม)
 
 local ToolService = {}
 
@@ -427,6 +428,8 @@ function ToolService.Init()
         RequestCarryItem.Parent = RS.Remotes
     end
     RequestCarryItem.OnServerEvent:Connect(function(plr, addKey, removeKey)
+        -- ⏱ 0.2 วิ: สั้นกว่า Action ปกติ เพราะนี่คือการลากของเข้า hotbar — คนสลับของสองชิ้นติดกันต้องไม่หลุด
+        if not RateLimit.check(plr, "CarryItem", 0.2) then return end
         if addKey ~= nil and type(addKey) ~= "string" then return end
         if removeKey ~= nil and type(removeKey) ~= "string" then return end
         if addKey == nil and removeKey == nil then return end
@@ -441,6 +444,7 @@ function ToolService.Init()
         RequestOffHand.Parent = RS.Remotes
     end
     RequestOffHand.OnServerEvent:Connect(function(plr, itemId)
+        if not RateLimit.check(plr, "OffHand", 0.2) then return end
         if itemId ~= nil and type(itemId) ~= "string" then return end
         ToolService.SetOffHand(plr, itemId)
     end)

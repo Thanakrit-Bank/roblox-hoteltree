@@ -8,6 +8,7 @@ local Economy  = require(RS.Modules.Economy)
 local DataService = require(script.Parent.DataService)
 local Reputation = require(RS.Modules.Reputation)
 local GuestDefs  = require(RS.Modules.GuestDefs)
+local NumberFormat = require(RS.Modules.NumberFormat)   -- ยกขึ้นมาจากกลางฟังก์ชัน (เดิม require ทุกครั้งที่มีคนล็อกอิน)
 
 local SyncData = RS.Remotes.SyncData
 local Notify   = RS.Remotes.Notify
@@ -17,6 +18,21 @@ local active = {}  -- [userId] = player
 
 local function incomeOf(profile)
     return Economy.TotalIncome(profile.Plot.Slots, RoomDefs)
+end
+
+-- 💰 เส้นทางเพิ่มเงินจุดเดียวของ EconomyService — อย่าเขียน profile.Cash ตรง
+-- Cash ต้องเป็นจำนวนเต็มเสมอ: floor แล้วเก็บเศษไว้ที่ profile.CashFrac ทบให้รอบถัดไป (ไม่มีเศษหาย)
+-- คืน "จำนวนเต็มที่บวกเข้าไปจริง" (0 = ยังสะสมไม่ครบ 1)
+function EconomyService.AddCash(profile, amount)
+    if not profile then return 0 end
+    amount = tonumber(amount)
+    -- nil / NaN / inf / ติดลบ = ไม่ทำอะไร (กัน Cash พังจากค่าเพี้ยน)
+    if not amount or amount ~= amount or amount == math.huge or amount <= 0 then return 0 end
+    local total = amount + (profile.CashFrac or 0)
+    local whole = math.floor(total)
+    profile.CashFrac = total - whole
+    if whole > 0 then profile.Cash += whole end
+    return whole
 end
 
 -- sync เงิน + รายได้/วินาที ไปยัง client ทันที
@@ -61,15 +77,18 @@ local function estimatedOfflineRate(profile)
 end
 
 function EconomyService.OnPlayerReady(player, profile)
-    -- รายได้ออฟไลน์: คำนวณจาก timestamp (มีเพดานกันโกง/บั๊ก)
-    local lastLogout = profile.LastLogout or 0
+    -- 💤 รายได้ออฟไลน์ — จ่ายจริงตอนล็อกอิน ผ่าน EconomyService.AddCash จุดเดียว
+    --   • ผู้เล่นใหม่ (LastLogout = 0/nil) → elapsed 0 ⇒ ได้ 0
+    --   • นาฬิกาเดินย้อน (os.time() < LastLogout) → clamp เหลือ 0 ⇒ ได้ 0 (ไม่ติดลบ)
+    --   • หายไปนานแค่ไหน → คิดสูงสุดแค่ Config.MaxOfflineSeconds (8 ชม.)
+    local lastLogout = tonumber(profile.LastLogout) or 0
     local elapsed = (lastLogout > 0) and math.clamp(os.time() - lastLogout, 0, Config.MaxOfflineSeconds) or 0
     if elapsed > 0 then
         local earned = estimatedOfflineRate(profile) * elapsed
-        if earned > 0 then
-            profile.Cash += earned
-            local NumberFormat = require(RS.Modules.NumberFormat)
-            Notify:FireClient(player, string.format("Welcome back! Offline income +$%s", NumberFormat.Abbreviate(earned)))
+        local whole = EconomyService.AddCash(profile, earned)
+        if whole > 0 then
+            -- แจ้งผ่านแชนแนล Notify เดิม (client มี handler อยู่แล้ว) — ไม่สร้าง GUI ใหม่
+            Notify:FireClient(player, string.format("Welcome back! Offline income +$%s", NumberFormat.Abbreviate(whole)))
         end
     end
     active[player.UserId] = player

@@ -98,12 +98,24 @@ function CloudService.Init()
 	end
 
 	local grabTime = Config.CloudGrabTime or 1.5
+
+	-- ⚡ โหลด: เดิมขยับ+ตรวจทุก Heartbeat ⇒ 128 ก้อน × 9 Part = 1,152 CFrame ต่อเฟรม (~60 ครั้ง/วิ)
+	--    แก้: สะสม dt แล้วทำทุก STEP วิ — งานลดเหลือ ~1/6 ของเดิม
+	--    ภาพเท่าเดิม: ระยะต่อก้าว = CloudSpeed(6) × 0.1 = 0.6 studs ต่อก้าว
+	--    เทียบกับก้อนเมฆกว้าง ~70 studs ที่ลอยสูง 800-1100 studs ⇒ ตาไม่เห็นการกระตุก
+	--    การตรวจจับผู้เล่นใช้ step (dt ที่สะสมไว้) ⇒ CloudGrabTime 1.5 วิ นับเท่าเดิม
+	local STEP = 0.1
+	local acc = 0
 	RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc < STEP then return end
+		local step = acc
+		acc = 0
 		local playerList = Players:GetPlayers()
 		for _, cloud in ipairs(clouds) do
 			-- เลื่อนซ้าย→ขวา วนกลับเมื่อพ้นขอบขวา
 			local c = cloud.center
-			local nx = c.X + (Config.CloudSpeed or 6) * dt
+			local nx = c.X + (Config.CloudSpeed or 6) * step
 			if nx > (Config.CloudAreaMaxX + 60) then
 				-- วนกลับขอบซ้าย + สุ่ม Z และความสูงใหม่ (กระจายชั้นความสูงต่อเนื่อง)
 				cloud.center = Vector3.new(
@@ -126,7 +138,7 @@ function CloudService.Init()
 						local d = hrp.Position - cloud.center
 						local horiz = Vector3.new(d.X, 0, d.Z).Magnitude
 						if horiz < cloud.radiusXZ and math.abs(d.Y) < cloud.radiusY then
-							ct[player] = (ct[player] or 0) + dt
+							ct[player] = (ct[player] or 0) + step
 							if ct[player] >= grabTime then
 								ct[player] = 0
 								task.spawn(capturePlayer, cloud, player)

@@ -31,9 +31,9 @@ GuestDefs.Types = {
       spawnInterval=35, walkSpeed=16, minReputation=1500, repAffinity=1.8,
       class="vip", fallback="negotiate", negotiateBonus=0.25 },
     { id="celebrity", name="Celebrity", color=Color3.fromRGB(255,90,90), emoji="🌟",
-      minGrade=8, maxGrade=9, payStandard=nil, payVip=8.0, stayMin=40, stayMax=60,
+      minGrade=8, maxGrade=9, payStandard=4.0, payVip=8.0, stayMin=40, stayMax=60,
       spawnInterval=60, walkSpeed=16, minReputation=3000, repAffinity=2.2,
-      class="vip", fallback="none" },
+      class="vip", fallback="direct", stdMinGrade=8 },
 }
 
 GuestDefs.ById = {}

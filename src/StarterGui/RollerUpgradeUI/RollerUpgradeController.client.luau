@@ -1,10 +1,25 @@
 -- Popup ยืนยันอัปเกรดแท่นสุ่มห้อง (เด้งเมื่อกด "ปุ่มอัปเกรด" ที่จุดสุ่มห้องของตัวเอง)
 local Players = game:GetService("Players")
 local RS      = game:GetService("ReplicatedStorage")
-local Remotes = RS:WaitForChild("Remotes")
-local ShowRollerUpgrade    = Remotes:WaitForChild("ShowRollerUpgrade")
-local ConfirmRollerUpgrade = Remotes:WaitForChild("ConfirmRollerUpgrade")
-local NumberFormat = require(RS:WaitForChild("Modules"):WaitForChild("NumberFormat"))
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[RollerUpgradeController] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
+
+local Remotes = waitFor(RS, "Remotes")
+local ShowRollerUpgrade    = waitFor(Remotes, "ShowRollerUpgrade")
+local ConfirmRollerUpgrade = waitFor(Remotes, "ConfirmRollerUpgrade")
+local NumberFormatModule   = waitFor(waitFor(RS, "Modules"), "NumberFormat")
+if not (ShowRollerUpgrade and ConfirmRollerUpgrade and NumberFormatModule) then
+    warn("[RollerUpgradeController] ของที่จำเป็นไม่ครบ — หยุดทำงาน (popup อัปเกรดแท่นสุ่มจะไม่เด้ง)")
+    return
+end
+local NumberFormat = require(NumberFormatModule)
 
 local gui = script.Parent
 
@@ -47,7 +62,11 @@ local yesBtn = mkBtn("Upgrade", 230, Color3.fromRGB(70, 160, 90))
 
 local function hide() panel.Visible = false ; dim.Visible = false end
 noBtn.MouseButton1Click:Connect(hide)
-yesBtn.MouseButton1Click:Connect(function() ConfirmRollerUpgrade:FireServer() end)
+yesBtn.MouseButton1Click:Connect(function()
+    if not yesBtn.Active then return end   -- เงินไม่พอ/เต็มระดับ = ปิดปุ่มไว้ ไม่ยิง remote
+    ConfirmRollerUpgrade:FireServer()
+    hide()   -- ปิดทันทีกันกดรัว — server จะเด้ง ShowRollerUpgrade กลับมาเปิดใหม่พร้อมระดับใหม่
+end)
 
 ShowRollerUpgrade.OnClientEvent:Connect(function(info)
     if type(info) ~= "table" then return end
@@ -57,15 +76,19 @@ ShowRollerUpgrade.OnClientEvent:Connect(function(info)
             info.level, info.level + 1, info.luck, info.nextLuck,
             info.sssNow, info.sssNext, info.ssNow, info.ssNext, info.fNow, info.fNext,
             NumberFormat.Abbreviate(info.cost))
+        local canAfford = (info.cash or 0) >= info.cost
         yesBtn.Visible = true
         yesBtn.Text = "Upgrade  $"..NumberFormat.Abbreviate(info.cost)
-        yesBtn.BackgroundColor3 = (info.cash >= info.cost) and Color3.fromRGB(70,160,90) or Color3.fromRGB(120,80,80)
+        yesBtn.Active = canAfford            -- เงินไม่พอ = กดไม่ติด (เดิมเปลี่ยนแค่สี แต่ยิง remote ได้เสมอ)
+        yesBtn.AutoButtonColor = canAfford
+        yesBtn.BackgroundColor3 = canAfford and Color3.fromRGB(70,160,90) or Color3.fromRGB(120,80,80)
         noBtn.Text = "Cancel"
     else
         body.Text = string.format(
             "Roller is at max level (Lv.%d)\n\nLuck ×%.2f\n\nChance to roll:\n   SSS   %.2f%%\n   SS     %.2f%%\n   F       %.1f%%",
             info.level, info.luck, info.sssNow, info.ssNow, info.fNow)
         yesBtn.Visible = false
+        yesBtn.Active = false   -- ระดับสูงสุดแล้ว — กันไว้อีกชั้น
         noBtn.Text = "Close"
     end
     panel.Visible = true ; dim.Visible = true

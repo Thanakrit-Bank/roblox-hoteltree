@@ -2,17 +2,39 @@ local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local PPS = game:GetService("ProximityPromptService")
 
-local Modules = RS:WaitForChild("Modules")
-local Config = require(Modules:WaitForChild("Config"))
-local RoomDefs = require(Modules:WaitForChild("RoomDefs"))
-local RoomModelDefs = require(Modules:WaitForChild("RoomModelDefs"))
-local Economy = require(Modules:WaitForChild("Economy"))
-local NumberFormat = require(Modules:WaitForChild("NumberFormat"))
+-- ⏱ WaitForChild ทุกจุดมี timeout — ของไม่มาใน 10 วิ ให้ warn แล้วหยุด ดีกว่าค้างเงียบทั้งเซสชัน
+local WAIT = 10
+local function waitFor(parent, name)
+    local inst = parent and parent:WaitForChild(name, WAIT)
+    if not inst then
+        warn(("[RoomManageController] ไม่พบ %s ใน %s ภายใน %d วิ"):format(name, parent and parent:GetFullName() or "nil", WAIT))
+    end
+    return inst
+end
 
-local Remotes = RS:WaitForChild("Remotes")
-local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade")
-local RequestSell = Remotes:WaitForChild("RequestSell")
-local SyncData = Remotes:WaitForChild("SyncData")
+local Modules = waitFor(RS, "Modules")
+local ConfigM = waitFor(Modules, "Config")
+local RoomDefsM = waitFor(Modules, "RoomDefs")
+local RoomModelDefsM = waitFor(Modules, "RoomModelDefs")
+local EconomyM = waitFor(Modules, "Economy")
+local NumberFormatM = waitFor(Modules, "NumberFormat")
+local UILifeM = waitFor(Modules, "UILifecycle")   -- 🔁 ตัวช่วยปิด UI ตอนตาย/เกิดใหม่ (ไม่มีก็ยังเปิดแผงได้)
+
+local Remotes = waitFor(RS, "Remotes")
+local RequestUpgrade = waitFor(Remotes, "RequestUpgrade")
+local RequestSell = waitFor(Remotes, "RequestSell")
+local SyncData = waitFor(Remotes, "SyncData")
+if not (ConfigM and RoomDefsM and RoomModelDefsM and EconomyM and NumberFormatM
+    and RequestUpgrade and RequestSell and SyncData) then
+    warn("[RoomManageController] ของที่จำเป็นไม่ครบ — หยุดทำงาน (แผงจัดการห้องจะไม่เปิด)")
+    return
+end
+local Config = require(ConfigM)
+local RoomDefs = require(RoomDefsM)
+local RoomModelDefs = require(RoomModelDefsM)
+local Economy = require(EconomyM)
+local NumberFormat = require(NumberFormatM)
+local UILifecycle = UILifeM and require(UILifeM)
 
 local player = Players.LocalPlayer
 local gui = script.Parent
@@ -141,4 +163,7 @@ closeBtn.MouseButton1Click:Connect(close)
 SyncData.OnClientEvent:Connect(function(d)
     if d and d.Cash then currentCash=d.Cash; if window.Visible then render() end end
 end)
+
+-- 💀 ตาย/เกิดใหม่ = ปิดเอง ใช้ close() ตัวเดิม (ตัด attrConns + ล้าง openPad/sellConfirm ครบอยู่แล้ว)
+if UILifecycle then UILifecycle.bindClose(close) end
 

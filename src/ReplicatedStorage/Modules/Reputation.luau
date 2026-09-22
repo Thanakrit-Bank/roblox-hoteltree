@@ -76,12 +76,7 @@ function Reputation.SpawnMult(rep)
 	return math.min(1 + Reputation.Doublings(rep) * per, cap)
 end
 
--- เพดานจำนวนลูกค้าพร้อมกันต่อชนิด (+1 ทุกขั้นชื่อเสียง)
-function Reputation.GuestCap(rep)
-	local base = Config.ReputationCapBase or 4
-	local per  = Config.ReputationCapPerDouble or 1
-	return math.min(base + math.floor(Reputation.Doublings(rep) * per), Config.ReputationCapMax or 12)
-end
+-- (ลบ Reputation.GuestCap ออก 2026-09-18 — ไม่มีผู้เรียกแล้วตั้งแต่เปลี่ยนมาใช้ "งบลูกค้าต่อแปลง" — ดู Reputation.GuestBudget/TypeShareCap ข้างล่าง)
 
 -- effect 3: ตัวคูณความถี่ของลูกค้าเกรดสูง — โตตามชื่อเสียง
 function Reputation.AffinityMult(rep, affinity)

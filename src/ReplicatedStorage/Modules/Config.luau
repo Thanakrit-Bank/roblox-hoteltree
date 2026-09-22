@@ -1,3 +1,5 @@
+local RunService = game:GetService("RunService")
+
 local Config = {}
 
 -- Plot / Slot
@@ -41,14 +43,29 @@ Config.SlotSpacing = 42
 Config.PlotSpacing = 540  -- รองรับต้นไม้ระดับสูงสุด L5 (กว้าง 460) + ช่องเดินระหว่างต้น 80 studs — กันต้นไม้ซ้อนทับเมื่อทุก plot อัปเกรดเต็มที่
 
 -- เศรษฐกิจ
-Config.StartingCash = 100000000000
+-- 💰 เงินเริ่มต้นของผู้เล่นใหม่ (DataService.PROFILE_TEMPLATE.Cash อ่านค่านี้ตรงๆ จุดเดียว)
+--    ⚠️ 2026-09-20 (ข้อ 1): เดิมเป็นค่าเดียว 100B แล้วหลุดเข้าเกมจริง — ผู้เล่นใหม่ซื้อได้ทุกอย่างตั้งแต่วินาทีแรก
+--    (ต้นไม้ L5 = 10B · ห้อง SSS = 15M · จอบ 400K) ⇒ เศรษฐกิจทั้งเกมไม่มีความหมาย
+--    ตอนนี้แยกสองค่า: Studio = 100B ไว้เทสทุกระบบเหมือนเดิม · เกมจริง = ทุนตั้งตัวเท่านั้น
+--    ที่มาของ 1,000 (วัดจากเรตรายได้จริง 2026-09-20 — pay = RoomIncome(grade,tier) × stayTime × payRate):
+--      • คราฟเกรดต่ำสุดได้จริงไม่กี่ครั้ง — F cash 30 · E cash 165 (RoomCraftDefs)
+--      • ซื้อห้องจากแท่นสุ่มได้ถึงเกรด E (RoomDefs.price F 50 · E 250) แต่ยังไม่ถึง D (1,200) ⇒ มีเป้าหมายแรกให้ไต่
+--      • ซื้อจอบ 400K / ขวาน 600K ทันทีไม่ได้ (ShopDefs) และอัปกระเป๋า Lv2 (500K) ไม่ได้
+--      • 3 ห้อง E tier1 ≈ 200-280 $/นาที ⇒ ห้อง D ใบแรก ~5 นาที (ไต่ต่อเป็น C/B ทีละขั้น)
+Config.StartingCash = RunService:IsStudio() and 100000000000 or 1000
 Config.IncomeSyncInterval = 1
-Config.AutoSaveInterval = 60
+-- (ลบ AutoSaveInterval ออก 2026-09-18 — ไม่มีผู้อ่านจริงมาตั้งแต่ย้ายมาใช้ ProfileStore ซึ่งจัดการ auto-save เองทั้งหมด)
 Config.MaxOfflineSeconds = 8 * 60 * 60
 -- ประมาณรายได้ออฟไลน์ตาม occupancy จริง (ไม่ใช่เรตเต็ม 100%) — ดู EconomyService.estimatedOfflineRate
 Config.OfflineMaxOccupancy = 0.9       -- เพดาน occupancy ออฟไลน์ (ไม่เต็ม 100% เพราะช่องว่างระหว่างคน)
 
-Config.SellRefundRate = 0.5       -- ขายห้องได้เงินคืนกี่ % ของทุน (0.5 = 50%)
+Config.SellRefundRate = 0.5       -- ขายห้องได้เงินคืนกี่ % ของทุน (0.5 = 50%) — Economy.SellValue ใช้ค่านี้เป็น default จุดเดียว
+Config.RecycleRate = 0.5          -- รีไซเคิลไอเทมห้องได้วัตถุดิบคืนกี่ % (0.5 = 50%) — CraftService อ่านทั้งจำนวนที่คืนและ % ในข้อความจากค่านี้
+
+-- เส้นโค้งการโตของห้อง (Economy อ่านจากที่นี่จุดเดียว — เดิมเป็นค่าคงที่ฝังในไฟล์ Economy)
+Config.IncomeGrowth   = 1.15      -- รายได้ห้องโตต่อ 1 ระดับห้อง (tier)
+Config.UpgradeGrowth  = 1.18      -- ค่าอัปเกรดโตต่อ 1 ระดับห้อง (tier)
+Config.UpgradeCostMul = 0.6       -- ค่าอัปเกรด tier 1→2 = ราคาห้อง × ค่านี้ (ฐานของเส้นโค้งข้างบน)
 
 -- ===== ชื่อเสียงโรงแรม (Reputation) =====
 -- ชื่อเสียง = ผลรวมห้องปัจจุบัน (เกรด+ระดับห้อง) + โบนัสเลเวลต้นไม้ — ส่งผลต่อจำนวน/ระดับลูกค้าที่มาพัก
@@ -65,9 +82,7 @@ Config.ReputationRefScale = 100      -- ชื่อเสียง 1 "ขั้
 Config.ReputationSpawnPerDouble = 0.22  -- ทุก 1 ขั้น spawn เร็วขึ้น +22%
 -- หมุดอ้างอิงเวลาจูน: โรงแรมเต็มสูบ = 66 ห้อง SSS tier9 + ต้น L5 = rep 33,276 ≈ 8.4 ขั้น
 Config.ReputationSpawnMax = 4.0      -- เพดานของ "ตัวคูณ" โดยตรง (ไม่ใช่เพดานโบนัส) — ปลายเกมจริง≈ 2.84 จึงเป็นตัวกันพลาดล้วน
-Config.ReputationCapBase = 4         -- เพดานลูกค้าพร้อมกันต่อชนิด ตอนชื่อเสียง 0
-Config.ReputationCapPerDouble = 0.85 -- ทุก 1 ขั้น เพดานต่อชนิด +0.85 (โตช้าลงแต่ยังโตอยู่ตอนโรงแรมเต็ม = cap 11)
-Config.ReputationCapMax = 12         -- เพดานสูงสุดต่อชนิด (ถึงที่ rep 68,000 — เหลือที่ให้ decoration ดันต่อ) ⚠️ NPC รวม = cap × 3 ชนิด × 8 แปลง
+-- (ลบ ReputationCapBase / ReputationCapPerDouble / ReputationCapMax ออก 2026-09-19 — ตายแล้ว ไม่มีสคริปต์ไหนอ่านอีก; เพดานต่อชนิดถูกแทนด้วย Guest budget ต่อแปลงข้างล่าง 2026-08-15)
 Config.ReputationAffinityDoublings = 10 -- ชื่อเสียงต้องขึ้นกี่ขั้น repAffinity ถึงมีผลเต็ม (10 ขั้น ≈ rep 102,300 — เดิม 6 ขั้นตันตั้งแต่ rep 6,300 = 19% ของเกม)
 -- ===== งบลูกค้าต่อแปลง (Guest budget) — แทน cap ต่อชนิดเดิม (2026-08-15) =====
 -- 🔑 เดิม cap เป็น "ต่อชนิด" × 7 ชนิด = NPC ระเบิด (สูงสุด 616 ตัว/เซิร์ฟเวอร์) และไม่รู้จักจำนวนห้อง
@@ -98,10 +113,13 @@ Config.NegotiatePerGrade = 0.06     -- +ต่อเกรดของห้อ�
 Config.NegotiateMaxChance = 0.9     -- เพดานโอกาสสำเร็จ
 
 -- วัตถุดิบ
-Config.MaterialRespawn = 8        -- วินาทีก่อน orb เกิดใหม่หลังถูกเก็บ
-Config.MaterialPerCollect = 1     -- เก็บได้ครั้งละกี่หน่วย (fallback; ต่อชนิดดู MaterialDefs.perCollect)
+Config.MaterialRespawn = 8        -- วินาทีก่อนต้นเกิดใหม่ (ตำแหน่งสุ่ม) หลังถูกกดเก็บ
+Config.MaterialDropAmount = { 1, 5 }  -- 🍬 craft v2: ของดรอป 1 ชิ้นให้วัตถุดิบสุ่มในช่วงนี้ (ก่อนคูณโบนัสจอบ/ขวาน)
+Config.MaterialDropLifetime = 60      -- วินาทีที่ของดรอปอยู่บนพื้นก่อนหายเอง (ใครก็เก็บได้)
 Config.HarvestAreaPerItem = 500   -- studs² ต่อ 1 harvestable/จุด (ยิ่งมากยิ่งบาง/ห่างขึ้น)
-Config.HarvestMaxPerPlot  = 8     -- 🌾 เพดาน harvestable ต่อลานดรอป 1 แปลง (ลาน 100×50 = 5,000 studs² ÷ AreaPerItem 500 = 10 → ตัดที่ค่านี้)
+Config.HarvestMaxPerPlot  = 64    -- 🌾 เพดาน harvestable ต่อ "ลานดรอป 1 ลาน" (ไม่ใช่ต่อแปลงแล้ว — แบบ ข 2026-09-18 ทุกแปลงใช้ลานกลางร่วมกันลานเดียว)
+--    ที่มา 64: ลานกลาง 200×200 = 40,000 studs² ÷ AreaPerItem 500 = 80 → ตัดที่ 64 เท่าของเดิมทั้งเกม (8 แปลง × 8) — เศรษฐกิจไม่เฟ้อ
+--    ความหนาแน่นเท่าเดิมด้วย: สุ่มจริงแค่ 70% กลางแผ่น = 140×140 = 19,600 ÷ 64 ≈ 306 studs²/ชิ้น (ลานเก่า 100×50 คือ 70×35 = 2,450 ÷ 8 ≈ 306)
 -- 🙌 ท่าถือของมือซ้าย (off-hand) — ใส่ asset id หลังอัปโหลด `ServerStorage.Animations.OffHandHold`
 --    (right-click ที่ KeyframeSequence → Save to Roblox → เอา id มาใส่ตรงนี้) · ว่าง = ไม่เล่นท่า (แขนห้อยตามปกติ)
 Config.OffHandHoldAnimId = "rbxassetid://90148861923841"   -- อัปโหลดจาก ServerStorage.Animations.OffHandHold (2026-08-23)
@@ -109,8 +127,8 @@ Config.OffHandHoldAnimId = "rbxassetid://90148861923841"   -- อัปโหล
 Config.HarvestPlotGrade   = 1     -- เกรดวัตถุดิบของลานประจำแปลง (ติดเป็น attribute Grade บน node — เผื่อแยกเกรดในอนาคต)
 Config.HarvestMinSpacing = 3      -- ช่องว่างเสริมนอกเหนือรัศมีจริงของแต่ละตัว (กันทับตามขนาดจริง: ต้นไม้~15 ดอก/แครอท~4)
 Config.HarvestFlatMaxAngle = 10   -- มุมเอียง pad ที่ยังถือว่า "ราบ" (< นี้ = spawn ได้ทั้ง 4, ≥ = เฉพาะดอก/แครอท)
-Config.HarvestTreeShare = 0.8     -- จุดราบ: โอกาสสุ่มได้ต้นไม้รวม (0.8=80%) : ดอก/แครอท (0.2=20%)
-Config.MaterialStackCap = 99      -- เพดานวัตถุดิบต่อชนิดในคลัง (เต็มแล้วเก็บไม่ได้)
+Config.HarvestTreeShare = 0.6     -- จุดราบ: โอกาสสุ่มได้ต้นไม้รวม (ต้น 3 ชนิด 0.6 : มาการอง/สายไหม 0.4 ⇒ ~20% เท่ากันทุกชนิด · เดิม 0.8 ตอนมีต้นแค่ 2)
+-- (ลบ MaterialStackCap ออก 2026-09-18 — เพดานต่อชนิดย้ายไปอยู่ Config.BagLevels[].cap ผ่าน ShopService.StackCap ทั้งหมดแล้ว)
 
 -- Fall damage
 Config.SafeFallDistance = 16      -- ตกไม่เกินนี้ไม่เจ็บ (studs)
@@ -131,8 +149,16 @@ Config.RollerLevels = {
     { luck = 1.50, cost = 1200000000 },
 }
 
+-- 🎯 Pity ของแท่นสุ่มห้อง — กันซวยยาว: สุ่มไม่โดนเกรดหายากติดกันหลายรอบ → โอกาสค่อยๆ ขยับขึ้น
+-- threshold    = เริ่มสะสมโบนัสเมื่อ "สุ่มไม่โดน" ครบกี่ครั้งติดกัน
+-- rareGrades   = ชื่อเกรดที่นับว่า "หายาก" (ต้องตรงกับ RoomDefs.Grades[].name — ปัจจุบัน 2 เกรดสูงสุด)
+-- bonusPerRoll = weight ของเกรดหายากถูกคูณด้วย 1 + (count - threshold + 1) * bonusPerRoll
+-- การันตี: ครบ threshold*2 (80) ครั้งที่ยังไม่โดน → รอบนั้นได้เกรดหายากแน่นอน แล้วตัวนับรีเซ็ตเป็น 0
+-- ตัวนับเก็บที่ profile.RollsSinceRare (DataService.PROFILE_TEMPLATE) — ติดตัวข้ามเซสชัน · ตั้ง Config.Pity = nil = ปิดระบบกลับเป็นสุ่มล้วนๆ แบบเดิม
+Config.Pity = { threshold = 40, rareGrades = {"SS", "SSS"}, bonusPerRoll = 0.05 }
+
 -- 🎒 กระเป๋า (Bag) — อัปเกรดที่โมเดล "ที่อัปเกรดกระเป๋า" ในแปลงตัวเอง
--- cap   = เพดานต่อชนิด (แทน MaterialStackCap เดิม — ครอบทั้งวัตถุดิบและไอเทมร้าน)
+-- cap   = เพดานต่อชนิด (ครอบทั้งวัตถุดิบและไอเทมร้าน) — เพดานเดียวของทั้งเกม อ่านผ่าน ShopService.StackCap
 -- slots = จำนวน "ชนิด" ที่พกติดตัวได้พร้อมกัน (ToolService สร้าง Tool ไม่เกินนี้)
 -- ⚙️ จูนได้อิสระ · ราคาไล่ตามเส้นโค้งอัปเกรดต้นไม้ (250K / 25M / 500M / 10B)
 Config.BagLevels = {

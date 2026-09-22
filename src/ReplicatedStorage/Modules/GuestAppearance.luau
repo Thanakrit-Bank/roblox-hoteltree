@@ -20,6 +20,34 @@ local PALETTES = {
         pants = { Color3.fromRGB(30,20,40), Color3.fromRGB(50,35,60) },
         baseHeight = 1.02, heightVar = 0.05,
     },
+    -- ===== เติม 4 ชนิดที่เหลือ (chunk 4 · 2026-09-20) =====
+    -- ก่อนหน้านี้ backpacker/business/couple/celebrity ไม่มีคีย์ จึงตกไปใช้ชุด normal ทั้งหมด
+    -- (`PALETTES[typeId] or PALETTES.normal` ด้านล่าง) ⇒ ลูกค้า 4 ใน 7 ชนิดหน้าตาเหมือนกันเป๊ะ
+    -- สีเสื้อยึดจากสีที่ GuestDefs ประกาศไว้แล้วต่อชนิด เพื่อให้ป้ายชื่อเหนือหัวกับตัวลูกค้าสีเดียวกัน
+    backpacker = {   -- GuestDefs:12 color=(150,220,150) เขียวอ่อน · นักเดินทางประหยัด ตัวเล็กกว่าเฉลี่ย
+        skin  = { Color3.fromRGB(255,224,189), Color3.fromRGB(240,200,160), Color3.fromRGB(200,150,120) },
+        shirt = { Color3.fromRGB(150,220,150), Color3.fromRGB(120,200,130), Color3.fromRGB(175,235,175) },
+        pants = { Color3.fromRGB(120,90,60), Color3.fromRGB(95,70,45) },   -- กางเกงน้ำตาลลุยทาง
+        baseHeight = 0.88, heightVar = 0.10,
+    },
+    business = {     -- GuestDefs:18 color=(120,140,170) เทาน้ำเงิน · สูททำงาน ทรงสูงเรียบ
+        skin  = { Color3.fromRGB(255,224,189), Color3.fromRGB(240,200,160), Color3.fromRGB(200,150,120) },
+        shirt = { Color3.fromRGB(120,140,170), Color3.fromRGB(100,120,150), Color3.fromRGB(145,160,190) },
+        pants = { Color3.fromRGB(35,40,55), Color3.fromRGB(50,55,70) },
+        baseHeight = 0.96, heightVar = 0.06,
+    },
+    couple = {       -- GuestDefs:21 color=(255,150,190) ชมพู · เกิดเป็นคู่ (spawnPartner) ให้สีชุดเดียวกันทั้งสองตัว
+        skin  = { Color3.fromRGB(255,224,189), Color3.fromRGB(240,200,160), Color3.fromRGB(200,150,120) },
+        shirt = { Color3.fromRGB(255,150,190), Color3.fromRGB(240,125,170), Color3.fromRGB(255,180,210) },
+        pants = { Color3.fromRGB(235,235,240), Color3.fromRGB(200,200,215) },   -- ชุดอ่อนทั้งตัว
+        baseHeight = 0.93, heightVar = 0.07,
+    },
+    celebrity = {    -- GuestDefs:33 color=(255,90,90) แดง · เปลี่ยนแค่สี/ส่วนสูง พฤติกรรม class="vip"/fallback="direct", stdMinGrade=8 (GuestDefs:36) คงเดิมทุกตัวอักษร
+        skin  = { Color3.fromRGB(255,224,189), Color3.fromRGB(240,200,160) },
+        shirt = { Color3.fromRGB(255,90,90), Color3.fromRGB(230,60,60), Color3.fromRGB(255,120,120) },
+        pants = { Color3.fromRGB(25,25,30), Color3.fromRGB(45,40,45) },
+        baseHeight = 1.00, heightVar = 0.05,
+    },
 }
 
 local function pick(list) return list[math.random(1, #list)] end
@@ -122,6 +150,22 @@ local ACCESSORY_BUILDERS = {
     premium = function()
         return {
             makeHat(Color3.fromRGB(150,60,220), Color3.fromRGB(255,215,60), 1.1),
+            makeNeckwear(Color3.fromRGB(255,215,60), true),
+        }
+    end,
+    -- ===== เติม 4 ชนิดที่เหลือ (chunk 4 · 2026-09-20) — ใช้ตัวสร้างเดิม makeHat/makeNeckwear ไม่เพิ่มตัวใหม่ =====
+    backpacker = function()
+        return { makeHat(Color3.fromRGB(110,175,110), nil, 0.5) }   -- หมวกเดินป่าเตี้ย สีเดียวกับเสื้อ
+    end,
+    business = function()
+        return { makeNeckwear(Color3.fromRGB(45,60,105), false) }   -- เนคไท (isBow=false) ไม่ใส่หมวก
+    end,
+    couple = function()
+        return { makeNeckwear(Color3.fromRGB(255,150,190), true) }  -- โบว์ชมพู เข้าชุดกับเสื้อ
+    end,
+    celebrity = function()
+        return {
+            makeHat(Color3.fromRGB(200,60,60), Color3.fromRGB(255,215,60), 1.2),   -- หมวกทรงสูง + Accent นีออนทอง
             makeNeckwear(Color3.fromRGB(255,215,60), true),
         }
     end,
