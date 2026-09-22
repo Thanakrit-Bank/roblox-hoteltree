@@ -1,0 +1,135 @@
+<!doctype html>
+<!--
+  📸 StudioShot panel — layout from Kaede's design/panel-mock.html
+  (target → preset/frames → shoot → progress → gallery), restyled to the office
+  dark theme and made fluid for the pop-out window. Calibration is dropped:
+  screen_capture already returns the clean viewport (docs/tech-spike.md §3).
+-->
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>StudioShot</title>
+<style>
+  :root { --bg:#0c1322; --fg:#dbe7ff; --dim:#7e8db0; --accent:#5ec8ff; --card:#13203a; --err:#ff7a7a; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:14px; background:var(--bg); color:var(--fg); font-size:13px;
+         font-family: system-ui, "Segoe UI", "Leelawadee UI", Tahoma, "Noto Sans Thai", "Noto Sans CJK", sans-serif; }
+  html { scrollbar-width: thin; scrollbar-color: rgba(110,180,255,.3) transparent; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(110,180,255,.22); border-radius: 6px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(110,180,255,.45); }
+  h1 { font-size:17px; margin:0 0 12px; }
+  .section { background:var(--card); border-radius:12px; padding:12px; margin-bottom:12px; }
+  label { display:block; margin:0 0 6px; color:var(--dim); font-size:12px; }
+  .row { display:flex; gap:8px; }
+  input, select, button { font:inherit; border-radius:10px; padding:9px 11px; }
+  input, select { width:100%; background:#0a1120; color:var(--fg); border:1px solid #ffffff22; }
+  input:disabled { opacity:.4; }
+  button { border:0; cursor:pointer; font-weight:700; background:#1d3157; color:var(--fg); white-space:nowrap; }
+  button:hover { filter:brightness(1.12); }
+  button:disabled { opacity:.5; cursor:default; filter:none; }
+  button.primary { width:100%; background:var(--accent); color:#06101f; padding:11px; }
+  .progress { height:8px; background:#0a1120; border-radius:6px; margin-top:10px; overflow:hidden; }
+  .progress > div { height:100%; width:0; background:var(--accent); transition:width .2s; }
+  .status { text-align:right; font-size:11px; color:var(--dim); margin-top:4px; min-height:1em; }
+  .status.err { color:var(--err); }
+  .gallery { display:grid; grid-template-columns:repeat(auto-fill, minmax(72px, 1fr)); gap:6px; margin-top:12px; }
+  .thumb { width:100%; aspect-ratio:1; object-fit:cover; background:#0a1120; border:1px solid #ffffff14; border-radius:8px;
+           display:flex; align-items:flex-end; justify-content:center; padding:4px; font-size:10px; color:var(--dim); }
+  img.thumb { padding:0; }
+  .paths { margin-top:8px; font-size:11px; color:var(--dim); word-break:break-all; }
+  .beta { display:inline-block; font-size:10px; color:#06101f; background:#ffc65e; border-radius:6px; padding:1px 6px; margin-left:6px; vertical-align:middle; }
+</style>
+</head>
+<body>
+  <h1>📸 StudioShot <span class="beta">BETA</span></h1>
+
+  <div class="section">
+    <label for="target">Instance Path</label>
+    <div class="row">
+      <input id="target" placeholder="Workspace.Model (ว่าง = selection)" />
+      <button id="useSel" title="ใช้สิ่งที่เลือกอยู่ใน Studio">ใช้ selection</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <label for="preset">Preset</label>
+    <select id="preset">
+      <option value="hero">Hero 3/4</option>
+      <option value="front">Front</option>
+      <option value="top">Top-down</option>
+      <option value="turntable">Turntable</option>
+    </select>
+    <label for="frames" style="margin-top:10px">Frames (8–16, turntable เท่านั้น)</label>
+    <input id="frames" type="number" value="12" min="8" max="16" disabled />
+  </div>
+
+  <button id="shoot" class="primary">ถ่ายภาพ</button>
+  <div class="progress"><div id="bar"></div></div>
+  <div class="status" id="status"></div>
+
+  <div class="gallery" id="gallery"></div>
+  <div class="paths" id="paths"></div>
+
+<script>
+  const BASE = "/plugin/studioshot";
+  const $ = (id) => document.getElementById(id);
+  const LABEL = { running: "กำลังเตรียม", shooting: "กำลังถ่าย", done: "เสร็จแล้ว", partial: "ได้ไม่ครบ", failed: "ล้มเหลว", interrupted: "ถูกขัดจังหวะ" };
+
+  const syncFrames = () => { $("frames").disabled = $("preset").value !== "turntable"; };
+  $("preset").onchange = syncFrames;
+  $("useSel").onclick = () => { $("target").value = ""; $("target").placeholder = "selection"; };
+
+  function setStatus(text, err) { $("status").textContent = text; $("status").className = "status" + (err ? " err" : ""); }
+
+  function render(j) {
+    if (!j) return;
+    const done = j.done || [], total = j.total || 0;
+    $("bar").style.width = total ? (100 * done.length / total) + "%" : "0";
+    setStatus(`เฟรม ${done.length}/${total} · ${LABEL[j.status] || j.status}${j.error ? " — " + j.error : ""}`,
+      j.status === "failed" || j.status === "interrupted");
+    const tiles = [];
+    for (let i = 1; i <= total; i++) {
+      tiles.push(done.includes(i)
+        ? `<img class="thumb" src="${BASE}/shot?job=${encodeURIComponent(j.id)}&i=${i}" alt="${i}">`
+        : `<div class="thumb">${String(i).padStart(3, "0")}</div>`);
+    }
+    $("gallery").innerHTML = tiles.join("");
+    $("paths").textContent = j.outputs && j.outputs.length ? j.outputs[0].replace(/[\\/][^\\/]+$/, "") : "";
+    $("shoot").disabled = j.status === "running" || j.status === "shooting";
+  }
+
+  $("shoot").onclick = async () => {
+    const args = { target: $("target").value.trim() || "selection", preset: $("preset").value };
+    if (args.preset === "turntable") args.frames = Number($("frames").value);
+    setStatus("กำลังส่งงาน…");
+    try {
+      const r = await (await fetch(BASE + "/cmd", {
+        method: "POST", headers: { "content-type": "application/json" },
+        // `by` signs the command: a job fired from here was ordered by the owner at the
+        // panel, not by whichever agent ends up running the turn (index.js → callerOf).
+        body: JSON.stringify({ cmd: "studioshot", args, by: "panel" }),
+      })).json();
+      if (!r.ok) return setStatus(r.msg || "error", true);
+      render(r.job);
+    } catch (e) { setStatus(String(e), true); }
+  };
+
+  // Progress comes from the agent's /frame-done callbacks, broadcast over the office WS.
+  try {
+    const ws = new WebSocket("ws://127.0.0.1:8787/ws");
+    ws.onmessage = (m) => {
+      try {
+        const e = JSON.parse(m.data);
+        if (e.type === "plugin.event" && e.plugin === "studioshot" && e.job) render(e.job);
+      } catch {}
+    };
+  } catch {}
+
+  fetch(BASE + "/state").then((r) => r.json()).then((s) => render(s.job)).catch(() => {});
+  syncFrames();
+</script>
+</body>
+</html>

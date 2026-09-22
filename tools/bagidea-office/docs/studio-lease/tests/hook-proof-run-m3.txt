@@ -1,0 +1,31 @@
+🔑 Studio Lease — M2 PreToolUse hook proof
+   hook   : C:\Users\Administrator\AppData\Local\BagIdeaOffice\app\plugins\studio-lease\hook\pretooluse.js
+   when   : 2026-09-20T16:01:30.472Z
+
+[LIVE :8787] real lease right now: Oribe Souta → default (894s left)
+  ✅ case 1 · LIVE holder "oribe-souta" → allow
+  ✅ case 2 · LIVE someone else holds, "zoukei-kaede" asks → deny + who/how long
+     ↳ "Access denied: Oribe Souta is currently holding Studio default for wmu9zxo5l11. It will be available in 15 minutes. (894s left · lease l_697d39d6afe0 · tool execute_luau)"
+  ✅ extra · LIVE read-only tool (script_read) while blocked → allow (spec §4)
+  ✅ extra · non-Studio tool (Bash) → no opinion
+
+[HARNESS :63532] plugin index.js on a temp dataDir (C:\Users\ADMINI~1\AppData\Local\Temp\studio-lease-hookproof-yodS7R)
+  ✅ case 3 · no lease on any Studio → allow (CEO: allow, M2 is advisory)
+  ✅ case 2b · HARNESS zoukei-kaede holds, oribe-souta asks → deny
+     ↳ "Access denied: Zoukei Kaede is currently holding Studio harness-studio for hook proof. It will be available in 2 minutes. (120s left · lease l_cf5dfdfa8e10 · tool execute_luau)"
+  ✅ case 1b · HARNESS the holder itself asks → allow
+
+[FAIL-OPEN]
+  ✅ case 4 · daemon/plugin unreachable (port 59999) → allow + logged
+     ↳ {"at":"2026-09-20T16:01:31.299Z","event":"fail-open","why":"req-error","err":"ECONNREFUSED","agent":"oribe-souta","tool":"execute_luau"}
+  ✅ case 5 · malformed stdin payload → exit 0, no opinion, logged
+     ↳ {"at":"2026-09-20T16:01:31.378Z","event":"fail-open","why":"bad-payload","err":"Unterminated string in JSON at position 40 (line 1 column 41)"}
+  ✅ extra · empty stdin → exit 0
+
+[WIRING]
+  ✅ wiring · settings.json has a second entry, matcher mcp__Roblox_Studio__.* only
+  ✅ wiring · the command string in settings.json actually runs
+     ↳ node "C:\\Users\\Administrator\\AppData\\Local\\BagIdeaOffice\\app\\plugins\\studio-lease\\hook\\pretooluse.js"
+     ↳ exit 0, stdout: {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Access denied: Oribe Souta is currently holding Studio default for wmu9zxo5l11. It will be available in 15 minutes. (893s left · lease l_697d39d6afe0 · tool execute_luau)"}}
+
+✅ 12 passed, 0 failed

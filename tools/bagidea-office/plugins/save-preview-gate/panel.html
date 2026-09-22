@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Save Preview Gate</title>
+<!--
+  🚦 Save Preview Gate — the panel (M2).
+
+  Built from docs/ux-notes-kaede-20260919.md, one rule per note:
+    1. side-by-side cards, Before left / After right, 50-50, one gutter
+    2. the summary line above them, full width
+    3. a history strip of thumbnails at the very bottom, newest on the RIGHT
+    4. empty state: "No saved history yet", centred over a dimmed card area
+    5. at 420px the cards stack (Before top / After bottom, each scrolls),
+       the summary stays pinned at the top, the strip becomes a slider
+    6. NO Save / Publish / Apply / Sync control anywhere
+
+  Note 6 is structural, not a promise: this panel is READ-ONLY. It fetches
+  exactly two routes — GET state and GET image?id=&phase= — and never issues a
+  POST, never touches /cmd, and carries no <form>. tests/smoke.js scans this
+  file for all of that. The owner presses Ctrl+S themself; the panel cannot.
+-->
+<style>
+  :root {
+    --bg: #0c1322;
+    --panel: #111b2e;
+    --panel-2: #0a1020;
+    --line: #1e2c47;
+    --ink: #dbe7ff;
+    --muted: #7e90b4;
+    --accent: #5ec8ff;
+    --add: #5ee2a0;
+    --gone: #ff8a8a;
+    --edit: #ffd166;
+    --gutter: 18px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, "Segoe UI", "Leelawadee UI", Tahoma, "Noto Sans Thai", "Noto Sans CJK", sans-serif;
+    font-size: 14px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  /* ---- note 2: the summary line, full width, above the cards --------------
+     It is also note 5's "pinned at top": the page itself never scrolls, so this
+     row stays put at any width and the cards scroll inside themselves.        */
+  header.summary {
+    flex: 0 0 auto;
+    padding: 14px var(--gutter) 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    min-width: 0;
+  }
+  .sum-line { font-size: 17px; line-height: 1.35; min-width: 0; overflow-wrap: anywhere; }
+  .sum-line b { font-weight: 700; }
+  .sum-line .where { color: var(--muted); font-weight: 400; }
+  .sum-meta {
+    margin-top: 5px; color: var(--muted); font-size: 12px;
+    display: flex; flex-wrap: wrap; gap: 6px 12px; min-width: 0; overflow-wrap: anywhere;
+  }
+  .sum-meta .target { color: var(--accent); }
+  .pill {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--panel-2); font-size: 11px;
+  }
+  .pill.open { color: var(--edit); border-color: #4a3c1a; }
+  .pill.closed { color: var(--add); border-color: #1d4736; }
+  .pill.failed { color: var(--gone); border-color: #4a2020; }
+
+  /* ---- note 1: two equal cards, one vertical gutter, no overlap ---------- */
+  main.cards {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0; min-width: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--gutter);
+    padding: var(--gutter);
+  }
+  section.card {
+    min-width: 0; min-height: 0;
+    display: flex; flex-direction: column;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .card-head {
+    flex: 0 0 auto;
+    display: flex; align-items: baseline; gap: 10px;
+    padding: 10px 12px; border-bottom: 1px solid var(--line);
+    min-width: 0;
+  }
+  .card-head h2 { margin: 0; font-size: 13px; letter-spacing: .09em; text-transform: uppercase; color: var(--accent); }
+  .card-head .when { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+  /* note 5: "each card scrolls if content overflows" — the scroller is here,
+     so the page never grows a scrollbar of its own at any width. */
+  .card-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px; }
+  .shot {
+    width: 100%; aspect-ratio: 16 / 10;
+    background: var(--panel-2) center/contain no-repeat;
+    border: 1px solid var(--line); border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 12px; text-align: center; padding: 8px;
+    overflow: hidden;
+  }
+  .shot img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+  dl.facts { margin: 12px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; min-width: 0; }
+  dl.facts dt { color: var(--muted); font-size: 12px; }
+  dl.facts dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .chip { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); }
+  .chip.add { color: var(--add); }
+  .chip.gone { color: var(--gone); }
+  .chip.edit { color: var(--edit); }
+  .warn { margin-top: 10px; font-size: 12px; color: var(--edit); }
+  .warn.bad { color: var(--gone); }
+
+  /* ---- note 4: the empty state ----------------------------------------- */
+  main.cards.is-empty section.card { opacity: .28; }
+  .empty {
+    position: absolute; inset: 0;
+    display: none; align-items: center; justify-content: center;
+    text-align: center; color: var(--muted); font-size: 15px;
+    pointer-events: none; padding: var(--gutter);
+  }
+  main.cards.is-empty .empty { display: flex; }
+
+  /* ---- note 3: the history strip, at the very bottom -------------------- */
+  footer.history {
+    flex: 0 0 auto;
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+    padding: 10px var(--gutter);
+    min-width: 0;
+  }
+  .strip-label { color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 8px; }
+  .strip {
+    display: flex; gap: 10px;
+    overflow-x: auto; overflow-y: hidden;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+  }
+  .thumb {
+    flex: 0 0 auto; width: 104px;
+    background: var(--panel-2); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 9px;
+    padding: 5px; cursor: pointer; text-align: left;
+    font: inherit; font-size: 11px;
+    scroll-snap-align: end;
+  }
+  .thumb:hover { border-color: #33547f; }
+  .thumb[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .thumb .frame {
+    width: 100%; aspect-ratio: 16 / 10; border-radius: 5px; background: #060a14;
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+    color: var(--muted); font-size: 10px;
+  }
+  .thumb .frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb .t-when { margin-top: 4px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thumb .t-sum { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .strip-empty { color: var(--muted); font-size: 12px; }
+
+  /* ---- note 5: narrow (420px) ------------------------------------------
+     One column, Before on the top half and After on the bottom half (two equal
+     rows), each card keeping its own scroller; the strip turns into a slider. */
+  @media (max-width: 560px) {
+    :root { --gutter: 12px; }
+    main.cards {
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
+    .sum-line { font-size: 15px; }
+    /* Half the height means half the card is the frame and half is the numbers —
+       at 420px a full 16:10 frame would push every fact below the fold. */
+    .shot { max-height: 140px; }
+    .strip { scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
+    .thumb { width: 92px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="summary">
+  <div class="sum-line" id="sum">…</div>
+  <div class="sum-meta" id="meta"></div>
+</header>
+
+<main class="cards is-empty" id="cards">
+  <section class="card" id="card-before">
+    <div class="card-head"><h2>Before</h2><span class="when" id="when-before"></span></div>
+    <div class="card-body" id="body-before"></div>
+  </section>
+  <section class="card" id="card-after">
+    <div class="card-head"><h2>After</h2><span class="when" id="when-after"></span></div>
+    <div class="card-body" id="body-after"></div>
+  </section>
+  <div class="empty" id="empty">No saved history yet</div>
+</main>
+
+<footer class="history">
+  <div class="strip-label">History</div>
+  <div class="strip" id="strip"><span class="strip-empty">—</span></div>
+</footer>
+
+<script>
+"use strict";
+const BASE = "/plugin/save-preview-gate";
+
+let rounds = [];      // newest first, as the state route returns them
+let selected = null;  // round id the two cards are showing
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function clock(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso);
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+const shortClock = (iso) => {
+  const d = new Date(iso);
+  return isNaN(d) ? "—" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+};
+
+// An <img> for a round phase, with the route's 404 degrading to a word instead
+// of a broken-image glyph. The image is decoration — the diff never needs it.
+function shotHtml(id, phase, fallback) {
+  return `<img alt="${esc(phase)} frame" src="${BASE}/image?id=${encodeURIComponent(id)}&phase=${phase}"
+    onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:'${fallback}'}))">`;
+}
+
+// ---- note 2: the summary line -------------------------------------------
+// Bold "X parts changed", then the model names in muted secondary text.
+function renderSummary(r) {
+  if (!r) {
+    $("sum").innerHTML = '<b>—</b>';
+    $("meta").innerHTML = "";
+    return;
+  }
+  const line = r.summary || (r.status === "open" ? "round still open" : "no diff yet");
+  const cut = line.indexOf(" · ");
+  const head = cut === -1 ? line : line.slice(0, cut);
+  const where = cut === -1 ? "" : line.slice(cut + 1);
+  $("sum").innerHTML = `<b>${esc(head)}</b>${where ? ` <span class="where">· ${esc(where.replace(/^·\s*/, ""))}</span>` : ""}`;
+  $("meta").innerHTML = [
+    `<span class="pill ${esc(r.status)}">${esc(r.status)}</span>`,
+    `<span class="target">${esc(r.target)}</span>`,
+    `<span>round ${esc(r.id)}</span>`,
+    `<span>${esc(clock(r.closedAt || r.createdAt))}</span>`,
+    r.error ? `<span style="color:var(--gone)">${esc(r.error)}</span>` : "",
+  ].join("");
+}
+
+// ---- note 1 / note 5: the two cards --------------------------------------
+function renderCard(phase, r) {
+  const body = $("body-" + phase);
+  const when = $("when-" + phase);
+  const p = r && r[phase];
+
+  if (!r || !p) {
+    when.textContent = "";
+    body.innerHTML = `<div class="shot">${r ? "not captured yet" : "—"}</div>`;
+    return;
+  }
+  when.textContent = clock(p.at);
+
+  const facts = [
+    ["parts", String(p.parts)],
+    ["captured", clock(p.at)],
+    ["image", esc(p.image || "none")],
+  ];
+  // The changed/added/removed tally belongs to the round, so it rides on the
+  // After card — that is the one the eye lands on after reading the summary.
+  const c = r.counts;
+  const chips = phase === "after" && c
+    ? `<div class="chips">
+         <span class="chip add">+${c.added} added</span>
+         <span class="chip gone">−${c.removed} removed</span>
+         <span class="chip edit">~${c.changed} modified</span>
+       </div>`
+    : "";
+
+  body.innerHTML = `
+    <div class="shot">${shotHtml(r.id, phase, "no frame for this phase")}</div>
+    <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+    ${chips}
+    ${p.truncated ? '<div class="warn">snapshot truncated — the target has more parts than the walk limit</div>' : ""}
+  `;
+}
+
+// ---- note 3: the history strip -------------------------------------------
+// Chronological, newest on the RIGHT; selecting one updates both cards at once.
+function renderStrip() {
+  const strip = $("strip");
+  if (!rounds.length) {
+    strip.innerHTML = '<span class="strip-empty">no rounds yet</span>';
+    return;
+  }
+  const oldestFirst = rounds.slice().reverse();
+  strip.innerHTML = oldestFirst.map((r) => `
+    <button class="thumb" type="button" data-id="${esc(r.id)}" aria-current="${r.id === selected}"
+            title="${esc(r.target)} — ${esc(r.summary || r.status)}">
+      <span class="frame">${shotHtml(r.id, r.after ? "after" : "before", "no frame")}</span>
+      <div class="t-when">${esc(shortClock(r.closedAt || r.createdAt))}</div>
+      <div class="t-sum">${esc(r.summary ? r.summary.split(" · ")[0] : r.status)}</div>
+    </button>`).join("");
+
+  for (const b of strip.querySelectorAll(".thumb")) {
+    b.addEventListener("click", () => show(b.dataset.id));
+  }
+  const current = strip.querySelector('.thumb[aria-current="true"]');
+  if (current) current.scrollIntoView({ block: "nearest", inline: "nearest" });
+  else strip.scrollLeft = strip.scrollWidth; // newest lives on the right
+}
+
+function show(id) {
+  selected = id;
+  const r = rounds.find((x) => x.id === id) || null;
+  // note 4: no rounds → dimmed cards behind the centred message
+  $("cards").classList.toggle("is-empty", !r);
+  renderSummary(r);
+  renderCard("before", r);
+  renderCard("after", r);
+  for (const b of $("strip").querySelectorAll(".thumb")) b.setAttribute("aria-current", String(b.dataset.id === id));
+}
+
+// The only two routes this panel talks to, both GET.
+async function refresh() {
+  let data;
+  try {
+    data = await (await fetch(BASE + "/state", { cache: "no-store" })).json();
+  } catch (e) {
+    $("sum").innerHTML = '<b>the plugin is not answering</b>';
+    $("meta").textContent = String(e && e.message || e);
+    return;
+  }
+  rounds = Array.isArray(data.rounds) ? data.rounds : [];
+  // Keep the round the owner picked if it still exists, else land on the newest.
+  selected = rounds.some((r) => r.id === selected) ? selected : (rounds[0] && rounds[0].id) || null;
+  renderStrip();
+  show(selected);
+}
+
+// Live: an agent running `before` / `after` updates the panel in place.
+try {
+  const ws = new WebSocket("ws://" + location.host + "/ws");
+  ws.onmessage = (m) => {
+    let e; try { e = JSON.parse(m.data); } catch { return; }
+    if (e.type === "plugin.event" && e.plugin === "save-preview-gate") refresh();
+  };
+} catch (e) { /* the panel still works without live events */ }
+
+refresh();
+setInterval(refresh, 20000);
+</script>
+</body>
+</html>

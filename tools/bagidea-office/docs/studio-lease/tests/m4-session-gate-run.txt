@@ -1,0 +1,37 @@
+🔑 Studio Lease — M4 session gate
+   new    : C:\Users\Administrator\AppData\Local\BagIdeaOffice\app\workspace\projects\Studio Lease\index.js
+   baseline: tests/baseline-m4-index.js (deployed v0.1.6)
+   hook   : C:\Users\Administrator\AppData\Local\BagIdeaOffice\app\workspace\projects\Studio Lease\hook\pretooluse.js
+[ROUTE — v0.1.6 vs v0.1.7]
+  PASS  same session → allowed, I am the holder
+  PASS  CHANGED — other session of my own agent id now blocks me
+        v0.1.6 {"allowed":true,"message":"✅ Oribe Souta holds s","holds":1,"blockedBy":null}
+        v0.1.7 {"allowed":false,"message":"Access denied: another run of Oribe Souta (session s-other-1789900000000) is currently holding Studio s for r. It will be available in 15 minutes.","holds":0,"blockedBy":{"agent":"oribe-souta","session":"s-other-1789900000000","studioId":"s"}}
+  PASS  empty caller session → no opinion (0.1.6 behaviour)
+  PASS  empty lease session → no opinion (0.1.6 behaviour)
+  PASS  both sides empty → no opinion (0.1.6 behaviour)
+  PASS  no lease → allowed, the friendly line
+  PASS  another agent holds → still denied with the old wording
+  PASS  another agent holds, and I sent no session → unchanged
+  PASS  CHANGED — a sibling lease is no longer listed in holds[]
+        v0.1.6 {"holds":["s1","s2"],"allowed":true}
+        v0.1.7 {"holds":["s2"],"allowed":false}
+  PASS  status with no agent= carries no verdict
+
+[ROUTE — what v0.1.7 actually answers]
+  PASS  other session → allowed:false, blockedBy names the sibling run
+        ↳ "Access denied: another run of Oribe Souta (session s-other-1789900000000) is currently holding Studio s for vip room. It will be available in 15 minutes."
+  PASS  same session → allowed:true, holds it
+  PASS  caller session empty → allowed:true (never read as "someone else")
+  PASS  no lease → allowed:true, "no lease on any Studio right now"
+
+[HOOK — the real process, OFFICE_SESSION from env]
+  PASS  no lease → allow (exit 0, no stdout)
+  PASS  sibling session holds it → deny, naming the other run
+        ↳ "Access denied: another run of Oribe Souta (session s-other-1789900000000) is currently holding Studio harness for sibling run. It will be available in 2 minutes. (120s left · lease l_3e71911c737c · tool execute_luau)"
+  PASS  same session as the holder → allow
+  PASS  OFFICE_SESSION empty → allow (fail-open on the unknown run)
+  PASS  OFFICE_SESSION not set at all → allow
+  PASS  another agent → still deny, with the old wording (M2 unchanged)
+
+✅ 20 passed, 0 failed

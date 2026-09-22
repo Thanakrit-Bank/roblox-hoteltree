@@ -1,0 +1,635 @@
+{
+  "round": "fixture01",
+  "phase": "after",
+  "target": "Workspace.Hotel",
+  "path": "Workspace.Hotel",
+  "class": "Model",
+  "placeId": 136109169657302,
+  "place": "fixture-place",
+  "at": "2026-09-19T09:48:31.000Z",
+  "agent": "oribe-souta",
+  "count": 20,
+  "truncated": false,
+  "parts": [
+    {
+      "path": "Workspace.Hotel.Bedroom.Bed",
+      "name": "Bed",
+      "class": "Part",
+      "group": "Bedroom",
+      "cframe": [
+        2,
+        1.5,
+        5.5,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        7,
+        2,
+        9
+      ],
+      "color": [
+        248,
+        248,
+        248
+      ],
+      "material": "Fabric"
+    },
+    {
+      "path": "Workspace.Hotel.Bedroom.Curtain",
+      "name": "Curtain",
+      "class": "Part",
+      "group": "Bedroom",
+      "cframe": [
+        0,
+        7,
+        11.4,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        10,
+        8,
+        0.2
+      ],
+      "color": [
+        58,
+        74,
+        108
+      ],
+      "material": "Fabric"
+    },
+    {
+      "path": "Workspace.Hotel.Bedroom.Headboard",
+      "name": "Headboard",
+      "class": "Part",
+      "group": "Bedroom",
+      "cframe": [
+        2,
+        3,
+        9.5,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        7,
+        4,
+        0.5
+      ],
+      "color": [
+        86,
+        66,
+        54
+      ],
+      "material": "Wood"
+    },
+    {
+      "path": "Workspace.Hotel.Bedroom.Nightstand",
+      "name": "Nightstand",
+      "class": "Part",
+      "group": "Bedroom",
+      "cframe": [
+        6.8,
+        1,
+        7,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        2,
+        2,
+        2
+      ],
+      "color": [
+        86,
+        66,
+        54
+      ],
+      "material": "Wood"
+    },
+    {
+      "path": "Workspace.Hotel.Bedroom.Painting",
+      "name": "Painting",
+      "class": "Part",
+      "group": "Bedroom",
+      "cframe": [
+        -11.4,
+        8,
+        2,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        0.2,
+        4,
+        6
+      ],
+      "color": [
+        163,
+        162,
+        165
+      ],
+      "material": "SmoothPlastic"
+    },
+    {
+      "path": "Workspace.Hotel.Bedroom.Rug",
+      "name": "Rug",
+      "class": "Part",
+      "group": "Bedroom",
+      "cframe": [
+        2,
+        0.1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        10,
+        0.2,
+        8
+      ],
+      "color": [
+        58,
+        74,
+        108
+      ],
+      "material": "Fabric"
+    },
+    {
+      "path": "Workspace.Hotel.Bedroom.Wall1",
+      "name": "Wall1",
+      "class": "Part",
+      "group": "Bedroom",
+      "cframe": [
+        0,
+        6,
+        12,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        24,
+        14,
+        1
+      ],
+      "color": [
+        163,
+        162,
+        165
+      ],
+      "material": "Plaster"
+    },
+    {
+      "path": "Workspace.Hotel.Bedroom.Wall2",
+      "name": "Wall2",
+      "class": "Part",
+      "group": "Bedroom",
+      "cframe": [
+        -12,
+        6,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        1,
+        12,
+        24
+      ],
+      "color": [
+        163,
+        162,
+        165
+      ],
+      "material": "WoodPlanks"
+    },
+    {
+      "path": "Workspace.Hotel.Bedroom.Wall3",
+      "name": "Wall3",
+      "class": "Part",
+      "group": "Bedroom",
+      "cframe": [
+        12.0001,
+        6,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        1,
+        12,
+        24
+      ],
+      "color": [
+        201,
+        192,
+        187
+      ],
+      "material": "Plaster"
+    },
+    {
+      "path": "Workspace.Hotel.Bedroom.Wall4",
+      "name": "Wall4",
+      "class": "Part",
+      "group": "Bedroom",
+      "cframe": [
+        0,
+        6,
+        -12,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        24,
+        12,
+        1
+      ],
+      "color": [
+        163,
+        162,
+        165
+      ],
+      "material": "Plaster"
+    },
+    {
+      "path": "Workspace.Hotel.Lighting.Bulb1",
+      "name": "Bulb1",
+      "class": "Part",
+      "group": "Lighting",
+      "cframe": [
+        -4,
+        11,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "color": [
+        255,
+        226,
+        168
+      ],
+      "material": "Neon"
+    },
+    {
+      "path": "Workspace.Hotel.Lighting.Bulb2",
+      "name": "Bulb2",
+      "class": "Part",
+      "group": "Lighting",
+      "cframe": [
+        0,
+        11,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "color": [
+        255,
+        226,
+        168
+      ],
+      "material": "Neon"
+    },
+    {
+      "path": "Workspace.Hotel.Lighting.Bulb3",
+      "name": "Bulb3",
+      "class": "Part",
+      "group": "Lighting",
+      "cframe": [
+        4,
+        11,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "color": [
+        255,
+        226,
+        168
+      ],
+      "material": "Neon"
+    },
+    {
+      "path": "Workspace.Hotel.Lighting.Bulb4",
+      "name": "Bulb4",
+      "class": "Part",
+      "group": "Lighting",
+      "cframe": [
+        8,
+        11,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "color": [
+        255,
+        226,
+        168
+      ],
+      "material": "Neon"
+    },
+    {
+      "path": "Workspace.Hotel.Lighting.Bulb5",
+      "name": "Bulb5",
+      "class": "Part",
+      "group": "Lighting",
+      "cframe": [
+        12,
+        11,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "color": [
+        255,
+        226,
+        168
+      ],
+      "material": "Neon"
+    },
+    {
+      "path": "Workspace.Hotel.Lighting.Fixture",
+      "name": "Fixture",
+      "class": "Part",
+      "group": "Lighting",
+      "cframe": [
+        0,
+        11.6,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        18,
+        0.4,
+        1
+      ],
+      "color": [
+        99,
+        95,
+        98
+      ],
+      "material": "Metal"
+    },
+    {
+      "path": "Workspace.Hotel.Lobby.Desk",
+      "name": "Desk",
+      "class": "Part",
+      "group": "Lobby",
+      "cframe": [
+        6,
+        2,
+        -8,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        8,
+        3,
+        2
+      ],
+      "color": [
+        86,
+        66,
+        54
+      ],
+      "material": "Wood"
+    },
+    {
+      "path": "Workspace.Hotel.Lobby.Floor",
+      "name": "Floor",
+      "class": "Part",
+      "group": "Lobby",
+      "cframe": [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        40,
+        1,
+        40
+      ],
+      "color": [
+        163,
+        162,
+        165
+      ],
+      "material": "Marble"
+    },
+    {
+      "path": "Workspace.Hotel.Lobby.Pillar1",
+      "name": "Pillar1",
+      "class": "Part",
+      "group": "Lobby",
+      "cframe": [
+        -10,
+        6,
+        -10,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        2,
+        12,
+        2
+      ],
+      "color": [
+        163,
+        162,
+        165
+      ],
+      "material": "Concrete"
+    },
+    {
+      "path": "Workspace.Hotel.Lobby.Pillar2",
+      "name": "Pillar2",
+      "class": "Part",
+      "group": "Lobby",
+      "cframe": [
+        10,
+        6,
+        -10,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1
+      ],
+      "size": [
+        2,
+        12,
+        2
+      ],
+      "color": [
+        163,
+        162,
+        165
+      ],
+      "material": "Concrete"
+    }
+  ]
+}

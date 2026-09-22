@@ -1,0 +1,31 @@
+🔑 Studio Lease — M2 PreToolUse hook proof
+   hook   : C:\Users\Administrator\AppData\Local\BagIdeaOffice\app\plugins\studio-lease\hook\pretooluse.js
+   when   : 2026-09-19T18:47:38.677Z
+
+[LIVE :8787] real lease right now: Oribe Souta → bdcf1e98-366c-45fb-9b9f-893a7ec05b4b (513s left)
+  ✅ case 1 · LIVE holder "oribe-souta" → allow
+  ✅ case 2 · LIVE someone else holds, "zoukei-kaede" asks → deny + who/how long
+     ↳ "Access denied: Oribe Souta is currently holding Studio bdcf1e98-366c-45fb-9b9f-893a7ec05b4b for economy-chunk12. It will be available in 9 minutes. (512s left · lease l_4ba5e1e012d3 · tool execute_luau)"
+  ✅ extra · LIVE read-only tool (script_read) while blocked → allow (spec §4)
+  ✅ extra · non-Studio tool (Bash) → no opinion
+
+[HARNESS :63002] plugin index.js on a temp dataDir (C:\Users\ADMINI~1\AppData\Local\Temp\studio-lease-hookproof-hqLEQH)
+  ✅ case 3 · no lease on any Studio → allow (CEO: allow, M2 is advisory)
+  ✅ case 2b · HARNESS zoukei-kaede holds, oribe-souta asks → deny
+     ↳ "Access denied: Zoukei Kaede is currently holding Studio harness-studio for hook proof. It will be available in 2 minutes. (120s left · lease l_7fe148afee1e · tool execute_luau)"
+  ✅ case 1b · HARNESS the holder itself asks → allow
+
+[FAIL-OPEN]
+  ✅ case 4 · daemon/plugin unreachable (port 59999) → allow + logged
+     ↳ {"at":"2026-09-19T18:47:39.221Z","event":"fail-open","why":"req-error","err":"ECONNREFUSED","agent":"oribe-souta","tool":"execute_luau"}
+  ✅ case 5 · malformed stdin payload → exit 0, no opinion, logged
+     ↳ {"at":"2026-09-19T18:47:39.281Z","event":"fail-open","why":"bad-payload","err":"Unterminated string in JSON at position 40 (line 1 column 41)"}
+  ✅ extra · empty stdin → exit 0
+
+[WIRING]
+  ✅ wiring · settings.json has a second entry, matcher mcp__Roblox_Studio__.* only
+  ✅ wiring · the command string in settings.json actually runs
+     ↳ node "C:\\Users\\Administrator\\AppData\\Local\\BagIdeaOffice\\app\\plugins\\studio-lease\\hook\\pretooluse.js"
+     ↳ exit 0, stdout: {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Access denied: Oribe Souta is currently holding Studio bdcf1e98-366c-45fb-9b9f-893a7ec05b4b for economy-chunk12. It will be available in 9 minutes. (512s left · lease l_4ba5e1e012d3 · tool execute_luau)"}}
+
+✅ 12 passed, 0 failed

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>🔑 Studio Lease</title>
+<style>
+  /* Status colours follow docs/ux-copy-th-en.md mapped onto the office theme, not the
+     Material hex values in the copy table (Shino's note 3):
+     Available → --ok · Held → --warn · Almost expired → --danger · Expired → --dim */
+  :root { --bg:#0c1322; --fg:#dbe7ff; --dim:#7f92b8; --accent:#5ec8ff; --line:#1d2942;
+          --warn:#ffb454; --ok:#5eea9c; --danger:#ff6b6b; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg); padding: 18px 20px 24px;
+    font-family: system-ui, "Segoe UI", "Leelawadee UI", Tahoma, "Noto Sans Thai", "Noto Sans CJK", sans-serif;
+    font-size: 14px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
+  }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #223052; border-radius: 4px; }
+  h1 { font-size: 17px; margin: 0; display: flex; align-items: baseline; gap: 10px; }
+  h1 small { color: var(--dim); font-size: 11px; font-weight: 400; }
+  h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 0 0 8px; }
+  .card { background: #101a2e; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .free { color: var(--ok); }
+  .lease { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .lease:last-child { border-bottom: 0; }
+  .who { font-weight: 600; color: var(--accent); }
+  .studio { font-family: ui-monospace, Consolas, monospace; background: #16233c; border-radius: 5px; padding: 2px 7px; font-size: 12px; }
+  .state { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; font-weight: 700; }
+  .state.held { color: var(--warn); }
+  .state.expiring { color: var(--danger); }
+  .state.expired { color: var(--dim); }
+  .left { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .left.expiring { color: var(--danger); }
+  .reason { width: 100%; color: var(--dim); font-size: 12px; }
+  button {
+    background: #16233c; color: var(--fg); border: 1px solid var(--line); border-radius: 7px;
+    padding: 5px 11px; font-size: 12px; cursor: pointer; font-family: inherit;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  ul.hist { list-style: none; margin: 0; padding: 0; font-size: 12px; max-height: 34vh; overflow-y: auto; }
+  ul.hist li { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid #16203a; color: var(--dim); }
+  ul.hist li:last-child { border-bottom: 0; }
+  ul.hist .k { min-width: 74px; color: var(--fg); }
+  ul.hist .t { margin-left: auto; font-variant-numeric: tabular-nums; }
+  code { background: #16233c; border-radius: 5px; padding: 2px 6px; font-size: 12px; }
+  .hint { color: var(--dim); font-size: 12px; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <h1>🔑 Studio Lease <small id="ver"></small></h1>
+
+  <div class="card">
+    <h2>Right now</h2>
+    <div id="leases" class="hint">loading…</div>
+  </div>
+
+  <div class="card">
+    <h2>Recent</h2>
+    <ul class="hist" id="hist"><li>—</li></ul>
+  </div>
+
+  <div class="card hint">
+    An agent takes the Studio for the length of its turn:<br />
+    <code>curl -s -X POST http://127.0.0.1:8787/plugin/studio-lease/cmd -H "content-type: application/json" -d "{\"cmd\":\"acquire\",\"args\":\"agent=oribe-souta ttlSec=900 reason=hotel suite tween\"}"</code><br />
+    A second agent gets <code>409</code> with the holder and the seconds left. A turn that ends
+    releases automatically; a turn that dies is released by the TTL.
+  </div>
+
+<script>
+const BASE = "/plugin/studio-lease";
+let leases = [], skew = 0;
+
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+// Minutes above a minute, seconds below it — "0m remaining" reads like a bug (note 1).
+const clock = (n) => n >= 60 ? Math.floor(n / 60) + "m " + String(n % 60).padStart(2, "0") + "s" : n + "s";
+// "Almost expired" is a panel-side rule, not a lease state (note 4).
+const EXPIRING_SEC = 60;
+const stateOf = (left) => left <= 0 ? "expired" : left <= EXPIRING_SEC ? "expiring" : "held";
+const LABEL = { held: "Held", expiring: "Almost expired", expired: "Expired" };
+const ago = (ts) => {
+  const s = Math.max(0, Math.round((Date.now() + skew - ts) / 1000));
+  return s < 60 ? s + "s ago" : s < 3600 ? Math.floor(s / 60) + "m ago" : Math.floor(s / 3600) + "h ago";
+};
+
+async function refresh() {
+  try {
+    const r = await fetch(BASE + "/state", { cache: "no-store" });
+    const s = await r.json();
+    skew = s.now - Date.now();
+    leases = s.leases || [];
+    document.getElementById("ver").textContent = "v" + (s.version || "?") + " · default TTL " + clock(s.defaultTtlSec || 0);
+    paintHistory(s.history || []);
+    paint();
+  } catch (e) {
+    document.getElementById("leases").textContent = "the office is not answering: " + e.message;
+  }
+}
+
+// The countdown ticks locally so the numbers move every second without hammering the route.
+function paint() {
+  const box = document.getElementById("leases");
+  const t = Date.now() + skew;
+  const live = leases.filter((l) => l.expiresAt > t);
+  if (!live.length) { box.innerHTML = '<div class="free">✅ Available — no Studio is leased right now</div>'; return; }
+  box.innerHTML = live.map((l) => {
+    const left = Math.max(0, Math.ceil((l.expiresAt - t) / 1000));
+    const st = stateOf(left);
+    return `<div class="lease">
+      <span class="state ${st}">${LABEL[st]}</span>
+      <span class="who">${esc(l.agentName || l.agent)}${l.turn || l.session ? ` <span class="reason" style="width:auto">(${esc(l.turn || l.session)})</span>` : ""}</span>
+      <span class="studio">${esc(l.studioId)}</span>
+      <span class="left ${st === "expiring" ? "expiring" : ""}">${clock(left)} left</span>
+      <button data-id="${esc(l.leaseId)}">release</button>
+      ${l.reason ? `<span class="reason">“${esc(l.reason)}”</span>` : ""}
+    </div>`;
+  }).join("");
+  box.querySelectorAll("button").forEach((b) => b.onclick = async () => {
+    b.disabled = true;
+    await fetch(BASE + "/release", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ leaseId: b.dataset.id }) });
+    refresh();
+  });
+}
+
+function paintHistory(h) {
+  const ul = document.getElementById("hist");
+  const icon = { acquired: "🔑", released: "🔓", renewed: "⏱", expired: "💀" };
+  ul.innerHTML = h.length ? h.map((e) => `<li>
+      <span class="k">${icon[e.kind] || "•"} ${esc(e.kind)}</span>
+      <span>${esc(e.agent)} · ${esc(e.studioId)}${e.by ? " · by " + esc(e.by) : ""}</span>
+      <span class="t">${esc(ago(e.at))}</span>
+    </li>`).join("") : "<li>nothing yet</li>";
+}
+
+setInterval(paint, 1000);       // the seconds-left countdown
+setInterval(refresh, 15000);    // a floor under the WS, in case a panel misses an event
+refresh();
+
+try {
+  const ws = new WebSocket("ws://" + location.host + "/ws");
+  ws.onmessage = (m) => {
+    const e = JSON.parse(m.data);
+    if (e.type === "plugin.event" && e.plugin === "studio-lease") refresh();
+  };
+} catch { /* the 15s poll still keeps the panel honest */ }
+</script>
+</body>
+</html>

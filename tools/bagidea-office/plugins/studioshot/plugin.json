@@ -1,0 +1,16 @@
+{
+  "id": "studioshot",
+  "name": "📸 StudioShot",
+  "version": "0.1.9",
+  "description": "Frame a Roblox Studio model (hero / front / top / turntable) and save the shots to workspace/gallery/<place>/<model>/NNN.png.",
+  "panel": "panel.html",
+  "window": { "w": 420, "h": 640, "resizable": true },
+  "commands": [
+    {
+      "name": "studioshot",
+      "args": "[target|selection] [hero|front|top|turntable] [frames 8-16] by=<your agent id>",
+      "desc": "Shoot a model in Roblox Studio. target = instance path (e.g. Workspace.Tree) or 'selection'; preset defaults to hero; frames only for turntable (default 12). Also accepts key=value: target=… preset=… frames=… place=… ALWAYS add by=<your own agent id> (or \"by\":\"<your agent id>\" in the JSON body) so the job log records who ordered the shot — the agent that runs the capture turn is a different one."
+    }
+  ],
+  "needsKeys": []
+}

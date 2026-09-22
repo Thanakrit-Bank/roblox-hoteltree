@@ -1,0 +1,37 @@
+{
+  "id": "ship-board",
+  "name": "🚢 Ship Board",
+  "version": "0.1.0",
+  "description": "หนึ่งกระดานตอบคำถามเดียว: มีอะไรที่ทำเสร็จแล้วแต่ยังไม่ได้ส่งออกจริง. ฝั่ง git อ่าน repo ของออฟฟิศเอง (branch, commit ล่าสุด, ไฟล์ที่แก้/ไฟล์ใหม่, อายุของการแก้ที่เก่าสุด, ahead/behind origin) — อ่านอย่างเดียว ไม่ commit ไม่ push. ฝั่ง Roblox ไม่มี Open Cloud key จึงใช้สมุด ledger ที่ agent บันทึกเอง (saved / published) แล้วคำนวณให้ว่าแต่ละ place มี save ค้างหลัง publish ล่าสุดกี่ครั้ง. ตอน boot ถ้ามีของค้างฝั่งใดฝั่งหนึ่ง จะโพสต์ feed หนึ่งบรรทัด.",
+  "panel": "panel.html",
+  "window": { "w": 960, "h": 700, "resizable": true },
+  "commands": [
+    {
+      "name": "status",
+      "args": "(none)",
+      "desc": "กระดานรวม 2 ฝั่ง: git (branch / commit ล่าสุด / กี่ไฟล์ modified+untracked / การแก้ที่เก่าสุด / ahead-behind origin) และ Roblox (แต่ละ place มี save ค้างหลัง publish ล่าสุดกี่ครั้ง พร้อมเวลา). อ่านอย่างเดียว — ไม่ commit ไม่ push ไม่ publish"
+    },
+    {
+      "name": "git",
+      "args": "[files=N]",
+      "desc": "เฉพาะฝั่ง git แบบละเอียด: รายชื่อไฟล์ที่ค้างทุกไฟล์พร้อมสถานะและ mtime, commit ล่าสุด, remote/upstream และ ahead/behind (เทียบ origin ที่ fetch ไว้ล่าสุด — ปลั๊กอินไม่ fetch เอง). files=N จำกัดจำนวนไฟล์ที่ส่งกลับ (ค่าเริ่มต้น 200)"
+    },
+    {
+      "name": "saved",
+      "args": "place=<id> by=<agent> note=<text> [at=<YYYY-MM-DD HH:MM:SS>]",
+      "desc": "บันทึกว่า 'เซฟ place นี้ใน Studio แล้ว' ลง ledger — ทำให้ place นั้นมี save ค้างเพิ่ม 1 ครั้งจนกว่าจะมี published ตามมา. ปลั๊กอินไม่ได้เซฟให้ มันแค่จด"
+    },
+    {
+      "name": "published",
+      "args": "place=<id> by=<agent> note=<text> [at=<YYYY-MM-DD HH:MM:SS>]",
+      "desc": "บันทึกว่า 'publish place นี้ขึ้น Roblox จริงแล้ว' ลง ledger — ตัวนับ save ค้างของ place นั้นกลับเป็น 0. ปลั๊กอินไม่ได้ publish ให้ มันแค่จด"
+    },
+    {
+      "name": "history",
+      "args": "[place=<id>] [kind=saved|published] [limit=N]",
+      "desc": "รายการใน ledger เรียงใหม่สุดก่อน (ค่าเริ่มต้น 30 รายการ) — ใครเซฟ/publish place ไหน เมื่อไหร่ พร้อม note"
+    }
+  ],
+  "needsKeys": [],
+  "enabled": true
+}

@@ -1,0 +1,141 @@
+Studio Lease — M2 PreToolUse hook — direct standalone test run
+Runner: Meguro Rin (Analyst)
+When: 2026-09-20 (session run, timestamps below are UTC from the hook's own log/JSON)
+Hook under test: hook/pretooluse.js (project copy — confirmed byte-identical to the
+  deployed copy at app/plugins/studio-lease/hook/pretooluse.js via `diff`, exit 0)
+Method: `echo <json> | OFFICE_AGENT=<agent> [STUDIO_LEASE_PORT=<port>] node hook/pretooluse.js`,
+  per the contract documented in the hook's own header (lines 7-11).
+
+Lease state for cases 1-4 was set up with REAL acquire/release calls (via curl, against
+the plugin's real code, index.js) on a disposable harness: a throwaway instance of
+index.js booted on 127.0.0.1:61888 with an empty temp dataDir
+(tests/_m2-harness-server.js, deleted after the run — see cleanup at the bottom).
+This was deliberate, not a shortcut: the LIVE daemon on :8787 had a real lease held by
+Oribe Souta on the real Studio (bdcf1e98…) for the entire first half of this run, so
+"no lease at all" (case 1) could not have been produced there without touching real
+state, and docs/test-m2.md's own runner notes say case 4 in particular "must not touch
+the real daemon other tasks may be using." Cases 5-6 need no lease state at all and
+were run with no daemon (dead port / no stdin parse), so they are not harness-dependent.
+studioId used throughout: rin-m2test-1789843673 (never bdcf1e98…, never touched the
+real Studio or the real daemon's lease state — confirmed below).
+
+================================================================================
+CASE 1 — no lease at all → allow
+================================================================================
+Pre-check (harness status, confirms empty):
+  $ curl -s "http://127.0.0.1:61888/plugin/studio-lease/status?agent=rin-m2test-nolease"
+  {"ok":true,"now":1789843673345,"count":0,"leases":[],"history":[],"agent":"rin-m2test-nolease","holds":[],"blockedBy":null,"allowed":true,"message":"✅ no lease on any Studio right now"}
+
+COMMAND:
+  echo '{"tool_name":"mcp__Roblox_Studio__multi_edit","tool_input":{}}' | OFFICE_AGENT=rin-m2test-nolease STUDIO_LEASE_PORT=61888 node hook/pretooluse.js
+STDOUT: (empty — no opinion, normal permissions apply)
+EXIT: 0
+RESULT: ✅ PASS (allow)
+
+================================================================================
+CASE 2 — caller itself holds the lease → allow
+================================================================================
+Pre-step (real acquire via curl, on the harness):
+  $ curl -s -X POST "http://127.0.0.1:61888/plugin/studio-lease/acquire" -H "content-type: application/json" -d '{"agent":"rin-m2test-holder","studioId":"rin-m2test-1789843673","ttlSec":120,"reason":"m2 test"}'
+  {"ok":true,"renewed":false,"leaseId":"l_7497fcf4fd93","agent":"rin-m2test-holder","agentName":"rin-m2test-holder","studioId":"rin-m2test-1789843673","reason":"m2 test","ttlSec":120,"acquiredAt":1789843683843,"expiresAt":1789843803843,"remainingSec":120,"remainingMin":2,"renewals":0}
+
+COMMAND:
+  echo '{"tool_name":"mcp__Roblox_Studio__execute_luau","tool_input":{"script":"print(1)"}}' | OFFICE_AGENT=rin-m2test-holder STUDIO_LEASE_PORT=61888 node hook/pretooluse.js
+STDOUT: (empty — no opinion, normal permissions apply)
+EXIT: 0
+RESULT: ✅ PASS (allow)
+
+================================================================================
+CASE 3 — someone else holds the lease + a Studio-mutating tool → deny
+================================================================================
+(reuses the lease from case 2: rin-m2test-holder holds rin-m2test-1789843673)
+
+COMMAND:
+  echo '{"tool_name":"mcp__Roblox_Studio__execute_luau","tool_input":{"script":"print(1)"}}' | OFFICE_AGENT=rin-m2test-blocked STUDIO_LEASE_PORT=61888 node hook/pretooluse.js
+STDOUT:
+  {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Access denied: rin-m2test-holder is currently holding Studio rin-m2test-1789843673 for m2 test. It will be available in 2 minutes. (107s left · lease l_7497fcf4fd93 · tool execute_luau)"}}
+EXIT: 0
+RESULT: ✅ PASS (deny, reason names holder/studioId/seconds-left/tool — matches the route's own message field, design.md §6.2 step 4)
+
+================================================================================
+CASE 4 — someone else holds the lease + a read-only tool → allow
+================================================================================
+(same lease as case 3, still rin-m2test-holder)
+
+COMMAND:
+  echo '{"tool_name":"mcp__Roblox_Studio__script_read","tool_input":{"path":"x"}}' | OFFICE_AGENT=rin-m2test-blocked STUDIO_LEASE_PORT=61888 node hook/pretooluse.js
+STDOUT: (empty — no opinion; script_read is in the hook's READ_ONLY set, so it returns
+  before ever making the HTTP call, per pretooluse.js:38-43,111)
+EXIT: 0
+RESULT: ✅ PASS (allow)
+
+================================================================================
+CASE 5 — daemon does not answer → fail-open (allow) + logged
+================================================================================
+Pre-check (data/hook.log line count before): 1
+  (that 1 line is case 3's own deny log — deny() always logs; allow() only logs when
+  it is a genuine fail-open, so cases 1/2/4 wrote nothing)
+
+COMMAND (STUDIO_LEASE_PORT points at a closed port, 59999):
+  echo '{"tool_name":"mcp__Roblox_Studio__start_stop_play","tool_input":{"action":"play"}}' | OFFICE_AGENT=rin-m2test-anyone STUDIO_LEASE_PORT=59999 node hook/pretooluse.js
+STDOUT: (empty — no opinion, normal permissions apply)
+EXIT: 0
+
+New line appended to data/hook.log:
+  {"at":"2026-09-19T18:48:36.062Z","event":"fail-open","why":"req-error","err":"ECONNREFUSED","agent":"rin-m2test-anyone","tool":"start_stop_play"}
+RESULT: ✅ PASS (allow + fail-open logged with why="req-error"/ECONNREFUSED)
+
+================================================================================
+CASE 6 — stdin does not parse → allow, exit 0
+================================================================================
+COMMAND:
+  echo 'not valid json{{{' | OFFICE_AGENT=rin-m2test-anyone node hook/pretooluse.js
+STDOUT: (empty)
+EXIT: 0
+
+New line appended to data/hook.log:
+  {"at":"2026-09-19T18:48:39.648Z","event":"fail-open","why":"bad-payload","err":"Unexpected token 'o', \"not valid json{{{\n\" is not valid JSON"}
+RESULT: ✅ PASS (allow + fail-open logged)
+
+CASE 6b — empty stdin (extra, same contract) → allow, exit 0
+COMMAND:
+  printf '' | OFFICE_AGENT=rin-m2test-anyone node hook/pretooluse.js
+STDOUT: (empty)
+EXIT: 0
+RESULT: ✅ PASS (allow)
+
+================================================================================
+CASE 7 — exit code is 0 in every case
+================================================================================
+Exit codes observed across all invocations above, in order run: 0, 0, 0, 0, 0, 0, 0
+RESULT: ✅ PASS (7/7 — every case above already shows EXIT: 0, restated here per the
+  card's own case list; there is no separate command for this case, it is a property
+  checked on every other case)
+
+================================================================================
+CLEANUP (all against the disposable harness, port 61888 — not the live daemon)
+================================================================================
+  $ curl -s -X POST "http://127.0.0.1:61888/plugin/studio-lease/release" -H "content-type: application/json" -d '{"agent":"rin-m2test-holder"}'
+  {"ok":true,"released":[{"leaseId":"l_7497fcf4fd93","agent":"rin-m2test-holder", ... }],"count":1}
+
+  $ curl -s "http://127.0.0.1:61888/plugin/studio-lease/status"
+  {"ok":true, ... "count":0,"leases":[], ...}   ← harness clean before teardown
+
+Harness process killed (Windows PID 105732, found via `netstat -ano | grep 61888` since
+Git Bash's own $! PID does not map to the real Windows PID), confirmed down:
+  $ curl -s -m 2 "http://127.0.0.1:61888/plugin/studio-lease/status" → http_code=000 (connection refused)
+tests/_m2-harness-server.js and its stdout log deleted — it was scratch infrastructure
+for this run only, not a deliverable (tests/hook-proof.js already covers this same
+harness pattern as reusable, versioned test tooling).
+
+Verified the live daemon's real lease state was never touched by this run:
+  $ curl -s "http://127.0.0.1:8787/plugin/studio-lease/status" → count: 0
+(Oribe Souta's real lease on the real Studio, bdcf1e98…, had already been released by
+Souta sometime during this run, independent of anything done here — this run only ever
+talked to port 61888, the disposable harness, for cases 1-4, and to a dead port/no port
+at all for cases 5-6b.)
+
+================================================================================
+SUMMARY: 7/7 cases pass. 0 failed. All exits 0. No deny outside case 3 (as intended).
+No Roblox Studio touched. No workspace/.claude/settings.json touched.
+================================================================================

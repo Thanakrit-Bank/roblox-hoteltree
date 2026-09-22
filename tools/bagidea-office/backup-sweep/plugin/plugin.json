@@ -1,0 +1,30 @@
+{
+  "id": "backup-sweep",
+  "name": "🧹 Backup Sweep",
+  "version": "0.1.0",
+  "description": "สแกนทั้งออฟฟิศ (workspace + daemon + plugins) หาไฟล์สำรอง ad-hoc — .bak* .old* .orig .backup* .pre-* และสำเนาลงวันที่ *-YYYYMMDD — จับคู่กับไฟล์จริงที่มันสำรองไว้ แล้วบอกว่าต่างกันกี่บรรทัด จัดกลุ่มตามโปรเจกต์/ปลั๊กอิน/daemon. รุ่น M2 นี้ **อ่านอย่างเดียวล้วน**: ไม่ลบ ไม่ย้าย ไม่แก้ไฟล์ใดๆ และยังไม่มี archive/purge (รอ M3). ข้าม node_modules .git _trash และไม่ follow symlink",
+  "commands": [
+    {
+      "name": "scan",
+      "args": "(none)",
+      "desc": "เดินทั้ง 3 ราก (workspace/ daemon/ plugins/) จับไฟล์+โฟลเดอร์ที่ตรงแพทเทิร์นสำรอง แล้วคืนสรุปนับจำนวน: total / orphan / paired / byGroup / byMarker. อ่านอย่างเดียว ไม่แตะไฟล์"
+    },
+    {
+      "name": "status",
+      "args": "(none)",
+      "desc": "บอร์ดย่อหนึ่งบรรทัด: มีไฟล์สำรองกี่รายการ กำพร้ากี่รายการ เหมือนต้นฉบับเป๊ะกี่รายการ และ 3 กลุ่มที่ค้างเยอะสุด"
+    },
+    {
+      "name": "list",
+      "args": "[group=<text>] [project=<name>] [ext=<นามสกุล>] [orphan=yes|no] [marker=bak|old|orig|backup|pre|date] [limit=N]",
+      "desc": "รายการเต็มต่อไฟล์: path, kind, group, marker, ขนาด, mtime, อายุ, ไฟล์ต้นฉบับที่จับคู่ได้ และ diff (identical / changed พร้อมจำนวนบรรทัด / orphan / dir / binary-changed). ค่าเริ่มต้น limit=200"
+    },
+    {
+      "name": "diff",
+      "args": "path=<relative path>",
+      "desc": "รายละเอียดของไฟล์สำรองไฟล์เดียว พร้อมบรรทัดที่ต่างจริง (จำกัด 2000 บรรทัดแรก). ปฏิเสธ path ที่ออกนอก workspace/daemon/plugins, อยู่ในโฟลเดอร์ต้องห้าม หรือไม่ตรงแพทเทิร์นสำรอง"
+    }
+  ],
+  "needsKeys": [],
+  "enabled": true
+}

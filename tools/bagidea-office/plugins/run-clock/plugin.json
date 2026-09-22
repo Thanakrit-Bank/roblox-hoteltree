@@ -1,0 +1,22 @@
+{
+  "id": "run-clock",
+  "name": "⏱ Run Clock",
+  "version": "0.1.0",
+  "description": "นาฬิกาของรอบทำงาน — จับ task.started แล้วเตือนผ่าน PostToolUse ที่นาที 15/22/25/28 ก่อน daemon ตัดรอบที่ 30 นาที พร้อม Landing Checklist ที่ T-5 ที่ถาม ship-board กับ studio-lease จริง",
+  "panel": "panel.html",
+  "window": { "w": 620, "h": 520, "resizable": true },
+  "commands": [
+    {
+      "name": "status",
+      "args": "[task=<id>]",
+      "desc": "รอบที่กำลังวิ่งอยู่ตอนนี้ทั้งหมด: ใคร/รอบไหน/ผ่านไปกี่นาที/เหลือกี่นาทีก่อนถูกตัด และ checkpoint ที่ยิงไปแล้ว อ่านอย่างเดียว ไม่เริ่มไม่หยุดรอบให้ใคร"
+    },
+    {
+      "name": "history",
+      "args": "[limit=30] [task=<id>]",
+      "desc": "checkpoint ที่เคยยิง ใหม่สุดก่อน — อยู่ต่อแม้ task จบไปแล้ว (runs.json ลบทิ้งตอนจบ แต่ history เป็น append-only)"
+    }
+  ],
+  "needsKeys": [],
+  "enabled": true
+}

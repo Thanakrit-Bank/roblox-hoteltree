@@ -1,0 +1,16 @@
+{
+  "id": "studio-save-guard",
+  "name": "💾 Studio Save Guard",
+  "version": "0.1.0",
+  "description": "เซฟเพลสขึ้น Roblox ผ่านเมนู File ▸ Save to Roblox (UIA ไม่ใช่ SendKeys) เฉพาะเมื่อผู้สั่งถือ studio-lease อยู่ แล้วพิสูจน์ด้วย log ของ Studio เองว่าเซฟขึ้นคลาวด์จริงหนึ่งครั้ง",
+  "panel": "panel.html",
+  "window": { "w": 560, "h": 720, "resizable": true },
+  "commands": [
+    { "name": "save", "args": "agent=<id> session=<id> place=<placeId> [dryRun=1] [timeoutSec=30] [retries=2] [placeName=…] [note=…]", "desc": "เซฟเพลสขึ้น Roblox: ต้องถือ studio-lease อยู่ (ไม่งั้นตอบ 409 พร้อมชื่อคนถือ) → Invoke MenuItem \"Save to Roblox\" → พิสูจน์จาก log ของ Studio ว่ามีบรรทัด [FLog::CreatorOutput] Saved new changes ใหม่ 1 บรรทัดพอดี (publishType=2 + StudioSavePlaceToCloud เก็บไว้เป็นหลักฐานประกอบ) → broadcast studio-save-guard.saved/failed และจดลง ship-board. dryRun=1 ทำทุกอย่างยกเว้นกด · retries ใช้กับตอนกดไม่ติดเท่านั้น หมดเวลาแล้วไม่กดซ้ำ" },
+    { "name": "status", "args": "[agent=<id> session=<id>]", "desc": "สถานะปลั๊กอิน: มีงานค้างอยู่ไหม, เซฟสำเร็จ/ล้มไปกี่ครั้ง, ไฟล์ log ที่จะใช้พิสูจน์คือไฟล์ไหนและเก่าแค่ไหน, สคริปต์ UIA ครบไหม — ใส่ agent= เพื่อถามด้วยว่าตอนนี้เซฟได้หรือยัง" },
+    { "name": "history", "args": "[limit=30] [agent=<id>] [place=<placeId>]", "desc": "ประวัติการเซฟใหม่สุดก่อน: ใครเซฟเพลสไหน เมื่อไหร่ ใช้เวลาเท่าไร สำเร็จหรือพังเพราะอะไร (not-holder / timeout / double-save / …)" },
+    { "name": "capture", "args": "[out=<path.png>]", "desc": "ถ่ายภาพหน้าต่าง Studio ทั้งบาน (ไว้แนบ Output pane เป็นหลักฐานการเซฟ)" }
+  ],
+  "needsKeys": [],
+  "enabled": true
+}

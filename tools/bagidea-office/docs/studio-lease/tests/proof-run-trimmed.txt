@@ -1,0 +1,59 @@
+
+=== 0. baseline — nobody holds anything ===
+{"ok":true,"now":1789834520300,"count":0,"leases":[],"history":[ …trimmed for the doc; full run in tests/proof-run.txt… ]}
+[HTTP 200]
+
+=== 1. acquire — oribe-souta takes Studio bdcf1e98 for 900s ===
+{"ok":true,"renewed":false,"leaseId":"l_446cccc02606","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98","reason":"tween pass on HotelSuite_BagIdea","ttlSec":900,"acquiredAt":1789834520348,"expiresAt":1789835420348,"remainingSec":900,"remainingMin":15,"renewals":0}
+[leaseId] l_446cccc02606
+
+=== 2. conflict — meguro-rin asks for the same Studio → 409 with holder + remainingSec ===
+{"ok":false,"msg":"Access denied: Oribe Souta is currently holding Studio bdcf1e98 for tween pass on HotelSuite_BagIdea. It will be available in 15 minutes.","holder":"oribe-souta","holderName":"Oribe Souta","reason":"tween pass on HotelSuite_BagIdea","remainingSec":900,"remainingMin":15,"studioId":"bdcf1e98","leaseId":"l_446cccc02606","expiresAt":1789835420348}
+[HTTP 409]
+
+=== 2b. status?agent=meguro-rin — the shape the M2 hook will read ===
+{"ok":true,"now":1789834520544,"count":1,"leases":[{"leaseId":"l_446cccc02606","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98","reason":"tween pass on HotelSuite_BagIdea","ttlSec":900,"acquiredAt":1789834520348,"expiresAt":1789835420348,"remainingSec":900,"remainingMin":15,"renewals":0}],"history":[ …trimmed for the doc; full run in tests/proof-run.txt… ],"agent":"meguro-rin","holds":[],"blockedBy":{"leaseId":"l_446cccc02606","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98","reason":"tween pass on HotelSuite_BagIdea","ttlSec":900,"acquiredAt":1789834520348,"expiresAt":1789835420348,"remainingSec":900,"remainingMin":15,"renewals":0},"allowed":false,"message":"Access denied: Oribe Souta is currently holding Studio bdcf1e98 for tween pass on HotelSuite_BagIdea. It will be available in 15 minutes."}
+[HTTP 200]
+
+=== 3. release — the holder gives it back, then the Studio is free ===
+{"ok":true,"released":[{"leaseId":"l_446cccc02606","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98","reason":"tween pass on HotelSuite_BagIdea","ttlSec":900,"acquiredAt":1789834520348,"expiresAt":1789835420348,"remainingSec":900,"remainingMin":15,"renewals":0}],"count":1}
+[HTTP 200]
+{"ok":true,"now":1789834520651,"count":0,"leases":[],"history":[ …trimmed for the doc; full run in tests/proof-run.txt… ]}
+[HTTP 200]
+
+=== 4. TTL expiry — a turn that dies holding a 3s lease frees the Studio by itself ===
+{"ok":true,"renewed":false,"leaseId":"l_c7a2dea92e34","agent":"zoukei-kaede","agentName":"Zoukei Kaede","studioId":"bdcf1e98","reason":"turn that will die","ttlSec":3,"acquiredAt":1789834520702,"expiresAt":1789834523702,"remainingSec":3,"remainingMin":1,"renewals":0}
+[HTTP 200]
+--- immediately: souta is refused ---
+{"ok":false,"msg":"Access denied: Zoukei Kaede is currently holding Studio bdcf1e98 for turn that will die. It will be available in 3 seconds.","holder":"zoukei-kaede","holderName":"Zoukei Kaede","reason":"turn that will die","remainingSec":3,"remainingMin":1,"studioId":"bdcf1e98","leaseId":"l_c7a2dea92e34","expiresAt":1789834523702}
+[HTTP 409]
+--- 4s later, nobody released it: souta gets it ---
+{"ok":true,"renewed":false,"leaseId":"l_8a69935aad0f","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98","reason":"after the dead turn expired","ttlSec":60,"acquiredAt":1789834524922,"expiresAt":1789834584922,"remainingSec":60,"remainingMin":1,"renewals":0}
+[HTTP 200]
+
+=== 5. renew — only the holder may extend ===
+{"ok":true,"leaseId":"l_8a69935aad0f","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98","reason":"after the dead turn expired","ttlSec":120,"acquiredAt":1789834524922,"expiresAt":1789834644992,"remainingSec":120,"remainingMin":2,"renewals":1}
+[HTTP 200]
+{"ok":false,"msg":"Meguro Rin holds no live lease; acquire again"}
+[HTTP 404]
+
+=== 6. auto-release on turn end — a real work.done event off the office task board ===
+{"id":"wmu8l9i9p11","title":"studio-lease M1 proof card (auto-release)","detail":"","kind":"task","owner":"oribe-souta","project":"Studio Lease","due":0,"priority":3,"status":"todo","source":null,"dependsOn":[],"recurrence":null,"tags":[],"created":1789834525117,"updated":1789834525117,"done":0,"by":"agent","blocked":false,"overdue":false}
+[card] wmu8l9i9p11 · lease held by oribe-souta right now:
+{"ok":true,"now":1789834525261,"count":1,"leases":[{"leaseId":"l_8a69935aad0f","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98","reason":"after the dead turn expired","ttlSec":120,"acquiredAt":1789834524922,"expiresAt":1789834644992,"remainingSec":120,"remainingMin":2,"renewals":1}],"history":[ …trimmed for the doc; full run in tests/proof-run.txt… ],"agent":"oribe-souta","holds":[{"leaseId":"l_8a69935aad0f","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98","reason":"after the dead turn expired","ttlSec":120,"acquiredAt":1789834524922,"expiresAt":1789834644992,"remainingSec":120,"remainingMin":2,"renewals":1}],"blockedBy":null,"allowed":true,"message":"✅ Oribe Souta holds bdcf1e98"}
+[HTTP 200]
+--- move the card to done → work.done fires ---
+--- the lease is gone without anyone calling release ---
+{"ok":true,"now":1789834526451,"count":0,"leases":[],"history":[ …trimmed for the doc; full run in tests/proof-run.txt… ]}
+[HTTP 200]
+
+=== 7. agent path — the same four commands through /cmd ===
+{"ok":true,"renewed":false,"leaseId":"l_50abd5b5da8e","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98","reason":"cmd path","ttlSec":30,"acquiredAt":1789834526502,"expiresAt":1789834556502,"remainingSec":30,"remainingMin":1,"renewals":0,"status":200}
+{"ok":false,"msg":"Access denied: Oribe Souta is currently holding Studio bdcf1e98 for cmd path. It will be available in 30 seconds.","holder":"oribe-souta","holderName":"Oribe Souta","reason":"cmd path","remainingSec":30,"remainingMin":1,"studioId":"bdcf1e98","leaseId":"l_50abd5b5da8e","expiresAt":1789834556502,"status":409}
+{"ok":true,"now":1789834526611,"count":1,"leases":[{"leaseId":"l_50abd5b5da8e","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98","reason":"cmd path","ttlSec":30,"acquiredAt":1789834526502,"expiresAt":1789834556502,"remainingSec":30,"remainingMin":1,"renewals":0}],"history":[ …trimmed for the doc; full run in tests/proof-run.txt… ],"status":200}
+{"ok":true,"released":[{"leaseId":"l_50abd5b5da8e","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98","reason":"cmd path","ttlSec":30,"acquiredAt":1789834526502,"expiresAt":1789834556502,"remainingSec":30,"remainingMin":1,"renewals":0}],"count":1,"status":200}
+
+=== 8. clean — nothing left leased, and the proof card is off the board ===
+{"ok":true,"now":1789834526730,"count":0,"leases":[],"history":[ …trimmed for the doc; full run in tests/proof-run.txt… ]}
+[HTTP 200]
+{"ok":true}

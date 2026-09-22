@@ -1,0 +1,102 @@
+# m4-session-gate against the DEPLOYED hook (post-deploy 0.1.7)
+# 2026-09-21T19:52:56+07:00
+🔑 Studio Lease — M4 session gate
+   new    : C:\Users\Administrator\AppData\Local\BagIdeaOffice\app\workspace\projects\Studio Lease\index.js
+   baseline: tests/baseline-m4-index.js (deployed v0.1.6)
+   hook   : C:\Users\Administrator\AppData\Local\BagIdeaOffice\app\plugins\studio-lease\hook\pretooluse.js
+[ROUTE — v0.1.6 vs v0.1.7]
+  PASS  same session → allowed, I am the holder
+  PASS  CHANGED — other session of my own agent id now blocks me
+        v0.1.6 {"allowed":true,"message":"✅ Oribe Souta holds s","holds":1,"blockedBy":null}
+        v0.1.7 {"allowed":false,"message":"Access denied: another run of Oribe Souta (session s-other-1789900000000) is currently holding Studio s for r. It will be available in 15 minutes.","holds":0,"blockedBy":{"agent":"oribe-souta","session":"s-other-1789900000000","studioId":"s"}}
+  PASS  empty caller session → no opinion (0.1.6 behaviour)
+  PASS  empty lease session → no opinion (0.1.6 behaviour)
+  PASS  both sides empty → no opinion (0.1.6 behaviour)
+  PASS  no lease → allowed, the friendly line
+  PASS  another agent holds → still denied with the old wording
+  PASS  another agent holds, and I sent no session → unchanged
+  PASS  CHANGED — a sibling lease is no longer listed in holds[]
+        v0.1.6 {"holds":["s1","s2"],"allowed":true}
+        v0.1.7 {"holds":["s2"],"allowed":false}
+  PASS  status with no agent= carries no verdict
+
+[ROUTE — what v0.1.7 actually answers]
+  PASS  other session → allowed:false, blockedBy names the sibling run
+        ↳ "Access denied: another run of Oribe Souta (session s-other-1789900000000) is currently holding Studio s for vip room. It will be available in 15 minutes."
+  PASS  same session → allowed:true, holds it
+  PASS  caller session empty → allowed:true (never read as "someone else")
+  PASS  no lease → allowed:true, "no lease on any Studio right now"
+
+[HOOK — the real process, OFFICE_SESSION from env]
+  PASS  no lease → allow (exit 0, no stdout)
+  PASS  sibling session holds it → deny, naming the other run
+        ↳ "Access denied: another run of Oribe Souta (session s-other-1789900000000) is currently holding Studio harness for sibling run. It will be available in 2 minutes. (120s left · lease l_a997f52f848a · tool execute_luau)"
+  PASS  same session as the holder → allow
+  PASS  OFFICE_SESSION empty → allow (fail-open on the unknown run)
+  PASS  OFFICE_SESSION not set at all → allow
+  PASS  another agent → still deny, with the old wording (M2 unchanged)
+
+✅ 20 passed, 0 failed
+
+# hook-proof against the DEPLOYED hook
+🔑 Studio Lease — M2 PreToolUse hook proof
+   hook   : C:\Users\Administrator\AppData\Local\BagIdeaOffice\app\plugins\studio-lease\hook\pretooluse.js
+   when   : 2026-09-21T12:52:58.339Z
+
+[LIVE :8787] no live lease to lean on — the harness below covers every case.
+
+[HARNESS :56211] plugin index.js on a temp dataDir (C:\Users\ADMINI~1\AppData\Local\Temp\studio-lease-hookproof-7B8TBD)
+  ✅ case 3 · no lease on any Studio → allow (CEO: allow, M2 is advisory)
+  ✅ case 2b · HARNESS zoukei-kaede holds, oribe-souta asks → deny
+     ↳ "Access denied: Zoukei Kaede is currently holding Studio harness-studio for hook proof. It will be available in 2 minutes. (120s left · lease l_d5c9522257bc · tool execute_luau)"
+  ✅ case 1b · HARNESS the holder itself asks → allow
+
+[FAIL-OPEN]
+  ✅ case 4 · daemon/plugin unreachable (port 59999) → allow + logged
+     ↳ {"at":"2026-09-21T12:52:58.671Z","event":"fail-open","why":"req-error","err":"ECONNREFUSED","agent":"oribe-souta","tool":"execute_luau"}
+  ✅ case 5 · malformed stdin payload → exit 0, no opinion, logged
+     ↳ {"at":"2026-09-21T12:52:58.738Z","event":"fail-open","why":"bad-payload","err":"Unterminated string in JSON at position 40 (line 1 column 41)"}
+  ✅ extra · empty stdin → exit 0
+
+[WIRING]
+  ✅ wiring · settings.json has a second entry, matcher mcp__Roblox_Studio__.* only
+  ✅ wiring · the command string in settings.json actually runs
+     ↳ node "C:\\Users\\Administrator\\AppData\\Local\\BagIdeaOffice\\app\\plugins\\studio-lease\\hook\\pretooluse.js"
+     ↳ exit 0, stdout: (empty = allow)
+
+✅ 8 passed, 0 failed
+
+# baseline-regression (v0.1.5 baseline vs v0.1.7)
+  PASS  acquire on a free studio
+  PASS  a second agent is refused with the holder's details
+  PASS  ttl default, clamp and renew echo
+  PASS  release by leaseId, then renew answers 404
+  PASS  release by agent drops every lease that agent holds
+  PASS  renew by a different agent is refused
+  PASS  unknown command
+  PASS  M2.1 — work.done frees only the lease bound to that card
+  PASS  M3 — a turn-only lease dies on its own turn's end
+  PASS  M3 — a turn-only lease survives a sibling run's turn ending
+  PASS  M3 — an unscoped lease is still freed by agent match alone
+  PASS  M3 — another agent's lease is never touched
+  PASS  M3 — an event with no session falls back to the turn rule
+  PASS  status names the holder's run
+  PASS  CHANGED — another turn of the same session no longer frees it
+        v0.1.5 []
+        v0.1.6 ["oribe-souta/tA/sA@s"]
+  PASS  CHANGED — another session no longer frees it on a turn-id collision
+        v0.1.5 []
+        v0.1.6 ["oribe-souta/tA/sA@s"]
+  PASS  CHANGED — a session-only lease outlives the turns inside its session
+        v0.1.5 []
+        v0.1.6 ["oribe-souta/-/sA@s"]
+  PASS  CHANGED — the same run's next turn takes the turn scope with it
+        v0.1.5 {"flagged":false,"turn":"tA","held":["oribe-souta/tA/sA@s"]}
+        v0.1.6 {"flagged":false,"turn":"tB","held":["oribe-souta/tB/sA@s"]}
+
+all 18 scenarios agree with the v0.1.5 baseline (14 identical, 4 deliberately changed)
+
+# event-scope-proof
+  PASS  a sibling run re-acquiring is told so and does NOT take ownership
+
+all 50 assertions passed

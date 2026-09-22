@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>🚢 Ship Board</title>
+<style>
+  :root { --bg:#0c1322; --fg:#dbe7ff; --dim:#8ea3c8; --accent:#5ec8ff; --ok:#5ee6a8; --warn:#ffcf70; --bad:#ff7a7a; --card:#121c30; --line:#22304d; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg); padding: 16px 18px 22px;
+    font-family: system-ui, "Segoe UI", "Leelawadee UI", Tahoma, "Noto Sans Thai", "Noto Sans CJK", sans-serif;
+    font-size: 14px; line-height: 1.55; display: flex; flex-direction: column; gap: 13px;
+  }
+  h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  h2 { font-size: 12px; margin: 0 0 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .grow { flex: 1 1 auto; }
+  .cols { display: flex; gap: 13px; align-items: stretch; flex-wrap: wrap; }
+  .cols > .card { flex: 1 1 380px; min-width: 320px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 13px 15px; }
+  .verdict { display: flex; gap: 12px; align-items: flex-start; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 6px; flex: 0 0 auto; background: var(--dim); }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 10px rgba(94,230,168,.5); }
+  .dot.warn { background: var(--warn); box-shadow: 0 0 10px rgba(255,207,112,.5); }
+  .headline { font-size: 14.5px; }
+  .big { font-size: 26px; font-weight: 700; line-height: 1.1; }
+  .big.warn { color: var(--warn); } .big.ok { color: var(--ok); }
+  .meta, .note { color: var(--dim); font-size: 12px; }
+  .meta { margin-top: 4px; }
+  button { background: #172138; color: var(--fg); border: 1px solid var(--line); border-radius: 9px; padding: 7px 13px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  input { background: #0e1730; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font: inherit; }
+  input:focus { outline: none; border-color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 600; font-size: 12px; }
+  td.mono, .mono { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; font-size: 12px; word-break: break-all; }
+  .pill { border-radius: 999px; padding: 1px 9px; font-size: 11.5px; border: 1px solid var(--line); white-space: nowrap; }
+  .pill.ok { color: var(--ok); border-color: rgba(94,230,168,.4); }
+  .pill.warn { color: var(--warn); border-color: rgba(255,207,112,.4); }
+  .pill.bad { color: var(--bad); border-color: rgba(255,122,122,.4); }
+  .scroll { max-height: 34vh; overflow: auto; }
+  .scroll::-webkit-scrollbar { width: 8px; }
+  .scroll::-webkit-scrollbar-thumb { background: #22304d; border-radius: 8px; }
+  .age { color: var(--dim); white-space: nowrap; }
+  .nowrap { white-space: nowrap; word-break: normal; }
+</style>
+</head>
+<body>
+  <div class="row">
+    <h1>🚢 Ship Board</h1>
+    <span class="grow"></span>
+    <span class="note" id="ver"></span>
+    <button id="refresh">อ่านใหม่</button>
+  </div>
+
+  <div class="card verdict">
+    <div class="dot" id="dot"></div>
+    <div class="grow">
+      <div class="headline" id="headline">กำลังอ่านสถานะ…</div>
+      <div class="meta" id="meta"></div>
+    </div>
+  </div>
+
+  <div class="cols">
+    <!-- ฝั่ง git -->
+    <div class="card">
+      <h2>ฝั่ง git · repo ของออฟฟิศ</h2>
+      <div class="row" style="align-items:flex-end; gap:16px">
+        <div>
+          <div class="big" id="gitCount">–</div>
+          <div class="note">ไฟล์ที่ยังไม่ commit</div>
+        </div>
+        <div class="grow">
+          <div id="gitBranch" class="mono"></div>
+          <div class="meta" id="gitHead"></div>
+          <div class="meta" id="gitSync"></div>
+          <div class="meta" id="gitOldest"></div>
+        </div>
+      </div>
+      <div class="scroll" style="margin-top:9px">
+        <table><thead><tr><th>st</th><th>ไฟล์ (เก่าสุดก่อน)</th><th>แก้เมื่อ</th></tr></thead>
+        <tbody id="gitFiles"></tbody></table>
+      </div>
+      <div class="note" id="gitNote" style="margin-top:8px"></div>
+    </div>
+
+    <!-- ฝั่ง Roblox -->
+    <div class="card">
+      <h2>ฝั่ง Roblox · เซฟแล้วยังไม่ publish</h2>
+      <div class="row" style="align-items:flex-end; gap:16px">
+        <div>
+          <div class="big" id="robCount">–</div>
+          <div class="note">save ค้าง publish</div>
+        </div>
+        <div class="grow">
+          <div class="meta" id="robMeta"></div>
+        </div>
+      </div>
+      <div class="scroll" style="margin-top:9px">
+        <table><thead><tr><th>place</th><th>ค้าง</th><th>เซฟล่าสุด · publish ล่าสุด</th></tr></thead>
+        <tbody id="robPlaces"></tbody></table>
+      </div>
+      <div class="row" style="margin-top:10px; gap:6px">
+        <input id="fPlace" placeholder="place id" style="width:150px" />
+        <input id="fBy" placeholder="by (agent)" style="width:120px" />
+        <input id="fNote" placeholder="note" class="grow" style="min-width:120px" />
+        <button id="bSaved">＋ saved</button>
+        <button id="bPub">🚀 published</button>
+      </div>
+      <div class="note" id="robNote" style="margin-top:8px"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>สมุด ledger · ใหม่สุดก่อน</h2>
+    <div class="scroll" style="max-height:26vh">
+      <table><thead><tr><th>เมื่อ</th><th>อะไร</th><th>place</th><th>โดย</th><th>note</th></tr></thead>
+      <tbody id="hist"></tbody></table>
+    </div>
+    <div class="note" style="margin-top:8px">ปลั๊กอินนี้อ่านอย่างเดียว — ไม่ commit ไม่ push ไม่ publish ให้ใคร มันแค่บอกว่ายังมีอะไรค้างอยู่</div>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+
+function age(sec) {
+  if (sec == null) return "—";
+  if (sec < 60) return sec + " วิ";
+  const m = Math.floor(sec / 60); if (m < 60) return m + " นาที";
+  const h = Math.floor(m / 60); if (h < 24) return (m % 60) ? h + " ชม. " + (m % 60) + " นาที" : h + " ชม.";
+  const d = Math.floor(h / 24); return (h % 24) ? d + " วัน " + (h % 24) + " ชม." : d + " วัน";
+}
+
+async function load() {
+  let s;
+  try { s = await (await fetch("/plugin/ship-board/state", { cache: "no-store" })).json(); }
+  catch (e) { $("headline").textContent = "อ่านสถานะไม่ได้: " + e; return; }
+  if (!s || s.ok === false) { $("headline").textContent = "อ่านสถานะไม่ได้: " + ((s && s.msg) || "?"); return; }
+
+  $("ver").textContent = "v" + (s.version || "?") + " · อ่านเมื่อ " + (s.atText || "");
+  $("dot").className = "dot " + (s.pending ? "warn" : "ok");
+  $("headline").textContent = s.line || "";
+  $("meta").textContent = s.pending ? "มีของทำแล้วแต่ยังไม่ได้ส่งออก" : "ส่งออกครบแล้ว";
+
+  // ---- git
+  const g = s.git || {};
+  const total = (g.dirty && g.dirty.total) || 0;
+  $("gitCount").textContent = total;
+  $("gitCount").className = "big " + (total || g.ahead ? "warn" : "ok");
+  $("gitBranch").textContent = (g.branch || "?") + (g.upstream ? "  →  " + g.upstream : "");
+  $("gitHead").textContent = g.head
+    ? "commit ล่าสุด " + g.head.short + " · " + g.head.subject + " · " + g.head.atText + " (" + age(g.head.ageSec) + "ที่แล้ว)"
+    : "ยังไม่มี commit";
+  $("gitSync").textContent = "ahead " + (g.ahead || 0) + " · behind " + (g.behind || 0)
+    + (g.remote ? " · " + g.remote.name + " " + (g.remote.url || "") : " · ไม่มี remote")
+    + (g.compareNote ? " — " + g.compareNote : "");
+  $("gitOldest").textContent = g.oldest
+    ? "แก้ที่เก่าสุด: " + g.oldest.path + " · " + g.oldest.mtimeText + " (" + age(g.oldest.ageSec) + "ที่แล้ว)"
+    : "ไม่มีไฟล์ค้าง";
+  $("gitFiles").innerHTML = (g.files || []).map((f) =>
+    "<tr><td class='mono'>" + esc(f.code) + "</td><td class='mono'>" + esc(f.path) + (f.dir ? " <span class='note'>(โฟลเดอร์)</span>" : "")
+    + "</td><td class='age'>" + esc(f.mtimeText || "—") + "<br><span class='note'>" + age(f.ageSec) + "ที่แล้ว</span></td></tr>").join("")
+    || "<tr><td colspan='3' class='note'>ไม่มีไฟล์ค้าง — repo สะอาด</td></tr>";
+  $("gitNote").textContent = "modified " + ((g.dirty && g.dirty.modified) || 0) + " · untracked " + ((g.dirty && g.dirty.untracked) || 0)
+    + (g.filesTruncated ? " · ซ่อนอีก " + g.filesTruncated + " ไฟล์" : "") + " · repo " + (g.repo || "?");
+
+  // ---- roblox
+  const r = s.roblox || {};
+  $("robCount").textContent = r.pendingSaves || 0;
+  $("robCount").className = "big " + (r.pendingSaves ? "warn" : "ok");
+  $("robMeta").textContent = (r.pendingPlaces || 0) + " place ที่ค้าง · ทั้งสมุด " + (r.entries || 0) + " รายการ"
+    + (r.oldestPending ? " · ค้างนานสุด " + age(r.oldestPending.ageSec) : "");
+  $("robPlaces").innerHTML = (r.places || []).map((p) =>
+    "<tr><td class='mono nowrap'>" + esc(p.place) + "</td>"
+    + "<td><span class='pill " + (p.pending ? "warn" : "ok") + "'>" + p.pending + "</span></td>"
+    + "<td>"
+      + (p.lastSave
+          ? "💾 " + esc(p.lastSave.atText) + " · " + esc(p.lastSave.by || "")
+            + "<div class='note'>" + esc(p.lastSave.note || "") + "</div>"
+          : "<span class='note'>ยังไม่มีการเซฟ</span>")
+      + "<div class='note' style='margin-top:3px'>"
+      + (p.lastPublish
+          ? "🚀 publish ล่าสุด " + esc(p.lastPublish.atText) + " · " + esc(p.lastPublish.by || "")
+          : "🚀 ยังไม่เคย publish")
+      + "</div></td></tr>").join("")
+    || "<tr><td colspan='3' class='note'>สมุดยังว่าง</td></tr>";
+  $("robNote").textContent = r.source || "";
+
+  $("hist").innerHTML = (s.history || []).map((e) =>
+    "<tr><td class='age'>" + esc(e.atText) + "</td>"
+    + "<td><span class='pill " + (e.kind === "published" ? "ok" : "warn") + "'>" + esc(e.kind) + "</span></td>"
+    + "<td class='mono'>" + esc(e.place) + "</td><td>" + esc(e.by || "") + "</td><td>" + esc(e.note || "") + "</td></tr>").join("")
+    || "<tr><td colspan='5' class='note'>ยังไม่มีรายการ</td></tr>";
+}
+
+async function send(cmd) {
+  const place = $("fPlace").value.trim(), by = $("fBy").value.trim(), note = $("fNote").value.trim();
+  if (!place || !by) { $("robNote").textContent = "ต้องกรอก place และ by ก่อน"; return; }
+  const res = await (await fetch("/plugin/ship-board/cmd", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cmd, args: "place=" + place + " by=" + by + " note=" + note }),
+  })).json();
+  $("robNote").textContent = res.msg || JSON.stringify(res);
+  if (res.ok) $("fNote").value = "";
+  load();
+}
+
+$("refresh").onclick = load;
+$("bSaved").onclick = () => send("saved");
+$("bPub").onclick = () => send("published");
+
+try {
+  const ws = new WebSocket("ws://" + location.host + "/ws");
+  ws.onmessage = (m) => {
+    try { const e = JSON.parse(m.data); if (e.type === "plugin.event" && e.plugin === "ship-board") load(); } catch {}
+  };
+} catch {}
+
+load();
+setInterval(load, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,253 @@
+# Pre-patch failure proof — daemon/server.js.bak-20260921-m3session (no OFFICE_SESSION)
+# node v24.19.0 · 2026-09-21T04:30:09+07:00 · tree: /c/Users/Administrator/AppData/Local/Temp/m3pre/app
+
+===== RUN 1: meetings + shutdown + workflows + worktree + wire-hooks =====
+✔ POST /discuss rejects an unknown agent id (validated against roster) (646.6125ms)
+✖ a meeting tags transcript lines with phases and stays live while running (15842.1876ms)
+✖ POST /discuss/message injects a CEO line (phase:user); 404 when not live (570.1208ms)
+✖ live controls: pause holds, resume continues, end exits cleanly (576.1096ms)
+✖ on end the meeting writes summary minutes + a validated .actions.json (15831.9709ms)
+✖ POST /discuss/message on a finished meeting returns 404 (15801.5127ms)
+✖ End pressed mid-turn drops the lagging reply (no ghost message after close) (16563.0961ms)
+✖ daemon exits cleanly on SIGTERM (graceful shutdown handler installed) (475.5406ms)
+✔ buildWorkspaceSettings emits node + the absolute perm.js path, no powershell/.ps1 (1.166ms)
+✔ wireWorkspaceSettings writes the resolved settings.json into a workspace dir (8.1719ms)
+✔ wireWorkspaceSettings overwrites a stale placeholder (hooks: {}) (6.8359ms)
+✔ wireWorkspaceSettings updates a stale perm path but keeps the studio-lease entry (6.0301ms)
+✔ wireWorkspaceSettings is a no-op once the merged file already matches (6.4927ms)
+✔ wireWorkspaceSettings keeps other top-level keys and other hook events (10.6555ms)
+✔ wireWorkspaceSettings falls back to a full rewrite when the file is not valid JSON (6.8986ms)
+✔ mergeWorkspaceSettings returns null for non-object JSON so the caller can fall back (0.2562ms)
+✔ mergeWorkspaceSettings inserts the perm entry first when the file has only plugin entries (0.3668ms)
+✔ engine: a linear workflow runs each step with the previous output, then finishes (32.7806ms)
+✔ engine: fan-out runs in parallel and a join waits for every branch (106.3707ms)
+✔ engine: a decision opens one branch and skips the other — by expression, no model (30.2356ms)
+✔ engine: a decision that is a question asks the Director for YES/NO (30.7262ms)
+✔ engine: an approval node waits in the inbox and resumes on approve, fails on reject (124.2823ms)
+✔ engine: delay waits, persists resumeAt, and a fresh engine re-arms it after a 'restart' (81.4181ms)
+✔ engine: a restart marks a mid-flight agent step failed rather than pretending (29.1577ms)
+✔ engine: fetch, notify and output nodes do real work without a model (62.3077ms)
+✔ engine: a failed agent step fails the run, and the failure is reported (29.5701ms)
+✔ engine: run history is bounded and newest-first; a v1 workflow with only text runs unchanged (62.045ms)
+✔ triggers: add/update/remove validate, and secrets never come back out (2.8144ms)
+✔ triggers: schedule fires every N minutes and daily at a time, once (0.8324ms)
+✔ triggers: an office event by type starts the workflow with the event as data (0.3195ms)
+✔ triggers: a channel keyword fires and is consumed; other messages fall through (0.3771ms)
+✔ triggers: a webhook needs its token, verifies an HMAC when a secret is set, and normalizes GitHub (1.2689ms)
+Assertion failed: !_wcsnicmp(filename, dir, dirlen), file src\win\fs-event.c, line 72
+✖ daemon\tests\workflows.test.js (838.0424ms)
+✔ repoRoot: a plain directory is not a repository (56.2134ms)
+✖ repoRoot: finds the top of the repo from a subdirectory (475.5863ms)
+✔ create: returns null outside a repo, so the caller just shares the dir (60.5548ms)
+✔ create: a ghost gets its own checkout on its own branch (1052.0038ms)
+✔ create: the worktree lives outside the owner's project (1123.2251ms)
+✔ two ghosts editing the same file do not collide (1421.0515ms)
+✔ settle: a ghost that changed nothing leaves nothing behind (1097.8247ms)
+✔ settle: work is kept on a branch and named in the result (1320.7761ms)
+✔ settle: the owner's checkout and branch are never touched (1393.8604ms)
+✔ keep: commits without needing the owner to have a git identity (1257.6228ms)
+✔ create: a leftover directory from a killed run is reclaimed (1326.8071ms)
+✔ sweep: clears abandoned worktrees but spares live ones (1721.1921ms)
+✔ a ghost id with path characters cannot escape the worktree home (853.5402ms)
+✔ rewritePaths: an absolute shared path in a job becomes the ghost's own (0.6333ms)
+✔ rewritePaths: leaves text alone when there is nothing to rewrite (0.2723ms)
+✔ rewritePaths: a path with regex characters is matched literally (0.1853ms)
+✔ remove: leaves no empty directory behind (945.7327ms)
+ℹ tests 50
+ℹ suites 0
+ℹ pass 41
+ℹ fail 9
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 65939.7424
+
+✖ failing tests:
+
+test at daemon\tests\meetings.test.js:170:1
+✖ a meeting tags transcript lines with phases and stays live while running (15842.1876ms)
+  Error: timed out waiting for 2 messages in g1789939644048
+      at waitForMessages (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\meetings.test.js:144:9)
+      at async TestContext.<anonymous> (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\meetings.test.js:179:19)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at daemon\tests\meetings.test.js:187:1
+✖ POST /discuss/message injects a CEO line (phase:user); 404 when not live (570.1208ms)
+  AssertionError [ERR_ASSERTION]: owner message to a live meeting is accepted
+  
+  403 !== 200
+  
+      at TestContext.<anonymous> (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\meetings.test.js:193:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 403,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at daemon\tests\meetings.test.js:201:1
+✖ live controls: pause holds, resume continues, end exits cleanly (576.1096ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  403 !== 200
+  
+      at TestContext.<anonymous> (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\meetings.test.js:208:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 403,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at daemon\tests\meetings.test.js:220:1
+✖ on end the meeting writes summary minutes + a validated .actions.json (15831.9709ms)
+  Error: timed out waiting for 2 messages in g1789939661007
+      at waitForMessages (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\meetings.test.js:144:9)
+      at async TestContext.<anonymous> (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\meetings.test.js:226:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at daemon\tests\meetings.test.js:247:1
+✖ POST /discuss/message on a finished meeting returns 404 (15801.5127ms)
+  Error: timed out waiting for 2 messages in g1789939676844
+      at waitForMessages (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\meetings.test.js:144:9)
+      at async TestContext.<anonymous> (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\meetings.test.js:251:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at daemon\tests\meetings.test.js:259:1
+✖ End pressed mid-turn drops the lagging reply (no ghost message after close) (16563.0961ms)
+  AssertionError [ERR_ASSERTION]: minutes must be written even after a quick End
+      at TestContext.<anonymous> (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\meetings.test.js:274:12)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at daemon\tests\shutdown.test.js:22:1
+✖ daemon exits cleanly on SIGTERM (graceful shutdown handler installed) (475.5406ms)
+  AssertionError [ERR_ASSERTION]: expected clean exit 0, got null. stderr: [maint] pruned 78 stale session thread(s)
+  [retrieval] {"ver":1,"docs":83,"terms":1030,"avgdl":25.180722891566266}
+  [skills] native sync: wrote 83, pruned 0
+  [oep] → {"type":"notes.changed","count":115,"ts":1789939643247}
+  [oep] http+ws listening :18896
+  [oep] → {"type":"task.reset","ts":1789939643321}
+  
+  
+  null !== 0
+  
+      at TestContext.<anonymous> (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\shutdown.test.js:40:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at daemon\tests\workflows.test.js:1:1
+✖ daemon\tests\workflows.test.js (838.0424ms)
+  'test failed'
+
+test at daemon\tests\worktree.test.js:46:1
+✖ repoRoot: finds the top of the repo from a subdirectory (475.5863ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'C:\\Users\\Administrator\\AppData\\Local\\Temp\\bagidea-wt-test-bomjxu'
+  - 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\bagidea-wt-test-bomjxu'
+  
+      at TestContext.<anonymous> (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\worktree.test.js:50:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:960:18)
+      at Test.postRun (node:internal/test_runner/test:1522:19)
+      at Test.run (node:internal/test_runner/test:1447:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'C:\\Users\\Administrator\\AppData\\Local\\Temp\\bagidea-wt-test-bomjxu',
+    expected: 'C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\bagidea-wt-test-bomjxu',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+===== RUN 2: workflows.test.js alone =====
+✔ engine: a linear workflow runs each step with the previous output, then finishes (31.1814ms)
+✔ engine: fan-out runs in parallel and a join waits for every branch (91.0235ms)
+✔ engine: a decision opens one branch and skips the other — by expression, no model (30.1917ms)
+✔ engine: a decision that is a question asks the Director for YES/NO (30.8803ms)
+✔ engine: an approval node waits in the inbox and resumes on approve, fails on reject (123.9908ms)
+✔ engine: delay waits, persists resumeAt, and a fresh engine re-arms it after a 'restart' (81.0005ms)
+✔ engine: a restart marks a mid-flight agent step failed rather than pretending (28.8556ms)
+✔ engine: fetch, notify and output nodes do real work without a model (46.5384ms)
+✔ engine: a failed agent step fails the run, and the failure is reported (30.8712ms)
+✔ engine: run history is bounded and newest-first; a v1 workflow with only text runs unchanged (62.6542ms)
+✔ triggers: add/update/remove validate, and secrets never come back out (2.2326ms)
+✔ triggers: schedule fires every N minutes and daily at a time, once (0.5792ms)
+✔ triggers: an office event by type starts the workflow with the event as data (0.354ms)
+✔ triggers: a channel keyword fires and is consumed; other messages fall through (0.3091ms)
+✔ triggers: a webhook needs its token, verifies an HMAC when a secret is set, and normalizes GitHub (0.9884ms)
+Assertion failed: !_wcsnicmp(filename, dir, dirlen), file src\win\fs-event.c, line 72
+✖ daemon\tests\workflows.test.js (740.977ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 15
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 749.3671
+
+✖ failing tests:
+
+test at daemon\tests\workflows.test.js:1:1
+✖ daemon\tests\workflows.test.js (740.977ms)
+  'test failed'
+
+===== RUN 3: perm-hook.test.js (with the real workspace/.claude/settings.json) =====
+✖ committed settings.json carries NO absolute path (placeholder only) (1.2774ms)
+✔ perm.js passes safe read tools through with no opinion (61.6436ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 139.5217
+
+✖ failing tests:
+
+test at daemon\tests\perm-hook.test.js:30:1
+✖ committed settings.json carries NO absolute path (placeholder only) (1.2774ms)
+  AssertionError [ERR_ASSERTION]: committed settings.json must not reference a hard path: {"PreToolUse":[{"hooks":[{"type":"command","command":"node \"C:\\\\Users\\\\Administrator\\\\AppData\\\\Local\\\\BagIdeaOffice\\\\app\\\\daemon\\\\perm.js\"","timeout":60}]},{"matcher":"mcp__Roblox_Studio__.*","hooks":[{"type":"command","command":"node \"C:\\\\Users\\\\Administrator\\\\AppData\\\\Local\\\\BagIdeaOffice\\\\app\\\\plugins\\\\studio-lease\\\\hook\\\\pretooluse.js\"","timeout":10}]}]}
+      at TestContext.<anonymous> (C:\Users\Administrator\AppData\Local\Temp\m3pre\app\daemon\tests\perm-hook.test.js:36:10)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.start (node:internal/test_runner/test:1242:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '{"PreToolUse":[{"hooks":[{"type":"command","command":"node \\"C:\\\\\\\\Users\\\\\\\\Administrator\\\\\\\\AppData\\\\\\\\Local\\\\\\\\BagIdeaOffice\\\\\\\\app\\\\\\\\daemon\\\\\\\\perm.js\\"","timeout":60}]},{"matcher":"mcp__Roblox_Studio__.*","hooks":[{"type":"command","command":"node \\"C:\\\\\\\\Users\\\\\\\\Administrator\\\\\\\\AppData\\\\\\\\Local\\\\\\\\BagIdeaOffice\\\\\\\\app\\\\\\\\plugins\\\\\\\\studio-lease\\\\\\\\hook\\\\\\\\pretooluse.js\\"","timeout":10}]}]}',
+    expected: /powershell|\.ps1|perm\.(ps1|js)/i,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }

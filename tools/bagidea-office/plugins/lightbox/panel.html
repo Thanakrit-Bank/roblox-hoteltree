@@ -1,0 +1,387 @@
+<!doctype html>
+<!--
+  🖼 Lightbox panel — the office light table.
+
+  Two tabs over one index (docs/API.md):
+    • CONTACT SHEET — every indexed shot as a thumbnail, filtered by
+      source / model / day (+ place, free text, ★ only). Thumbnails point at
+      item.url = /plugin/lightbox/image?id=… — the images live in the workspace,
+      so /static/ cannot reach them.
+    • BEFORE / AFTER — cmd `pairs` in mode=auto, with the badge saying which
+      reading the server used (exact = same frame number on two days,
+      session = slot k of day A against slot k of day B).
+
+  A filter whose facet comes back empty is removed, not shown empty: today's
+  workspace has no `preset` in any file name (facets.presets === []), so the
+  preset menu hides itself instead of offering a menu with nothing in it.
+
+  Layout and theme follow projects/StudioShot/panel.html + docs/guide/plugins.md.
+-->
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lightbox</title>
+<style>
+  :root { --bg:#0c1322; --fg:#dbe7ff; --dim:#7e8db0; --accent:#5ec8ff; --card:#13203a; --err:#ff7a7a; --star:#ffc65e; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:14px; background:var(--bg); color:var(--fg); font-size:13px;
+         font-family: system-ui, "Segoe UI", "Leelawadee UI", Tahoma, "Noto Sans Thai", "Noto Sans CJK", sans-serif; }
+  html { scrollbar-width: thin; scrollbar-color: rgba(110,180,255,.3) transparent; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(110,180,255,.22); border-radius: 6px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(110,180,255,.45); }
+
+  h1 { font-size:17px; margin:0; display:flex; align-items:center; gap:8px; }
+  .head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; flex-wrap:wrap; }
+  .meta { font-size:11px; color:var(--dim); }
+  .section { background:var(--card); border-radius:12px; padding:12px; margin-bottom:12px; }
+  label { display:block; margin:0 0 6px; color:var(--dim); font-size:12px; }
+  input, select, button { font:inherit; border-radius:10px; padding:8px 10px; }
+  input, select { width:100%; background:#0a1120; color:var(--fg); border:1px solid #ffffff22; }
+  select:disabled, input:disabled { opacity:.4; }
+  button { border:0; cursor:pointer; font-weight:700; background:#1d3157; color:var(--fg); white-space:nowrap; }
+  button:hover { filter:brightness(1.12); }
+  button:disabled { opacity:.5; cursor:default; filter:none; }
+  button.on { background:var(--accent); color:#06101f; }
+
+  .tabs { display:flex; gap:6px; }
+  .tabs button { border-radius:10px 10px 0 0; padding:9px 16px; background:#101a2f; color:var(--dim); }
+  .tabs button.on { background:var(--card); color:var(--fg); }
+  .filters { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; align-items:end; }
+  .filters .wide { grid-column: span 2; }
+  .actions { display:flex; gap:8px; }
+  .status { font-size:11px; color:var(--dim); margin:0 2px 10px; min-height:1em; }
+  .status.err { color:var(--err); }
+
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(136px, 1fr)); gap:10px; }
+  .cell { position:relative; background:#0a1120; border:1px solid #ffffff14; border-radius:10px; overflow:hidden; }
+  .cell img { width:100%; aspect-ratio:1; object-fit:cover; display:block; background:#0a1120; }
+  .cell .cap { padding:5px 7px; font-size:10px; color:var(--dim); line-height:1.35; }
+  .cell .cap b { color:var(--fg); font-weight:600; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .star { position:absolute; top:6px; right:6px; width:26px; height:26px; padding:0; border-radius:50%;
+          background:rgba(6,16,31,.72); color:#6d7b9c; font-size:14px; line-height:26px; text-align:center; }
+  .star.on { color:var(--star); }
+  .empty { color:var(--dim); padding:24px; text-align:center; }
+
+  .badge { display:inline-block; font-size:10px; font-weight:700; border-radius:6px; padding:2px 7px; vertical-align:middle;
+           background:#1d3157; color:var(--fg); }
+  .badge.exact { background:#5ec8ff; color:#06101f; }
+  .badge.session { background:#ffc65e; color:#06101f; }
+
+  /* before/after: the two shots stacked, the newer one revealed by the handle */
+  .cmp { position:relative; width:100%; max-height:52vh; aspect-ratio:16/10; background:#0a1120;
+         border:1px solid #ffffff14; border-radius:12px; overflow:hidden; user-select:none; }
+  .cmp img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  .cmp img.after { clip-path: inset(0 0 0 50%); }
+  .cmp .handle { position:absolute; top:0; bottom:0; width:2px; background:var(--accent); left:50%; pointer-events:none; }
+  .cmp .handle::after { content:"↔"; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+                        width:28px; height:28px; border-radius:50%; background:var(--accent); color:#06101f;
+                        font-weight:700; line-height:28px; text-align:center; }
+  .cmp .tag { position:absolute; bottom:8px; font-size:11px; background:rgba(6,16,31,.78); color:var(--fg);
+              border-radius:8px; padding:3px 8px; }
+  .cmp .tag.l { left:8px; } .cmp .tag.r { right:8px; }
+  .cmp input[type=range] { position:absolute; inset:auto 0 0 0; width:100%; opacity:0; height:100%; cursor:ew-resize; padding:0; border:0; }
+
+  /* click a thumbnail → the full picture */
+  .viewer { position:fixed; inset:0; background:rgba(4,9,18,.92); display:none; align-items:center; justify-content:center;
+            flex-direction:column; gap:10px; padding:20px; z-index:9; }
+  .viewer.on { display:flex; }
+  .viewer img { max-width:90vw; max-height:78vh; object-fit:contain; border-radius:10px; }
+  .viewer .bar { display:flex; gap:10px; align-items:center; font-size:11px; color:var(--dim); }
+</style>
+</head>
+<body>
+  <div class="head">
+    <h1>🖼 Lightbox</h1>
+    <div class="meta" id="meta">กำลังโหลด…</div>
+  </div>
+
+  <div class="tabs">
+    <button id="tabSheet" class="on">CONTACT SHEET</button>
+    <button id="tabCompare">BEFORE / AFTER</button>
+  </div>
+
+  <!-- ===================== CONTACT SHEET ===================== -->
+  <div id="paneSheet">
+    <div class="section" style="border-top-left-radius:0">
+      <div class="filters">
+        <div id="fldModel"><label for="fModel">Model</label><select id="fModel"></select></div>
+        <div id="fldDay"><label for="fDay">วัน (day)</label><select id="fDay"></select></div>
+        <div id="fldSource"><label for="fSource">Source</label><select id="fSource"></select></div>
+        <div id="fldPlace"><label for="fPlace">Place</label><select id="fPlace"></select></div>
+        <div id="fldPreset"><label for="fPreset">Preset</label><select id="fPreset"></select></div>
+        <div class="wide"><label for="fQ">ค้นหา</label><input id="fQ" placeholder="ชื่อไฟล์ / โมเดล / โฟลเดอร์" /></div>
+        <div class="actions">
+          <button id="fStar" title="เฉพาะที่ติดดาว">★ เฉพาะดาว</button>
+          <button id="fClear">ล้าง</button>
+          <button id="reindex" title="สแกนโฟลเดอร์ภาพใหม่">↻ Rescan</button>
+        </div>
+      </div>
+    </div>
+    <div class="status" id="sheetStatus"></div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <!-- ===================== BEFORE / AFTER ===================== -->
+  <div id="paneCompare" style="display:none">
+    <div class="section" style="border-top-left-radius:0">
+      <div class="filters">
+        <div class="wide"><label for="cSubject">คู่เปรียบเทียบ (โมเดล · เฟรม · วัน)</label><select id="cSubject"></select></div>
+        <div id="cModelFld"><label for="cModel">กรองด้วย Model</label><select id="cModel"></select></div>
+        <div>
+          <label>โหมดจับคู่</label>
+          <span id="cMode" class="badge">—</span>
+        </div>
+      </div>
+      <div class="status" id="cNote" style="margin:10px 2px 0"></div>
+    </div>
+    <div class="cmp" id="cmp">
+      <img id="cmpBefore" alt="before" />
+      <img id="cmpAfter" class="after" alt="after" />
+      <div class="handle" id="cmpHandle"></div>
+      <div class="tag l" id="cmpTagL">—</div>
+      <div class="tag r" id="cmpTagR">—</div>
+      <input id="cmpRange" type="range" min="0" max="100" value="50" />
+    </div>
+    <div class="status" id="cStatus" style="margin-top:10px"></div>
+  </div>
+
+  <!-- ===================== VIEWER ===================== -->
+  <div class="viewer" id="viewer">
+    <img id="vImg" alt="" />
+    <div class="bar">
+      <button id="vStar">★</button>
+      <span id="vMeta"></span>
+      <button id="vClose">ปิด</button>
+    </div>
+  </div>
+
+<script>
+  const BASE = "/plugin/lightbox";
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  let state = null;   // /state: count, indexedAt, starred, facets
+  let rows = [];      // the items currently in the grid
+  let pairs = [];     // the current before/after pairs
+  let current = null; // the item open in the viewer
+
+  const setStatus = (el, text, err) => { const n = $(el); n.textContent = text; n.className = "status" + (err ? " err" : ""); };
+
+  // ---- filter menus ---------------------------------------------------------
+  // One <select> per facet. A facet that comes back empty (today: presets) takes its
+  // whole field off the panel — an empty menu is a dead end, not a filter.
+  function fillFacet(selId, fieldId, list, allLabel) {
+    const sel = $(selId), field = $(fieldId);
+    const keep = sel.value;
+    if (!list || !list.length) { field.style.display = "none"; sel.disabled = true; sel.innerHTML = ""; sel.value = ""; return; }
+    field.style.display = "";
+    sel.disabled = false;
+    sel.innerHTML = `<option value="">${esc(allLabel)}</option>` +
+      list.map((f) => `<option value="${esc(f.value)}">${esc(f.value)} (${f.count})</option>`).join("");
+    if (keep && list.some((f) => String(f.value) === keep)) sel.value = keep;
+  }
+
+  function applyFacets(f) {
+    fillFacet("fModel", "fldModel", f.models, "ทุกโมเดล");
+    fillFacet("fDay", "fldDay", f.days, "ทุกวัน");
+    fillFacet("fSource", "fldSource", f.sources, "ทุก source");
+    fillFacet("fPlace", "fldPlace", f.places, "ทุกที่");
+    fillFacet("fPreset", "fldPreset", f.presets, "ทุก preset");
+    fillFacet("cModel", "cModelFld", f.models, "ทุกโมเดล");
+  }
+
+  function headline() {
+    if (!state) return;
+    const when = state.indexedAt ? new Date(state.indexedAt).toLocaleString("th-TH") : "—";
+    $("meta").textContent = `${state.count} ภาพ · ★ ${state.starred} · index ล่าสุด ${when}`;
+  }
+
+  // ---- contact sheet --------------------------------------------------------
+  const filterArgs = () => {
+    const a = {};
+    if ($("fModel").value) a.model = $("fModel").value;
+    if ($("fDay").value) a.day = $("fDay").value;
+    if ($("fSource").value) a.source = $("fSource").value;
+    if ($("fPlace").value) a.place = $("fPlace").value;
+    if (!$("fPreset").disabled && $("fPreset").value) a.preset = $("fPreset").value;
+    if ($("fQ").value.trim()) a.q = $("fQ").value.trim();
+    if ($("fStar").classList.contains("on")) a.starred = "1";
+    return a;
+  };
+
+  function cellHtml(it) {
+    const sub = [it.model || it.place || it.source, it.frame != null ? "#" + it.frame : "", it.date].filter(Boolean).join(" · ");
+    return `<div class="cell" data-id="${esc(it.id)}">
+      <img src="${esc(it.url)}" loading="lazy" decoding="async" alt="${esc(it.name)}" data-open="${esc(it.id)}" />
+      <button class="star${it.starred ? " on" : ""}" data-star="${esc(it.id)}" title="ติดดาว">★</button>
+      <div class="cap"><b>${esc(it.name)}</b>${esc(sub)}</div>
+    </div>`;
+  }
+
+  async function loadSheet() {
+    const qs = new URLSearchParams(filterArgs()).toString();
+    setStatus("sheetStatus", "กำลังโหลด…");
+    try {
+      const r = await (await fetch(BASE + "/items" + (qs ? "?" + qs : ""))).json();
+      if (!r.ok) return setStatus("sheetStatus", r.msg || "โหลดไม่สำเร็จ", true);
+      rows = r.items || [];
+      $("grid").innerHTML = rows.length ? rows.map(cellHtml).join("") : `<div class="empty">ไม่มีภาพที่ตรงกับตัวกรองนี้</div>`;
+      setStatus("sheetStatus", `แสดง ${rows.length} จาก ${state ? state.count : r.total} ภาพ` + (qs ? " (กรองอยู่)" : ""));
+    } catch (e) { setStatus("sheetStatus", String(e), true); }
+  }
+
+  // ---- before / after -------------------------------------------------------
+  // cmd `pairs` in mode=auto: the server answers with the mode it actually used,
+  // and the badge repeats it so nobody reads a session match as an exact one.
+  async function loadPairs() {
+    const args = {};
+    if ($("cModel").value) args.model = $("cModel").value;
+    setStatus("cStatus", "กำลังโหลดคู่เปรียบเทียบ…");
+    try {
+      const r = await (await fetch(BASE + "/cmd", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd: "pairs", args: { ...args, mode: "auto" } }),
+      })).json();
+      if (!r.ok) return setStatus("cStatus", r.msg || "pairs ล้มเหลว", true);
+      pairs = r.pairs || [];
+      $("cMode").textContent = r.mode === "exact" ? "exact — เฟรมเดียวกัน" : "session — จับคู่ตามลำดับในกอง";
+      $("cMode").className = "badge " + r.mode;
+      $("cNote").textContent = r.note || "";
+      $("cSubject").innerHTML = pairs.length
+        ? pairs.map((p, i) => `<option value="${i}">${esc(p.subject.model || p.subject.place || "—")} · เฟรม ${p.frame} · ${esc(p.days.join(" → "))}</option>`).join("")
+        : `<option value="">— ไม่มีภาพที่ถ่ายซ้ำคนละวัน —</option>`;
+      showPair(0);
+      setStatus("cStatus", `${pairs.length} คู่`);
+    } catch (e) { setStatus("cStatus", String(e), true); }
+  }
+
+  function showPair(i) {
+    const p = pairs[i];
+    if (!p) { $("cmpBefore").removeAttribute("src"); $("cmpAfter").removeAttribute("src"); $("cmpTagL").textContent = $("cmpTagR").textContent = "—"; return; }
+    $("cmpBefore").src = p.before.url;
+    $("cmpAfter").src = p.after.url;
+    $("cmpTagL").textContent = `ก่อน · ${p.days[0]} · ${p.before.name}`;
+    $("cmpTagR").textContent = `หลัง · ${p.days[p.days.length - 1]} · ${p.after.name}`;
+    setSplit(Number($("cmpRange").value));
+  }
+
+  function setSplit(pct) {
+    $("cmpAfter").style.clipPath = `inset(0 0 0 ${pct}%)`;
+    $("cmpHandle").style.left = pct + "%";
+  }
+
+  // ---- stars ----------------------------------------------------------------
+  // POST /cmd star — the same command an agent uses; the server keeps stars.json,
+  // so the state is still there after a reload (the grid reads item.starred).
+  async function toggleStar(id) {
+    try {
+      const r = await (await fetch(BASE + "/cmd", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cmd: "star", args: { id } }),
+      })).json();
+      if (!r.ok) return setStatus("sheetStatus", r.msg || "ติดดาวไม่สำเร็จ", true);
+      markStar(id, r.starred);
+      if (state) { state.starred = r.starCount; headline(); }
+      if ($("fStar").classList.contains("on") && !r.starred) loadSheet();
+    } catch (e) { setStatus("sheetStatus", String(e), true); }
+  }
+
+  function markStar(id, starred) {
+    const it = rows.find((x) => x.id === id);
+    if (it) it.starred = starred;
+    const btn = document.querySelector(`[data-star="${CSS.escape(id)}"]`);
+    if (btn) btn.classList.toggle("on", !!starred);
+    if (current && current.id === id) { current.starred = starred; $("vStar").classList.toggle("on", !!starred); }
+  }
+
+  // ---- viewer ---------------------------------------------------------------
+  function openViewer(id) {
+    const it = rows.find((x) => x.id === id);
+    if (!it) return;
+    current = it;
+    $("vImg").src = it.url;
+    $("vMeta").textContent = `${it.path} · ${it.date} · ${(it.size / 1048576).toFixed(2)} MB`;
+    $("vStar").classList.toggle("on", !!it.starred);
+    $("viewer").classList.add("on");
+  }
+
+  // ---- wiring ---------------------------------------------------------------
+  $("grid").onclick = (e) => {
+    const s = e.target.closest("[data-star]");
+    if (s) return toggleStar(s.dataset.star);
+    const o = e.target.closest("[data-open]");
+    if (o) openViewer(o.dataset.open);
+  };
+  $("vStar").onclick = () => current && toggleStar(current.id);
+  $("vClose").onclick = () => $("viewer").classList.remove("on");
+  $("viewer").onclick = (e) => { if (e.target === $("viewer")) $("viewer").classList.remove("on"); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("viewer").classList.remove("on"); });
+
+  for (const id of ["fModel", "fDay", "fSource", "fPlace", "fPreset"]) $(id).onchange = loadSheet;
+  let qTimer = null;
+  $("fQ").oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(loadSheet, 250); };
+  $("fStar").onclick = () => { $("fStar").classList.toggle("on"); loadSheet(); };
+  $("fClear").onclick = () => {
+    for (const id of ["fModel", "fDay", "fSource", "fPlace", "fPreset"]) $(id).value = "";
+    $("fQ").value = "";
+    $("fStar").classList.remove("on");
+    loadSheet();
+  };
+  $("reindex").onclick = async () => {
+    $("reindex").disabled = true;
+    setStatus("sheetStatus", "กำลังสแกนใหม่…");
+    try {
+      const r = await (await fetch(BASE + "/cmd", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cmd: "index" }) })).json();
+      if (!r.ok) setStatus("sheetStatus", r.msg || "index ล้มเหลว", true);
+      await boot();
+    } catch (e) { setStatus("sheetStatus", String(e), true); }
+    $("reindex").disabled = false;
+  };
+
+  $("cSubject").onchange = () => showPair(Number($("cSubject").value));
+  $("cModel").onchange = loadPairs;
+  $("cmpRange").oninput = () => setSplit(Number($("cmpRange").value));
+
+  let pairsLoaded = false;
+  const showTab = (compare) => {
+    $("tabSheet").classList.toggle("on", !compare);
+    $("tabCompare").classList.toggle("on", compare);
+    $("paneSheet").style.display = compare ? "none" : "";
+    $("paneCompare").style.display = compare ? "" : "none";
+    if (compare && !pairsLoaded) { pairsLoaded = true; loadPairs(); }
+  };
+  $("tabSheet").onclick = () => showTab(false);
+  $("tabCompare").onclick = () => showTab(true);
+
+  // ---- live updates from an agent ------------------------------------------
+  try {
+    const ws = new WebSocket("ws://127.0.0.1:8787/ws");
+    ws.onerror = () => {};
+    ws.onmessage = (m) => {
+      try {
+        const e = JSON.parse(m.data);
+        if (e.type !== "plugin.event" || e.plugin !== "lightbox") return;
+        if (e.event === "indexed") boot();
+        if (e.event === "star") { markStar(e.id, e.starred); if (state) { state.starred = e.starCount; headline(); } }
+      } catch {}
+    };
+  } catch {}
+
+  // ---- bootstrap ------------------------------------------------------------
+  async function boot() {
+    try {
+      state = await (await fetch(BASE + "/state")).json();
+      if (!state.ok) return setStatus("sheetStatus", state.msg || "state ล้มเหลว", true);
+      applyFacets(state.facets || {});
+      headline();
+      await loadSheet();
+      if (pairsLoaded) await loadPairs();
+    } catch (e) { setStatus("sheetStatus", String(e), true); }
+  }
+  boot();
+</script>
+</body>
+</html>

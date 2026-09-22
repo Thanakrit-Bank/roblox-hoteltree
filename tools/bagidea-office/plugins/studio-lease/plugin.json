@@ -1,0 +1,32 @@
+{
+  "id": "studio-lease",
+  "name": "🔑 Studio Lease",
+  "version": "0.1.7",
+  "description": "One Roblox Studio, one turn at a time — a TTL lease registry so two agent turns stop fighting over the same Studio and failing silently (black frames, lost commands).",
+  "panel": "panel.html",
+  "window": { "w": 720, "h": 620, "resizable": true },
+  "commands": [
+    {
+      "name": "acquire",
+      "args": "agent=<id> session=$OFFICE_SESSION [turn=$OFFICE_TASK] [studioId=<id>] [ttlSec=900] [reason=<text>]",
+      "desc": "Take the lease on a Studio before you drive it. 200 with a leaseId when it is free (or already yours), 409 with the holder and remainingSec when someone else has it. ALWAYS pass session=<your OFFICE_SESSION> — no other run of the same agent id can then release your lease. Add turn=<your OFFICE_TASK> ONLY if you want the lease handed back automatically when THIS turn ends; leave it out and the lease survives across the turns of your session until you release it, the TTL runs out, or its card is closed. Pass reason=<cardId> to bind the lease to a task card — then closing that card releases it. The reply states the effective ttlSec plus ttlSecRequested/ttlClamped."
+    },
+    {
+      "name": "release",
+      "args": "leaseId=<id> | agent=<id> [studioId=<id>]",
+      "desc": "Give the Studio back as soon as your turn is done. Releasing by agent drops every lease that agent holds."
+    },
+    {
+      "name": "renew",
+      "args": "leaseId=<id> | agent=<id> [ttlSec=900] [turn=$OFFICE_TASK] [session=$OFFICE_SESSION]",
+      "desc": "Extend your own lease when the turn runs longer than the TTL. Only the holder can renew. Answers with the effective ttlSec plus ttlSecRequested/ttlClamped."
+    },
+    {
+      "name": "status",
+      "args": "[studioId=<id>] [agent=<id>] [session=$OFFICE_SESSION]",
+      "desc": "Who holds which Studio and how many seconds are left — including the turn/session that took each lease, so two runs of the same agent id are told apart. With agent=, also says whether that agent is the holder or who is blocking it. Add session=<your OFFICE_SESSION> and a lease taken by ANOTHER run of your own agent id counts as blocking too (allowed:false); leave it out — or ask about a lease that carries no session — and the answer is exactly what it was before."
+    }
+  ],
+  "needsKeys": [],
+  "enabled": true
+}

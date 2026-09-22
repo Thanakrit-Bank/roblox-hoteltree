@@ -1,0 +1,31 @@
+﻿ws open — socket is listening BEFORE the first acquire
+
+$ acquire ttlSec=120
+  → HTTP 200 {"ok":true,"renewed":false,"leaseId":"l_75b2beca9d1e","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98-feedproof","reason":"renew/expire feed copy proof","ttlSec":120,"ac
+$ renew ttlSec=180
+  → HTTP 200 {"ok":true,"leaseId":"l_75b2beca9d1e","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98-feedproof","reason":"renew/expire feed copy proof","ttlSec":180,"acquiredAt":178984
+$ acquire ttlSec=90 (same agent — re-entrant renew)
+  → HTTP 200 {"ok":true,"renewed":true,"leaseId":"l_75b2beca9d1e","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98-feedproof","reason":"renew/expire feed copy proof","ttlSec":90,"acqu
+$ renew ttlSec=3
+  → HTTP 200 {"ok":true,"leaseId":"l_75b2beca9d1e","agent":"oribe-souta","agentName":"Oribe Souta","studioId":"bdcf1e98-feedproof","reason":"renew/expire feed copy proof","ttlSec":3,"acquiredAt":17898418
+
+… nobody calls release; waiting out the 3 s TTL
+$ status → count 0, leases []
+
+=== chat.message frames captured on the socket ===
+  🔑 Oribe Souta has acquired Studio bdcf1e98-feedproof.
+  ⏱ Oribe Souta renewed the lease for 3 min (Studio bdcf1e98-feedproof)
+  ⏱ Oribe Souta renewed the lease for 2 min (Studio bdcf1e98-feedproof)
+  ⏱ Oribe Souta renewed the lease for 3s (Studio bdcf1e98-feedproof)
+  💀 Oribe Souta lease expired without release (Studio bdcf1e98-feedproof)
+
+=== assertions ===
+  PASS  3 renew lines, one per renew path
+  PASS  renew line 1 is exactly the copy
+  PASS  renew line 2 is exactly the copy
+  PASS  renew line 3 is exactly the copy
+  PASS  exactly one expire line (fires once per lease)
+  PASS  expire line is exactly the copy
+  PASS  the lease is really gone
+
+all assertions passed

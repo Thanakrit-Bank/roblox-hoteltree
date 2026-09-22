@@ -1,0 +1,61 @@
+{
+  "id": "studio-save-guard",
+  "name": "💾 Studio Save Guard",
+  "version": "0.2.3",
+  "description": "เซฟเพลสขึ้น Roblox ผ่านเมนู File ▸ Save to Roblox (UIA ไม่ใช่ SendKeys) เฉพาะเมื่อผู้สั่งถือ studio-lease อยู่ แล้วพิสูจน์ด้วย log ของ Studio เองว่าเซฟขึ้นคลาวด์จริงหนึ่งครั้ง · 🩺 v0.2.0 เพิ่มแท็บ Health Scan: ตรวจชื่อซ้ำ ชิ้นที่ควร anchor แต่ไม่ anchor และสถานะการเซฟจริง แบบอ่านอย่างเดียว · 0.2.1 logscan รู้จักบรรทัด No changes ช่อง [FLog::CreatorOutput] ของ Studio 0.739 แล้ว จึงตอบ no-changes ทันทีแทนที่จะรอจนหมดเวลา · 0.2.2 การ์ด \"เซฟจริงหรือยัง\" มีหลักฐานสำรอง (log → data/history.json + ledger ของ ship-board) พร้อมบอกที่มา source: studio-log|history|none และเพดานของรอบสแกนย้ายไปอยู่ใน config/scan-limits.default.json (เริ่มต้น 120,000 ชิ้น) โดยเดินต้นไม้เป็นหลายรอบ execute_luau",
+  "panel": "panel.html",
+  "window": {
+    "w": 560,
+    "h": 720,
+    "resizable": true
+  },
+  "commands": [
+    {
+      "name": "save",
+      "args": "agent=<id> session=<id> place=<placeId> [dryRun=1] [timeoutSec=30] [retries=2] [placeName=…] [note=…]",
+      "desc": "เซฟเพลสขึ้น Roblox: ต้องถือ studio-lease อยู่ (ไม่งั้นตอบ 409 พร้อมชื่อคนถือ) → Invoke MenuItem \"Save to Roblox\" → พิสูจน์จาก log ของ Studio ว่ามีบรรทัด [FLog::CreatorOutput] Saved new changes ใหม่ 1 บรรทัดพอดี (publishType=2 + StudioSavePlaceToCloud เก็บไว้เป็นหลักฐานประกอบ) → broadcast studio-save-guard.saved/failed และจดลง ship-board. dryRun=1 ทำทุกอย่างยกเว้นกด · retries ใช้กับตอนกดไม่ติดเท่านั้น หมดเวลาแล้วไม่กดซ้ำ"
+    },
+    {
+      "name": "status",
+      "args": "[agent=<id> session=<id>]",
+      "desc": "สถานะปลั๊กอิน: มีงานค้างอยู่ไหม, เซฟสำเร็จ/ล้มไปกี่ครั้ง, ไฟล์ log ที่จะใช้พิสูจน์คือไฟล์ไหนและเก่าแค่ไหน, สคริปต์ UIA ครบไหม — ใส่ agent= เพื่อถามด้วยว่าตอนนี้เซฟได้หรือยัง"
+    },
+    {
+      "name": "history",
+      "args": "[limit=30] [agent=<id>] [place=<placeId>]",
+      "desc": "ประวัติการเซฟใหม่สุดก่อน: ใครเซฟเพลสไหน เมื่อไหร่ ใช้เวลาเท่าไร สำเร็จหรือพังเพราะอะไร (not-holder / timeout / double-save / …)"
+    },
+    {
+      "name": "capture",
+      "args": "[out=<path.png>]",
+      "desc": "ถ่ายภาพหน้าต่าง Studio ทั้งบาน (ไว้แนบ Output pane เป็นหลักฐานการเซฟ)"
+    },
+    {
+      "name": "scan",
+      "args": "place=<placeId> [scope=Workspace,ReplicatedStorage,ServerStorage,StarterPack]",
+      "desc": "🩺 ตรวจสุขภาพเพลสแบบอ่านอย่างเดียว: ยืมเทิร์นของเอเจนต์ที่ถือ Studio MCP ไปรัน execute_luau เดินต้นไม้เป็นหลายรอบ execute_luau ต่อกันด้วย cursor (เพดานชิ้นน่าสงสัยทั้งรอบอยู่ที่ data/scan-limits.json เริ่มต้น 120,000 — ชนเมื่อไหร่ถึงจะ truncated:true) แล้วสรุป 3 กลุ่ม — instance ชื่อซ้ำใต้ parent เดียวกัน, BasePart ที่ Anchored=false และไม่เข้า 4 หมวดยกเว้นใน data/anchor-exclude.json, และ 'เซฟจริงหรือยัง' จาก log ของ Studio + ship-board. ไม่ต้องถือ studio-lease (อ่านอย่างเดียว) ปฏิเสธทันทีถ้า Studio อยู่ใน Play ไม่เซฟ ไม่ publish ไม่ Play ไม่แก้อะไรในเพลส ตอบกลับทันทีว่า queued แล้วผลไปโผล่ที่ scan-status"
+    },
+    {
+      "name": "scan-status",
+      "args": "",
+      "desc": "🩺 รอบสแกนที่กำลังทำอยู่ (ขั้นตอนไหน กี่ %) และผลสแกนรอบล่าสุดแบบย่อ — ชื่อซ้ำกี่กลุ่ม ไม่ anchor กี่ชิ้น ยกเว้นไปกี่ชิ้น เซฟล่าสุดเมื่อไหร่"
+    },
+    {
+      "name": "scan-history",
+      "args": "[limit=20]",
+      "desc": "🩺 ประวัติการสแกนใหม่สุดก่อน อ่านจาก data/scans/history.json — เก็บเฉพาะตัวเลขสรุปต่อรอบ ไม่เก็บ path ทั้งก้อน (ผลเต็มอยู่ใน data/scans/<id>.json)"
+    }
+  ],
+  "needsKeys": [],
+  "enabled": true,
+  "config": {
+    "file": "data/scan-limits.json (seed จาก config/scan-limits.default.json)",
+    "findingLimit": 120000,
+    "batchLimit": 2000,
+    "batchBytes": 80000,
+    "walkBudget": 25000,
+    "maxPasses": 200,
+    "timeoutMs": 900000,
+    "note": "แก้ไฟล์ใน data/ แล้วรอบสแกนถัดไปใช้ค่าใหม่ทันที ไม่ต้อง reload ปลั๊กอิน"
+  }
+}

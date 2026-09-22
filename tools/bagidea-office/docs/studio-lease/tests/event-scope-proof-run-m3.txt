@@ -1,0 +1,70 @@
+
+=== work.done scope — index.js as it stands ===
+  PASS  work.done: owner's OTHER live lease survives (the 2026-09-20 bug)
+  PASS  work.done: the lease BOUND to that card (reason=<cardId>) is released
+  PASS  work.done: bound lease goes, the same agent's unbound one stays
+  PASS  work.done: a lease with no reason at all is never released by a card
+  PASS  work.done: reason=<cardId> wins even when another agent holds it
+  PASS  work.done: the closer (by=) no longer loses their own unrelated lease
+  PASS  work.done with no item.id releases nothing
+  PASS  task.completed still releases every lease that agent holds (unchanged)
+
+=== v0.1.3 work.done behaviour, replayed (regression witness) ===
+  PASS  work.done: owner's OTHER live lease survives (the 2026-09-20 bug)
+        → the old build left []
+  PASS  work.done: the lease BOUND to that card (reason=<cardId>) is released
+        → the old build left []
+  PASS  work.done: bound lease goes, the same agent's unbound one stays
+        → the old build left []
+  PASS  work.done: a lease with no reason at all is never released by a card
+        → the old build left []
+  PASS  work.done: reason=<cardId> wins even when another agent holds it
+        → the old build left ["kaede-rin@default:wmu8r5aaf1c"]
+  PASS  work.done: the closer (by=) no longer loses their own unrelated lease
+        → the old build left []
+  PASS  work.done with no item.id releases nothing
+        → the old build left []
+  PASS  task.completed still releases every lease that agent holds (unchanged)
+        → the old build left ["kaede-rin@rin-studio:play test"]
+
+=== task.completed owner scope (M3) — index.js as it stands ===
+  PASS  task.completed from ANOTHER run of the same agent leaves the lease alone (the 22:33:35 bug)
+  PASS  task.completed from the run that TOOK it still releases it
+  PASS  session match alone releases it (a caller that knew only its session key)
+  PASS  a lease with NO owner scope keeps the pre-M3 behaviour — agent match releases it
+  PASS  one run ending frees only ITS lease, not the agent's other one
+  PASS  another agent's lease is untouched whatever the run
+  PASS  a task.completed carrying no task/session frees the unscoped lease only
+  PASS  M2.1 unchanged: work.done reason=<cardId> frees exactly that lease, whatever run took it
+
+=== v0.1.4 task.completed behaviour, replayed (regression witness) ===
+  PASS  task.completed from ANOTHER run of the same agent leaves the lease alone (the 22:33:35 bug)
+        → the old build left []
+  PASS  task.completed from the run that TOOK it still releases it
+        → the old build left []
+  PASS  session match alone releases it (a caller that knew only its session key)
+        → the old build left []
+  PASS  a lease with NO owner scope keeps the pre-M3 behaviour — agent match releases it
+        → the old build left []
+  PASS  one run ending frees only ITS lease, not the agent's other one
+        → the old build left []
+  PASS  another agent's lease is untouched whatever the run
+        → the old build left ["kaede-rin/tR@rin-studio"]
+  PASS  a task.completed carrying no task/session frees the unscoped lease only
+        → the old build left []
+  PASS  M2.1 unchanged: work.done reason=<cardId> frees exactly that lease, whatever run took it
+        → the old build left ["oribe-souta/tB@economy"]
+
+=== bookkeeping ===
+  PASS  the bound release is written to history as by:event:work.done
+  PASS  it still posts the 🔓 feed line
+  PASS  work.done case 1 separates the fix from v0.1.3 (the test has teeth)
+  PASS  M3 case 1 separates v0.1.5 from v0.1.4 (the test has teeth)
+  PASS  (d) status names the holding run: turn + session + owner
+  PASS  history records the owning run
+  PASS  (e) acquire with no ttlSec answers 900 + ttlSecRequested:null
+  PASS  (e) acquire ttlSec=99999 answers ttlSec:3600 ttlClamped:true
+  PASS  (e) renew ttlSec=120 answers the granted 120 s
+  PASS  a sibling run re-acquiring is told so and does NOT take ownership
+
+all 42 assertions passed

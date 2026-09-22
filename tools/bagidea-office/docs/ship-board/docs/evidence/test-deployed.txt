@@ -1,0 +1,54 @@
+🚢 ship-board proof — ใช้ปลั๊กอินจาก C:\Users\Administrator\AppData\Local\BagIdeaOffice\app\plugins\ship-board
+
+1) git allowlist — ปลั๊กอินต้องรันได้เฉพาะคำสั่งอ่าน
+  ok   อนุญาต: status / log / rev-parse / rev-list
+  ok   ห้าม: commit / push / fetch / pull / checkout / reset / clean / publish
+  ok   ห้ามแอบเขียนผ่านคำสั่งที่อนุญาต (remote add / config --unset)
+  ok   index.js ไม่มีคำว่า commit/push/publish ในโค้ดที่รันจริง
+
+2) parseArgs — note เป็นข้อความอิสระ (ไทย/เว้นวรรค/มี = ข้างใน)
+  ok   อ่าน place/by/note ครบ
+  ok   note ภาษาไทยและมีเครื่องหมาย = ข้างใน
+  ok   ไม่มี note ก็ได้ และ quote ถูกถอด
+  ok   parseWhen รับ 'YYYY-MM-DD HH:MM:SS' แบบเวลาท้องถิ่น
+  ok   at= ที่มีช่องว่างระหว่างวันกับเวลา ไม่ถูกตัดขาด
+  ok   placeOk รับเฉพาะเลข place id
+
+3) การคำนวณของค้าง — save หลัง publish ล่าสุดกี่ครั้ง
+  ok   ไม่เคย publish → save ทุกครั้งนับเป็นค้าง
+  ok   publish แล้วตัวนับกลับเป็น 0
+  ok   save หลัง publish นับใหม่
+  ok   save ก่อน publish แต่ใส่เข้ามาทีหลัง (ลำดับสลับ) ก็ยังถูก
+  ok   หลาย place แยกกันคนละตัวนับ
+  ok   สมุดว่าง = ไม่มีของค้าง
+
+4) feed บรรทัดเดียว — พูดเมื่อมีของค้างเท่านั้น
+  ok   สองฝั่งสะอาด → บรรทัด 'ส่งออกครบแล้ว'
+  ok   ฝั่ง git ค้าง → บอกจำนวนไฟล์ + อายุ
+  ok   ฝั่ง Roblox ค้าง → บอก place + จำนวนครั้ง
+  ok   ค้างทั้งสองฝั่ง → บรรทัดเดียวมีทั้งคู่
+
+5) ปลั๊กอินจริง + ledger จริงบนดิสก์ (dataDir ชั่วคราว)
+  ok   seed ติดมาตั้งแต่เปิดครั้งแรก: place 136109169657302 ค้าง 1
+  ok   status: Roblox ค้าง 1 รายการ และ git ค้างจริงตาม repo
+  ok   git: รายการไฟล์ตรงกับ `git status --porcelain` ที่รันเอง
+  ok   git: ไฟล์ทุกไฟล์มี mtime และ oldest คือไฟล์ที่ mtime เก่าสุดจริง
+  ok   git: ahead/behind ตรงกับ git rev-list ที่รันเอง (ถ้ามี upstream)
+  ok   saved: จดแล้วตัวนับค้างเพิ่ม
+  ok   published: ตัวนับของ place นั้นกลับเป็น 0 (place อื่นไม่ขยับ)
+  ok   saved หลัง published นับใหม่เป็น 1
+  ok   at= ย้อนหลังได้ และเรียงถูกใน history
+  ok   args ผิด → ปฏิเสธพร้อมบอกเหตุ ไม่เขียนสมุด
+  ok   history: limit / kind / place กรองได้
+  ok   คำสั่งที่ไม่รู้จัก → ตอบชัด ไม่ throw
+  ok   สมุดถูกเขียนแบบ atomic: ไม่มีไฟล์ .tmp ค้าง
+
+6) boot: โพสต์ feed หนึ่งบรรทัดเมื่อมีของค้าง / เงียบเมื่อไม่มี
+  ok   boot กับสมุดที่มีของค้าง → feed 1 บรรทัด ขึ้นต้น [Ship]
+  ok   boot กับสมุดว่าง: ฝั่ง Roblox ไม่ค้าง — พูดเฉพาะเมื่อฝั่ง git ค้าง
+
+7) deploy: ไฟล์ที่รันอยู่ตรงกับต้นฉบับในโปรเจกต์
+  ok   index.js / panel.html / plugin.json เหมือนกันทุกไบต์
+  ok   data/ ของจริงไม่ถูกเทสแตะ (สมุดออฟฟิศยังมี seed เดิม)
+
+✅ ผ่าน 37 · ตก 0

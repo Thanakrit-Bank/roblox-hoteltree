@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "note": "เพดานของรอบสแกน (v0.2.2) — ไฟล์นี้ถูกคัดลอกไป data/scan-limits.json ตอนรันครั้งแรก แก้ที่ data/ ได้เลยโดยไม่ต้องแตะโค้ดและไม่ต้อง reload ปลั๊กอิน (อ่านสดทุกรอบสแกน)",
+  "findingLimit": 120000,
+  "batchLimit": 2000,
+  "batchBytes": 80000,
+  "walkBudget": 25000,
+  "maxPasses": 200,
+  "timeoutMs": 900000,
+  "why": {
+    "findingLimit": "เพดานจริงของ 'ชิ้นน่าสงสัย' ทั้งรอบ ชนเมื่อไหร่ = truncated:true (0.2.1 ติดอยู่ที่ 4,000 จึงตัดรอบ scan_20260922_094541 ที่ไล่ได้ 38,110 ชิ้นทิ้งกลางทาง)",
+    "batchLimit": "ชิ้นต่อหนึ่ง execute_luau — เต็มแล้วแค่ปิดหีบห่อรอบนั้น ไม่ใช่ truncated",
+    "batchBytes": "ไบต์โดยประมาณต่อหนึ่ง execute_luau กันชนเพดาน ~100 KB ของ MCP",
+    "walkBudget": "instance ที่ตรวจจริงต่อหนึ่ง execute_luau — กันไม่ให้ยิงเดียวนานจนเทิร์นหมดเวลา",
+    "maxPasses": "กันลูปไม่รู้จบ ครบแล้วยังไม่จบ = truncated:true reason max-passes",
+    "timeoutMs": "เวลาที่รอผลจากเทิร์นที่ยืมไปทั้งรอบ (หลายรอบยิงรวมกัน)"
+  }
+}

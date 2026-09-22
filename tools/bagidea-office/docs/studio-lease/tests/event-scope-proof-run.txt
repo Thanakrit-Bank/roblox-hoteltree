@@ -1,0 +1,35 @@
+
+=== v0.1.4 (index.js as it stands) ===
+  PASS  work.done: owner's OTHER live lease survives (the 2026-09-20 bug)
+  PASS  work.done: the lease BOUND to that card (reason=<cardId>) is released
+  PASS  work.done: bound lease goes, the same agent's unbound one stays
+  PASS  work.done: a lease with no reason at all is never released by a card
+  PASS  work.done: reason=<cardId> wins even when another agent holds it
+  PASS  work.done: the closer (by=) no longer loses their own unrelated lease
+  PASS  work.done with no item.id releases nothing
+  PASS  task.completed still releases every lease that agent holds (unchanged)
+
+=== v0.1.3 behaviour, replayed (regression witness) ===
+  PASS  work.done: owner's OTHER live lease survives (the 2026-09-20 bug)
+        → v0.1.3 left []
+  PASS  work.done: the lease BOUND to that card (reason=<cardId>) is released
+        → v0.1.3 left []
+  PASS  work.done: bound lease goes, the same agent's unbound one stays
+        → v0.1.3 left []
+  PASS  work.done: a lease with no reason at all is never released by a card
+        → v0.1.3 left []
+  PASS  work.done: reason=<cardId> wins even when another agent holds it
+        → v0.1.3 left ["kaede-rin@default:wmu8r5aaf1c"]
+  PASS  work.done: the closer (by=) no longer loses their own unrelated lease
+        → v0.1.3 left []
+  PASS  work.done with no item.id releases nothing
+        → v0.1.3 left []
+  PASS  task.completed still releases every lease that agent holds (unchanged)
+        → v0.1.3 left ["kaede-rin@rin-studio:play test"]
+
+=== bookkeeping ===
+  PASS  the bound release is written to history as by:event:work.done
+  PASS  it still posts the 🔓 feed line
+  PASS  case 1 separates v0.1.4 from v0.1.3 (the test has teeth)
+
+all 19 assertions passed

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>⏱ Run Clock</title>
+<style>
+  :root { --bg:#0c1322; --fg:#dbe7ff; --dim:#8ea3c8; --accent:#5ec8ff; --ok:#5ee6a8; --warn:#ffcf70; --bad:#ff7a7a; --card:#121c30; --line:#22304d; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg); padding: 16px 18px 22px;
+    font-family: system-ui, "Segoe UI", "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif;
+    font-size: 14px; line-height: 1.55; display: flex; flex-direction: column; gap: 13px;
+  }
+  h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  h2 { font-size: 12px; margin: 0 0 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .grow { flex: 1 1 auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 13px 15px; }
+  .meta, .note { color: var(--dim); font-size: 12px; }
+  .big { font-size: 24px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .big.warn { color: var(--warn); } .big.bad { color: var(--bad); }
+  .mono { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; font-size: 12px; word-break: break-all; }
+  .bar { position: relative; height: 12px; border-radius: 999px; background: #0e1730; border: 1px solid var(--line); margin: 10px 0 6px; overflow: visible; }
+  .fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: linear-gradient(90deg, #2f7fd0, var(--accent)); }
+  .fill.warn { background: linear-gradient(90deg, #b8862a, var(--warn)); }
+  .fill.bad  { background: linear-gradient(90deg, #a33b3b, var(--bad)); }
+  .tick { position: absolute; top: -4px; width: 2px; height: 20px; background: var(--line); border-radius: 2px; }
+  .tick.fired { background: var(--ok); box-shadow: 0 0 8px rgba(94,230,168,.6); }
+  .tick.landing { width: 3px; }
+  .pill { border-radius: 999px; padding: 1px 9px; font-size: 11.5px; border: 1px solid var(--line); white-space: nowrap; }
+  .pill.ok { color: var(--ok); border-color: rgba(94,230,168,.4); }
+  .empty { color: var(--dim); padding: 6px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 600; font-size: 12px; }
+  .scroll { max-height: 30vh; overflow: auto; }
+  button { background: #172138; color: var(--fg); border: 1px solid var(--line); border-radius: 9px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+</style>
+</head>
+<body>
+  <div class="row">
+    <h1>⏱ Run Clock</h1>
+    <span class="grow"></span>
+    <span class="meta" id="tagline">—</span>
+    <button id="refresh">รีเฟรช</button>
+  </div>
+
+  <div class="card">
+    <h2>รอบที่กำลังวิ่ง</h2>
+    <div id="runs"><div class="empty">กำลังโหลด…</div></div>
+  </div>
+
+  <div class="card">
+    <h2>checkpoint ที่ยิงไปแล้ว</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>เวลา</th><th>task</th><th>agent</th><th>ที่นาที</th></tr></thead>
+      <tbody id="hist"><tr><td colspan="4" class="empty">—</td></tr></tbody>
+    </table></div>
+    <div class="note" style="margin-top:8px">อ่านอย่างเดียว — ปลั๊กอินนี้ไม่เริ่มและไม่หยุดรอบของใคร นั่นเป็นงานของ daemon</div>
+  </div>
+
+<script>
+// The panel never computes a clock of its own: it re-asks the plugin every 5 s and
+// draws exactly what the plugin says. A panel that ticks locally would keep counting
+// after the run was cut, which is the very lie this plugin exists to stop.
+// Fixed minutes before the cut (spec §1.4) — the same four offsets lib/clock.js uses,
+// so a tick sits where the checkpoint actually fires even under a cap override.
+const CHECKPOINTS = [
+  { id: "15", offsetMin: 15 },
+  { id: "22", offsetMin: 8 },
+  { id: "25", offsetMin: 5, landing: true },
+  { id: "28", offsetMin: 2 },
+];
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hhmm = (ms) => new Date(ms).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
+
+async function cmd(name, extra) {
+  const r = await fetch("/plugin/run-clock/cmd", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(Object.assign({ cmd: name }, extra || {})),
+  });
+  return r.json();
+}
+
+function runCard(r) {
+  const pct = Math.max(0, Math.min(100, (r.elapsedMs / r.capMs) * 100));
+  const fired = new Set(r.checkpointsFired || []);
+  const level = pct >= 83.3 ? "bad" : pct >= 50 ? "warn" : "";
+  const ticks = CHECKPOINTS.map((c) => {
+    const at = (r.capMs - c.offsetMin * 60000) / r.capMs;   // ≤0 → this cap is too short for it
+    if (!(at > 0)) return "";
+    const min = Math.round((r.capMs - c.offsetMin * 60000) / 60000);
+    return `<div class="tick ${fired.has(c.id) ? "fired" : ""} ${c.landing ? "landing" : ""}"
+          style="left:calc(${(at * 100).toFixed(1)}% - 1px)" title="นาที ${min}${fired.has(c.id) ? " · ยิงแล้ว" : ""}"></div>`;
+  }).join("");
+  const pills = (r.checkpointsFired || []).map((c) => `<span class="pill ok">${esc(c)}′</span>`).join(" ")
+    || '<span class="meta">ยังไม่มี checkpoint</span>';
+  return `<div style="margin-bottom:14px">
+    <div class="row">
+      <div class="big ${level}">เหลือ ~${r.remainingMin} นาที</div>
+      <span class="grow"></span>
+      <span class="meta">ผ่านไป ${r.elapsedMin} / ${r.capMin} นาที · เริ่ม ${hhmm(r.startedAt)}</span>
+    </div>
+    <div class="bar"><div class="fill ${level}" style="width:${pct.toFixed(1)}%"></div>${ticks}</div>
+    <div class="row"><span class="mono">${esc(r.agent || "?")} · ${esc(r.task)}</span><span class="grow"></span>${pills}</div>
+    ${r.title ? `<div class="meta">${esc(r.title)}</div>` : ""}
+  </div>`;
+}
+
+async function tick() {
+  try {
+    const s = await cmd("status");
+    document.getElementById("tagline").textContent =
+      (s.line || "") + (s.capMin ? " · cap " + s.capMin + " นาที" : "");
+    document.getElementById("runs").innerHTML =
+      (s.runs && s.runs.length) ? s.runs.map(runCard).join("")
+        : '<div class="empty">ไม่มีรอบไหนกำลังวิ่งอยู่ตอนนี้</div>';
+
+    const h = await cmd("history", { limit: 30 });
+    document.getElementById("hist").innerHTML =
+      (h.entries && h.entries.length)
+        ? h.entries.map((e) => `<tr><td class="mono">${hhmm(e.at)}</td><td class="mono">${esc(e.task)}</td><td>${esc(e.agent || "—")}</td><td>${esc(e.checkpoint)}′</td></tr>`).join("")
+        : '<tr><td colspan="4" class="empty">ยังไม่มี checkpoint ที่ยิง</td></tr>';
+  } catch (e) {
+    document.getElementById("tagline").textContent = "daemon ไม่ตอบ";
+  }
+}
+
+document.getElementById("refresh").onclick = tick;
+tick();
+setInterval(tick, 5000);
+</script>
+</body>
+</html>

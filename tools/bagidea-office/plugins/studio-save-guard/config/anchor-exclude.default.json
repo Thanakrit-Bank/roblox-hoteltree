@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "note": "4 หมวดที่ CEO ยืนยัน 2026-09-21 (spec.md §2) — ไฟล์นี้ถูกคัดลอกไป data/anchor-exclude.json ตอนรันครั้งแรก แก้ที่ data/ ได้เลยโดยไม่ต้องแตะโค้ด",
+  "categories": {
+    "humanoidRig": {
+      "enabled": true,
+      "exceptNames": ["HumanoidRootPart"],
+      "why": "ชิ้นริกของโมเดลที่มี Humanoid ต้องไม่ anchor — แต่ HumanoidRootPart ที่ไม่ anchor ต้องรายงาน (CEO 2026-09-21)"
+    },
+    "livePlayerOwned": {
+      "enabled": true,
+      "why": "ชิ้นของผู้เล่นที่อยู่ในเกมตอนสแกน (Character หรือ Tool ที่ถืออยู่) — ของคนอื่น ไม่ใช่ของเพลส"
+    }
+  },
+  "pathPrefixes": ["Workspace.AntVoxel_BagIdea_V3"],
+  "exactPaths": ["StarterPack.FlyingCarpet.Handle"],
+  "namePatterns": [],
+  "removedOn20260921": {
+    "why": "CEO ถอด 2 อย่างนี้ออกจาก exclude เมื่อ 2026-09-21 — anchor ไปแล้ว ถ้าถอย scan ต้องฟ้องซ้ำ ห้ามเติมกลับเข้า pathPrefixes/exactPaths",
+    "paths": ["แผ่นทดสอบของ CEO", "ServerStorage._Backup_Before_DropSystem_20260910"]
+  }
+}

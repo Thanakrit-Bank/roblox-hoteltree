@@ -1,0 +1,37 @@
+{
+  "id": "save-preview-gate",
+  "name": "🚦 Save Preview Gate",
+  "version": "0.2.0",
+  "description": "Before/after preview rounds for Roblox Studio model edits — image + part snapshot + a one-line changed-parts summary. Never saves or publishes; Ctrl+S stays the owner's hand.",
+  "panel": "panel.html",
+  "window": { "w": 1100, "h": 760, "resizable": true },
+  "commands": [
+    {
+      "name": "before",
+      "args": "target=<instance path>",
+      "desc": "Open a preview round: shoot the target with StudioShot and take a read-only part snapshot (name, class, CFrame, size, color, material). Returns the round id."
+    },
+    {
+      "name": "after",
+      "args": "target=<instance path>",
+      "desc": "Close the open round: shoot + snapshot again, diff against the before, write summary.txt ('15 parts changed · Bedroom + Lighting')."
+    },
+    {
+      "name": "diff",
+      "args": "id=<round>",
+      "desc": "The stored diff of one round: added / removed / changed parts grouped by top-level model, plus the summary line."
+    },
+    {
+      "name": "history",
+      "args": "[limit=N]",
+      "desc": "Preview rounds newest first, as JSON (default 20)."
+    },
+    {
+      "name": "status",
+      "args": "",
+      "desc": "How many rounds are stored, when the last one ran, and whether a round is still open."
+    }
+  ],
+  "needsKeys": [],
+  "enabled": true
+}

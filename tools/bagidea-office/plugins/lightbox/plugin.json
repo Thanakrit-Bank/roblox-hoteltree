@@ -1,0 +1,18 @@
+{
+  "id": "lightbox",
+  "name": "🖼 Lightbox",
+  "version": "0.1.0",
+  "description": "The office light table: indexes every shot under gallery / renders / hotel-suite-shots / office-life-shots / uploads and lets you filter, star and compare them before-and-after.",
+  "panel": "panel.html",
+  "window": { "w": 1100, "h": 760, "resizable": true },
+  "commands": [
+    { "name": "index", "args": "", "desc": "Rescan the image folders and rebuild data/items.json" },
+    { "name": "list", "args": "[model=…] [place=…] [source=…] [day=YYYY-MM-DD] [preset=…] [frame=N] [starred=1] [q=text] [limit=N] [offset=N]", "desc": "List indexed images as JSON, newest first. model/place/q match on substring; source/day/preset/frame are exact." },
+    { "name": "pairs", "args": "[model=…] [preset=…] [place=…] [source=…] [mode=auto|exact|session]", "desc": "Before/after pairs: the same frame shot on two different days, for the comparison slider" },
+    { "name": "star", "args": "id=<id>", "desc": "Toggle the star on one image (saved in data/stars.json)" },
+    { "name": "facets", "args": "", "desc": "The filter menus: every source / place / model / day / preset with its count" },
+    { "name": "status", "args": "", "desc": "When the index was last built and how many images it holds" }
+  ],
+  "needsKeys": [],
+  "enabled": true
+}
