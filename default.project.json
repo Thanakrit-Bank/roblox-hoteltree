@@ -14,9 +14,7 @@
     },
 
     "ServerStorage": {
-      "RoomPlaceHandler": {
-        "$path": "src/ServerStorage/RoomPlaceHandler.client.luau"
-      }
+      "$path": "src/ServerStorage"
     },
 
     "StarterGui": {
@@ -33,6 +31,10 @@
 
     "StarterPack": {
       "$path": "src/StarterPack"
+    },
+
+    "Workspace": {
+      "$path": "src/Workspace"
     }
   }
 }
