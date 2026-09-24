@@ -17,6 +17,9 @@
       "desc": "checkpoint ที่เคยยิง ใหม่สุดก่อน — อยู่ต่อแม้ task จบไปแล้ว (runs.json ลบทิ้งตอนจบ แต่ history เป็น append-only)"
     }
   ],
+  "hooks": [
+    {"event": "PostToolUse", "command": "hook/posttooluse.js", "timeout": 5}
+  ],
   "needsKeys": [],
   "enabled": true
 }

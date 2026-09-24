@@ -27,6 +27,9 @@
       "desc": "Who holds which Studio and how many seconds are left — including the turn/session that took each lease, so two runs of the same agent id are told apart. With agent=, also says whether that agent is the holder or who is blocking it. Add session=<your OFFICE_SESSION> and a lease taken by ANOTHER run of your own agent id counts as blocking too (allowed:false); leave it out — or ask about a lease that carries no session — and the answer is exactly what it was before."
     }
   ],
+  "hooks": [
+    {"event": "PreToolUse", "matcher": "mcp__Roblox_Studio__.*", "command": "hook/pretooluse.js", "timeout": 10}
+  ],
   "needsKeys": [],
   "enabled": true
 }
