@@ -1,0 +1,39 @@
+{
+  "id": "hook-integrity-watchdog",
+  "name": "🪝 Hook Integrity Watchdog",
+  "version": "0.3.0",
+  "description": "The office's hooks in .claude/settings.json are the permission gate (PreToolUse), the Studio lease guard (PreToolUse) and the Run Clock checkpoint hook (PostToolUse) — a boot that rewrites that file can drop one and nothing says a word. This checks BOTH events against a manifest on every daemon boot and reload and every 10 minutes in between, shouts on the feed when a hook is missing, reordered within its own event, wrongly scoped or pointing at a file that is not on disk, and keeps a backup of the last settings.json that passed. It never writes settings.json on its own — only the restore command does, and only with confirm=yes.",
+  "panel": "panel.html",
+  "window": {
+    "w": 760,
+    "h": 680,
+    "resizable": true
+  },
+  "config": {
+    "checkIntervalMin": 10
+  },
+  "commands": [
+    {
+      "name": "check",
+      "args": "(none)",
+      "desc": "Check workspace/.claude/settings.json against the hook manifest right now — PreToolUse AND PostToolUse. Returns {ok, reason, missing, missingFiles, reordered, mismatch, expected, actual}, each entry carrying its event. ok:false means a required hook is missing (a dropped PostToolUse hook counts), out of order within its own event, scoped by the wrong matcher, pointing at a .js that is not on disk (reason hook-file-missing), or the file cannot be read."
+    },
+    {
+      "name": "manifest",
+      "args": "(list) | add <label> matcher=<regex|-> endsWith=<path> [event=<PreToolUse|PostToolUse>] | remove <label>",
+      "desc": "The list of hooks that must be present, in order. Every entry carries an event — PreToolUse (the default when event= is left out) or PostToolUse. Entries match by 'command ends with this path' (install paths differ) plus an exact matcher; matcher=- means the entry must have no matcher at all. Order is compared only against other entries of the SAME event."
+    },
+    {
+      "name": "status",
+      "args": "(none)",
+      "desc": "When the last check ran, what it found, and the recent history — without running a new check. Also reports the repeat-check interval and the stored backup (when it was taken, its size and sha256)."
+    },
+    {
+      "name": "restore",
+      "args": "(none) | confirm=yes [by=<agent id>]",
+      "desc": "Put the last settings.json that passed a check back over workspace/.claude/settings.json. With no confirm it only reports what it would do; it writes ONLY when you pass confirm=yes, and the overwritten file is kept in the plugin's data/backup/rejected/. Nothing restores automatically."
+    }
+  ],
+  "needsKeys": [],
+  "enabled": true
+}

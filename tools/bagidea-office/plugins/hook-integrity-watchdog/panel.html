@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>🪝 Hook Integrity Watchdog</title>
+<style>
+  :root { --bg:#0c1322; --fg:#dbe7ff; --dim:#8ea3c8; --accent:#5ec8ff; --ok:#5ee6a8; --bad:#ff7a7a; --card:#121c30; --line:#22304d; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg); padding: 18px 20px 24px;
+    font-family: system-ui, "Segoe UI", "Leelawadee UI", Tahoma, "Noto Sans Thai", "Noto Sans CJK", sans-serif;
+    font-size: 14px; line-height: 1.55; display: flex; flex-direction: column; gap: 14px;
+  }
+  h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  h2 { font-size: 12px; margin: 0 0 8px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .grow { flex: 1 1 auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .verdict { display: flex; gap: 12px; align-items: flex-start; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 6px; flex: 0 0 auto; background: var(--dim); }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 10px rgba(94,230,168,.5); }
+  .dot.bad { background: var(--bad); box-shadow: 0 0 10px rgba(255,122,122,.5); }
+  .feedline { font-size: 14.5px; }
+  .meta { color: var(--dim); font-size: 12px; margin-top: 4px; }
+  button {
+    background: #172138; color: var(--fg); border: 1px solid var(--line); border-radius: 9px;
+    padding: 7px 14px; font: inherit; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 600; font-size: 12px; }
+  td.mono, .mono { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; font-size: 12px; word-break: break-all; }
+  .pill { border-radius: 999px; padding: 1px 9px; font-size: 11.5px; border: 1px solid var(--line); }
+  .pill.ok { color: var(--ok); border-color: rgba(94,230,168,.4); }
+  .pill.bad { color: var(--bad); border-color: rgba(255,122,122,.4); }
+  .hist { max-height: 180px; overflow: auto; }
+  .note { color: var(--dim); font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="row">
+    <h1>🪝 Hook Integrity Watchdog</h1>
+    <span class="grow"></span>
+    <span class="note" id="ver"></span>
+    <button id="recheck">ตรวจเดี๋ยวนี้</button>
+  </div>
+
+  <div class="card verdict">
+    <div class="dot" id="dot"></div>
+    <div class="grow">
+      <div class="feedline" id="feedline">กำลังอ่านผลตรวจ…</div>
+      <div class="meta" id="meta"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>hook ที่ต้องมี (ตามลำดับ ในแต่ละ event)</h2>
+    <table><thead><tr><th>#</th><th>label</th><th>event</th><th>matcher</th><th>command ต้องลงท้ายด้วย</th></tr></thead>
+    <tbody id="manifest"></tbody></table>
+    <div class="note" style="margin-top:8px">เทียบแบบ “command ลงท้ายด้วย path นี้” (path ของแต่ละเครื่องไม่เหมือนกัน) + matcher ต้องตรงเป๊ะ — <span class="mono">-</span> คือกลุ่มนั้นต้องไม่มี matcher · ลำดับตรวจแยกกันในแต่ละ event (index ของ PreToolUse กับ PostToolUse เทียบกันไม่ได้)</div>
+  </div>
+
+  <div class="card">
+    <h2>ที่พบจริงใน .claude/settings.json</h2>
+    <table><thead><tr><th>event</th><th>#</th><th>matcher</th><th>command</th></tr></thead>
+    <tbody id="actual"></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>ไฟล์ที่ hook ชี้ (ต้องมีจริงบนดิสก์)</h2>
+    <table><thead><tr><th>label</th><th>event</th><th>ไฟล์</th><th>สถานะ</th></tr></thead>
+    <tbody id="files"></tbody></table>
+    <div class="note" style="margin-top:8px">“แยก path ไม่ได้” = command ไม่ได้ใส่ quote หรือเป็น path สัมพัทธ์ — ตรวจไม่ได้ จึงไม่ฟ้อง</div>
+  </div>
+
+  <div class="card">
+    <h2>ตรวจซ้ำอัตโนมัติ · backup</h2>
+    <div id="interval" class="note"></div>
+    <div id="backup" class="note" style="margin-top:6px"></div>
+  </div>
+
+  <div class="card">
+    <h2>ประวัติการตรวจ</h2>
+    <div class="hist"><table><tbody id="history"></tbody></table></div>
+    <div class="note" style="margin-top:8px">ปลั๊กอินนี้ไม่เขียนทับ settings.json เอง และไม่กู้อัตโนมัติ — การคืนไฟล์ต้องสั่ง <span class="mono">restore confirm=yes</span> เท่านั้น</div>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const when = (ms) => ms ? new Date(ms).toLocaleString() : "—";
+
+function render(s) {
+  $("ver").textContent = "v" + (s.version || "?");
+  const last = s.last;
+  $("dot").className = "dot " + (last ? (last.ok ? "ok" : "bad") : "");
+  $("feedline").textContent = last ? last.feed : "ยังไม่มีผลตรวจ";
+  const origin = { boot: "ตอนบูต/รีโหลด", command: "สั่งเอง", interval: "ตรวจซ้ำตามเวลา", restore: "หลังคืนไฟล์" };
+  $("meta").textContent = last
+    ? `ตรวจล่าสุด ${when(last.at)} (${origin[last.origin] || last.origin}) · reason: ${last.reason} · ${s.settingsPath}`
+    : s.settingsPath;
+
+  // event is M3; a state.json written by v0.2.0 has none, and that always meant PreToolUse.
+  const ev = (x) => esc((x && x.event) || "PreToolUse");
+
+  $("manifest").innerHTML = (s.manifest || []).map((e, i) =>
+    `<tr><td>${i + 1}</td><td>${esc(e.label)}</td><td class="mono">${ev(e)}</td><td class="mono">${esc(e.matcher)}</td><td class="mono">${esc(e.endsWith)}</td></tr>`).join("")
+    || `<tr><td colspan="5" class="note">ว่าง</td></tr>`;
+
+  const actual = (last && last.actual) || [];
+  $("actual").innerHTML = actual.map((g) =>
+    `<tr><td class="mono">${ev(g)}</td><td>${g.index + 1}</td><td class="mono">${esc(g.matcher)}</td><td class="mono">${g.commands.map(esc).join("<br>")}</td></tr>`).join("")
+    || `<tr><td colspan="4" class="note">อ่านไม่ได้ หรือไม่มีทั้ง PreToolUse และ PostToolUse เลย</td></tr>`;
+
+  const files = (last && last.files) || [];
+  $("files").innerHTML = files.map((f) =>
+    `<tr><td>${esc(f.label)}</td><td class="mono">${ev(f)}</td><td class="mono">${esc(f.file || "—")}</td><td>${
+      f.exists === true ? `<span class="pill ok">มีไฟล์</span>`
+      : f.exists === false ? `<span class="pill bad">ไม่มีไฟล์</span>`
+      : `<span class="pill">แยก path ไม่ได้</span>`}</td></tr>`).join("")
+    || `<tr><td colspan="4" class="note">ยังไม่มีข้อมูล (หรืออ่าน settings.json ไม่ได้)</td></tr>`;
+
+  const iv = s.interval || {};
+  $("interval").textContent = iv.enabled
+    ? `ตรวจซ้ำทุก ${iv.min} นาที (ตั้งจาก ${iv.source}) · tick ล่าสุด ${when(iv.lastTickAt)} — โพสต์ลง feed เฉพาะตอนสถานะเปลี่ยน ok↔fail`
+    : "ตรวจซ้ำอัตโนมัติ: ปิดอยู่";
+  const b = s.backup || {};
+  $("backup").textContent = b.exists
+    ? `backup ฉบับที่ผ่านล่าสุด: ${when(b.at)} · ${b.bytes} bytes · sha ${String(b.sha256 || "").slice(0, 12)} · ${b.file}`
+    : "ยังไม่มี backup — จะถูกเก็บครั้งแรกเมื่อ check ผ่านหนึ่งครั้ง";
+
+  $("history").innerHTML = (s.history || []).map((h) =>
+    `<tr><td style="white-space:nowrap">${when(h.at)}</td><td><span class="pill ${h.ok ? "ok" : "bad"}">${esc(h.reason)}</span></td><td>${esc(h.feed)}</td></tr>`).join("")
+    || `<tr><td class="note">ยังไม่มีประวัติ</td></tr>`;
+}
+
+async function refresh() {
+  try { render(await (await fetch("/plugin/hook-integrity-watchdog/state")).json()); }
+  catch (e) { $("feedline").textContent = "เรียก state ไม่ได้: " + e; }
+}
+
+$("recheck").onclick = async () => {
+  $("recheck").disabled = true;
+  try {
+    await fetch("/plugin/hook-integrity-watchdog/cmd", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd: "check", args: "" }),
+    });
+    await refresh();
+  } finally { $("recheck").disabled = false; }
+};
+
+try {
+  const ws = new WebSocket("ws://127.0.0.1:8787/ws");
+  ws.onmessage = (m) => {
+    const e = JSON.parse(m.data);
+    if (e.type === "plugin.event" && e.plugin === "hook-integrity-watchdog") refresh();
+  };
+} catch { /* the panel still polls on open */ }
+
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>
