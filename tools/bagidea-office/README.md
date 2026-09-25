@@ -29,7 +29,7 @@
 ## backup-sweep/ — Backup Sweep
 เครื่องมือสแกน/จับคู่ไฟล์สำรองที่ค้างอยู่ในเครื่องแบบอ่านอย่างเดียว พร้อม spec และเทส
 
-## daemon/ — ฝั่ง daemon ของ Plugin Hook Self-Register (สำเนา read-only)
+## daemon/ + docs/guide/ — ฝั่ง app ของ Plugin Hook Self-Register (สำเนา read-only)
 
 เก็บโค้ดฝั่ง daemon ของงาน **Plugin Hook Self-Register** — ความสามารถที่ให้ปลั๊กอินประกาศ hook
 ของตัวเองไว้ในฟิลด์ `hooks` ของ `plugin.json` แล้ว daemon เป็นคน merge ลง `.claude/settings.json`
@@ -42,14 +42,16 @@
 | `daemon/plugins.js` | ตัวโหลดปลั๊กอินของ daemon — เป็นคนเรียก merge ข้างบนตอน `load()` |
 | `daemon/tests/plugin-hooks.test.js` | เทสของตัว merge |
 | `daemon/tests/perm-hook.test.js` | เทสว่า hook ฝั่ง permission ยังอยู่ลำดับหน้าสุดหลัง merge |
+| `docs/guide/plugins.md` | คู่มือเขียนปลั๊กอินของออฟฟิศฉบับเต็ม — งานนี้เพิ่มหัวข้อฟิลด์ `hooks` เข้าไป (ตาราง `event` / `command` / `matcher` / `timeout` + เหตุผลว่าทำไมห้ามไปแก้ `settings.json` เอง) |
 
-> ⚠️ **เป็นสำเนาอ่านอย่างเดียว (read-only mirror)** — ต้นฉบับที่รันจริงคือ `app/daemon/` ของ
-> BagIdea Office แก้ไฟล์ในโฟลเดอร์นี้ **ไม่มีผลกับระบบ** ถ้าจะแก้จริงต้องไปแก้ที่ `app/daemon/`
+> ⚠️ **เป็นสำเนาอ่านอย่างเดียว (read-only mirror)** — ต้นฉบับอยู่ที่ repo `bagidea-office`
+> (`app/daemon/` กับ `app/docs/guide/`) แก้ไฟล์ในโฟลเดอร์นี้ **ไม่มีผลกับระบบ** ถ้าจะแก้จริงต้องไปแก้ที่ repo นั้น
 > แล้วค่อยมิเรอร์กลับมาที่นี่ ต่างจาก `plugins/` ตรงที่ปลั๊กอิน copy กลับเข้าที่เดิมได้
-> (ดูหัวข้อ "วิธีติดตั้งกลับ") แต่ `daemon/` **ห้าม copy กลับทับของจริง**
+> (ดูหัวข้อ "วิธีติดตั้งกลับ") แต่ `daemon/` กับ `docs/guide/` **ห้าม copy กลับทับของจริง**
 
 มิเรอร์เข้ามาที่ commit `f91c21b` — "tools: mirror the daemon side of plugin hook self-register"
 ซึ่งตรงกับสถานะฝั่ง app ที่ commit `9990c71` + `507e458`
+ไฟล์ที่ 5 ของ `9990c71` คือ `docs/guide/plugins.md` มิเรอร์ตามมาทีหลัง — ตอนนี้ครบทั้ง 5 ไฟล์ของ commit นั้น
 
 ### ตรวจว่ายังตรงต้นฉบับอยู่ไหม
 
@@ -58,14 +60,15 @@
 ```bash
 cd tools/bagidea-office
 for f in daemon/plugin-hooks.js daemon/plugins.js \
-         daemon/tests/perm-hook.test.js daemon/tests/plugin-hooks.test.js; do
+         daemon/tests/perm-hook.test.js daemon/tests/plugin-hooks.test.js \
+         docs/guide/plugins.md; do
   echo "$f"
   echo "  mirror=$(git hash-object "$f")"
   echo "  app   =$(git -C "<BagIdeaOffice>/app" hash-object "$f")"
 done
 ```
 
-blob id ณ `f91c21b` (ทั้งสองฝั่งต้องได้ค่าชุดนี้):
+blob id ที่ทั้งสองฝั่งต้องได้ตรงกัน (4 ไฟล์แรกมิเรอร์ที่ `f91c21b`, `docs/guide/plugins.md` ตามมาทีหลัง):
 
 | ไฟล์ | blob id |
 |---|---|
@@ -73,6 +76,7 @@ blob id ณ `f91c21b` (ทั้งสองฝั่งต้องได้ค
 | `daemon/plugins.js` | `10c6d4c16396eb0909a1918cce4c046cb052155e` |
 | `daemon/tests/perm-hook.test.js` | `c0977859003ccc7d59d58cb15953f0ef571d60c1` |
 | `daemon/tests/plugin-hooks.test.js` | `b372ff44b537ed0eb86eb075b9d275457d0b6827` |
+| `docs/guide/plugins.md` | `6f84e9f7edca77fa44e15c51581b48db3d0f147a` |
 
 ค่าต่างเมื่อไหร่แปลว่า `app/daemon/` เดินหน้าไปแล้วแต่ยังไม่ได้มิเรอร์ตาม — ให้มิเรอร์จากฝั่ง app มาทับ
 ที่นี่ ไม่ใช่ทางกลับกัน
@@ -81,6 +85,8 @@ blob id ณ `f91c21b` (ทั้งสองฝั่งต้องได้ค
 `docs/<plugin-id>/` เก็บ `docs/`, `spec/`, `tests/`, `README.md` ของโปรเจกต์ปลั๊กอินนั้น
 หมายเหตุ: `docs/studio-build-health-panel/` คือเอกสารของงาน Build Health Panel ซึ่ง
 **ต่อยอดอยู่บนปลั๊กอิน `studio-save-guard` ตัวเดียวกัน** (plugin.json id เดียวกัน) เลยแยกโฟลเดอร์เอกสารไว้
+ส่วน `docs/guide/` ไม่ใช่เอกสารของปลั๊กอินตัวใดตัวหนึ่ง แต่เป็นสำเนา **read-only** ของ `app/docs/guide/`
+ใน repo `bagidea-office` (ดูหัวข้อ `daemon/ + docs/guide/` ข้างบน)
 
 ---
 
