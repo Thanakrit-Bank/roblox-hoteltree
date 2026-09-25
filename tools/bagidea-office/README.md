@@ -9,7 +9,7 @@
 
 ---
 
-## plugins/ — ปลั๊กอิน 7 ตัว
+## plugins/ — ปลั๊กอิน 8 ตัว
 
 | id | ทำอะไร |
 |---|---|
@@ -20,6 +20,7 @@
 | `ship-board` | กระดานรวมว่าฝั่ง git มีอะไรค้าง commit และฝั่ง Roblox มี save ค้างหลัง publish กี่ครั้ง (อ่านอย่างเดียว) |
 | `run-clock` | นาฬิกาจับเวลารอบงาน ยิง checkpoint เตือนก่อนรอบจะโดนตัดที่ 30 นาที |
 | `lightbox` | คลังรูปที่ถ่ายไว้ทั้งหมด ค้นหา/จับคู่ before-after ได้ |
+| `hook-integrity-watchdog` | เฝ้า `.claude/settings.json` ว่า hook ที่ต้องมี (PreToolUse + PostToolUse) ยังครบและเรียงถูกลำดับ กู้คืนไฟล์ที่ผ่านการตรวจล่าสุดได้ |
 
 ## playtest-harness/ — HotelSuite Playtest Harness
 สคริปต์ Luau + ตัวรันฝั่ง node ที่ใช้ playtest เพลสแบบอัตโนมัติแล้วเก็บผลเป็นรอบ ๆ
@@ -27,6 +28,54 @@
 
 ## backup-sweep/ — Backup Sweep
 เครื่องมือสแกน/จับคู่ไฟล์สำรองที่ค้างอยู่ในเครื่องแบบอ่านอย่างเดียว พร้อม spec และเทส
+
+## daemon/ — ฝั่ง daemon ของ Plugin Hook Self-Register (สำเนา read-only)
+
+เก็บโค้ดฝั่ง daemon ของงาน **Plugin Hook Self-Register** — ความสามารถที่ให้ปลั๊กอินประกาศ hook
+ของตัวเองไว้ในฟิลด์ `hooks` ของ `plugin.json` แล้ว daemon เป็นคน merge ลง `.claude/settings.json`
+ของ workspace ให้เอง (ตัวอย่างฟิลด์นี้ดูได้ที่ `plugins/studio-lease/plugin.json` และ
+`plugins/run-clock/plugin.json`)
+
+| ไฟล์ | ทำอะไร |
+|---|---|
+| `daemon/plugin-hooks.js` | ตัว merge: อ่านฟิลด์ `hooks` ของปลั๊กอิน แล้วเขียน entry ลง `settings.json` แบบ idempotent (แทนที่ในตำแหน่งเดิมถ้า path เปลี่ยน, append ถ้ายังไม่มี, ไม่เขียนเลยถ้าตรงอยู่แล้ว, ไฟล์ hook ไม่มีบนดิสก์ = ไม่เขียน entry) |
+| `daemon/plugins.js` | ตัวโหลดปลั๊กอินของ daemon — เป็นคนเรียก merge ข้างบนตอน `load()` |
+| `daemon/tests/plugin-hooks.test.js` | เทสของตัว merge |
+| `daemon/tests/perm-hook.test.js` | เทสว่า hook ฝั่ง permission ยังอยู่ลำดับหน้าสุดหลัง merge |
+
+> ⚠️ **เป็นสำเนาอ่านอย่างเดียว (read-only mirror)** — ต้นฉบับที่รันจริงคือ `app/daemon/` ของ
+> BagIdea Office แก้ไฟล์ในโฟลเดอร์นี้ **ไม่มีผลกับระบบ** ถ้าจะแก้จริงต้องไปแก้ที่ `app/daemon/`
+> แล้วค่อยมิเรอร์กลับมาที่นี่ ต่างจาก `plugins/` ตรงที่ปลั๊กอิน copy กลับเข้าที่เดิมได้
+> (ดูหัวข้อ "วิธีติดตั้งกลับ") แต่ `daemon/` **ห้าม copy กลับทับของจริง**
+
+มิเรอร์เข้ามาที่ commit `f91c21b` — "tools: mirror the daemon side of plugin hook self-register"
+ซึ่งตรงกับสถานะฝั่ง app ที่ commit `9990c71` + `507e458`
+
+### ตรวจว่ายังตรงต้นฉบับอยู่ไหม
+
+เทียบ blob id ของ git ทีละไฟล์ — ได้ค่าเท่ากันทั้งสองฝั่ง = สำเนายังไม่ drift
+
+```bash
+cd tools/bagidea-office
+for f in daemon/plugin-hooks.js daemon/plugins.js \
+         daemon/tests/perm-hook.test.js daemon/tests/plugin-hooks.test.js; do
+  echo "$f"
+  echo "  mirror=$(git hash-object "$f")"
+  echo "  app   =$(git -C "<BagIdeaOffice>/app" hash-object "$f")"
+done
+```
+
+blob id ณ `f91c21b` (ทั้งสองฝั่งต้องได้ค่าชุดนี้):
+
+| ไฟล์ | blob id |
+|---|---|
+| `daemon/plugin-hooks.js` | `e8b843dda1b8a9012dadae925e3778d5d12bf6cf` |
+| `daemon/plugins.js` | `10c6d4c16396eb0909a1918cce4c046cb052155e` |
+| `daemon/tests/perm-hook.test.js` | `c0977859003ccc7d59d58cb15953f0ef571d60c1` |
+| `daemon/tests/plugin-hooks.test.js` | `b372ff44b537ed0eb86eb075b9d275457d0b6827` |
+
+ค่าต่างเมื่อไหร่แปลว่า `app/daemon/` เดินหน้าไปแล้วแต่ยังไม่ได้มิเรอร์ตาม — ให้มิเรอร์จากฝั่ง app มาทับ
+ที่นี่ ไม่ใช่ทางกลับกัน
 
 ## docs/ — เอกสาร spec / test ของแต่ละปลั๊กอิน
 `docs/<plugin-id>/` เก็บ `docs/`, `spec/`, `tests/`, `README.md` ของโปรเจกต์ปลั๊กอินนั้น
