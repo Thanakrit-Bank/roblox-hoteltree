@@ -1,5 +1,5 @@
 -- ระบบเก็บเกี่ยววัตถุดิบ: สุ่ม harvestable บน "ลานดรอปกลางลานเดียว" → กด E ที่ต้น → ต้นหาย + ของดรอปตกพื้น → เก็บของดรอป → คลัง · ต้น respawn (สุ่มตำแหน่งใหม่)
--- 🍬 craft v3 (2026-09-26 · CEO): ต้นยัง 5 ชนิดจาก workspace."Drop material" แต่ "ของดรอป = ชิ้นส่วนของต้นนั้น" ⇒ วัตถุดิบ 15 ชนิด
+-- 🍬 craft v3 (2026-09-26 · CEO): ต้นยัง 5 ชนิด (2026-09-27: ต้นฉบับย้ายไป workspace."Hotel Material"."Base Drop"/<zone>) แต่ "ของดรอป = ชิ้นส่วนของต้นนั้น" ⇒ วัตถุดิบ 15 ชนิด
 --    กด E ที่ต้น → สุ่มชิ้นส่วน 1 ชิ้นของต้นนั้นแบบโอกาสเท่ากัน (MaterialDefs.TreePieces) → clone ชิ้นนั้นลงพื้นเป็นของดรอป
 --    MaterialId = ชื่อชิ้นส่วน · drop.Name = "Drop_"..ชื่อชิ้นส่วน · เทมเพลตของดรอป = ServerStorage.ItemDropModels.<id> (แบนชั้นเดียว 15 ตัว)
 --    ใครก็กดต้น/เก็บของดรอปได้ (ไม่ผูกเจ้าของลาน) + server เช็คระยะ · ของดรอป 1 ชิ้น = วัตถุดิบสุ่ม 1-5 ถ่วงน้ำหนัก (Config.MaterialDropWeights)
@@ -9,6 +9,11 @@
 --    (โฟลเดอร์เก่า "ดรอปของเกรด N" ใน workspace **เลิกใช้แล้ว** — โค้ดที่อ่านโฟลเดอร์นั้นถูกลบออกหมดแล้ว 2026-08-23 · ตัวโฟลเดอร์ยังอยู่ในไฟล์)
 local DROP_ZONE_NAME = "โซนทดสอบไอเทมดรอปทั้งหมด"   -- ลานดรอปกลางโซนเดียว (ลูกตรงของ Workspace)
 local SRC_STASH_NAME = "_HarvestSources_Runtime"    -- ที่พักโฟลเดอร์ต้นฉบับตอนรัน (ใน ServerStorage) — ดูหมายเหตุที่ Init
+-- 📦 (2026-09-27 · CEO ย้ายของ) ต้นฉบับอยู่ในโฟลเดอร์รวม: Workspace."Hotel Material"."Base Drop"/<zone> (ต้นดรอป) และ ."Item Drop"/<zone> (ชิ้นส่วน)
+--    โค้ดเดิน "ทุก zone ลูก" ของกลุ่ม ⇒ zone ใหม่ในอนาคต (นอกจาก Sweet Zone / Bone zone / Duck zone / Cosmic Zone) ใช้ได้เองโดยไม่ต้องแก้โค้ดอีก
+local MATERIAL_ROOT   = "Hotel Material"            -- โฟลเดอร์รวมต้นฉบับวัตถุดิบ (ลูกตรงของ Workspace)
+local BASE_DROP_GROUP = "Base Drop"                 -- กลุ่ม "ต้นดรอป" — ลูกของมันคือ zone แต่ละโซน
+local ITEM_DROP_GROUP = "Item Drop"                 -- กลุ่ม "ชิ้นส่วนของดรอป" — ลูกของมันคือ zone แต่ละโซน
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local SS = game:GetService("ServerStorage")
@@ -429,9 +434,37 @@ local function onTriggered(prompt, player)
     end
 end
 
+-- 📦 รวม "รากที่ใช้ค้นเทมเพลต" ของกลุ่มหนึ่ง = ทุก zone ลูกใต้ Workspace.<MATERIAL_ROOT>.<groupName>
+--    + fallback โฟลเดอร์ชื่อเดิมที่เป็นลูกตรงของ Workspace (เผื่อเพลสไหนยังไม่ได้ย้าย) · stash = สิ่งที่ต้องซ่อนเข้า ServerStorage ตอนเล่น
+local function collectSources(groupName, legacyName)
+    local src = { roots = {}, stash = {} }
+    local hub = workspace:FindFirstChild(MATERIAL_ROOT)
+    local group = hub and hub:FindFirstChild(groupName)
+    if group then
+        for _, zone in ipairs(group:GetChildren()) do src.roots[#src.roots + 1] = zone end
+        src.stash[#src.stash + 1] = group
+    end
+    local legacy = legacyName and workspace:FindFirstChild(legacyName)
+    if legacy then
+        src.roots[#src.roots + 1] = legacy
+        src.stash[#src.stash + 1] = legacy
+    end
+    return src
+end
+
+-- หาโมเดล/ชิ้นส่วนชื่อ name ในรากใดก็ได้ (recursive — โครงในแต่ละ zone ไม่เหมือนกัน) · ไม่เจอที่ไหนเลยคืน nil
+local function findSource(src, name)
+    if not name then return nil end
+    for _, root in ipairs(src.roots) do
+        local hit = root:FindFirstChild(name, true)
+        if hit then return hit end
+    end
+    return nil
+end
+
 function MaterialService.Init()
-    -- 1) เตรียม template: ต้น (workspace."Drop material") → ServerStorage.HarvestModels
-    --                     ชิ้นผลที่ดรอป (workspace."Item drop material") → ReplicatedStorage.MaterialModels[id] (ไอคอน/ของในมือ/ชิ้นที่ลอย)
+    -- 1) เตรียม template: ต้น (workspace."Hotel Material"."Base Drop"/<zone> · fallback workspace."Drop material") → ServerStorage.HarvestModels
+    --                     ชิ้นผลที่ดรอป (workspace."Hotel Material"."Item Drop"/<zone> · fallback workspace."Item drop material") → ReplicatedStorage.MaterialModels[id] (ไอคอน/ของในมือ/ชิ้นที่ลอย)
     local old = SS:FindFirstChild("HarvestModels"); if old then old:Destroy() end
     harvestTemplates = Instance.new("Folder"); harvestTemplates.Name = "HarvestModels"; harvestTemplates.Parent = SS
 
@@ -439,19 +472,31 @@ function MaterialService.Init()
     local iconF = Instance.new("Folder"); iconF.Name = "MaterialModels"; iconF.Parent = RS
     local dropOld = SS:FindFirstChild("ItemDropModels"); if dropOld then dropOld:Destroy() end
     dropTemplates = Instance.new("Folder"); dropTemplates.Name = "ItemDropModels"; dropTemplates.Parent = SS
-    local treeSrc = workspace:FindFirstChild(MaterialDefs.HarvestFolder)
-    local dropSrc = workspace:FindFirstChild(MaterialDefs.DropFolder)
+    local treeSrc = collectSources(BASE_DROP_GROUP, MaterialDefs.HarvestFolder)
+    local dropSrc = collectSources(ITEM_DROP_GROUP, MaterialDefs.DropFolder)
     -- 🌳 ต้น 5 ชนิด (ตัวที่ spawn บนลาน) — 1 ต้น 1 เทมเพลต (เดิมวน List ซึ่งตอนนี้มี 15 แถว จะ clone ต้นซ้ำ)
+    local knownTree = {}
     for _, t in ipairs(MaterialDefs.Trees) do
-        local m = treeSrc and treeSrc:FindFirstChild(t.model, true)
+        knownTree[t.model] = true
+        local m = findSource(treeSrc, t.model)
         if m then m:Clone().Parent = harvestTemplates
-        else warn(("[MaterialService] ไม่พบต้น %s ใน workspace.%s"):format(t.model, MaterialDefs.HarvestFolder)) end
+        else warn(("[MaterialService] ไม่พบต้น %s ใน workspace.%s.%s/<zone> (fallback workspace.%s ก็ไม่เจอ)"):format(t.model, MATERIAL_ROOT, BASE_DROP_GROUP, MaterialDefs.HarvestFolder)) end
+    end
+    -- ℹ️ โมเดลใน zone ที่ยังไม่มี item def (Bone/Duck/Cosmic zone ฯลฯ) = เรื่องปกติของโซนที่ยังไม่ทำ def ⇒ แค่ print ไม่ warn และไม่หยุดทำงาน
+    local noDef = {}
+    for _, root in ipairs(treeSrc.roots) do
+        for _, m in ipairs(root:GetChildren()) do
+            if not knownTree[m.Name] then noDef[#noDef + 1] = root.Name .. "/" .. m.Name end
+        end
+    end
+    if #noDef > 0 then
+        print(("[MaterialService] ℹ️ ข้ามโมเดลที่ยังไม่มี item def %d ชิ้น (ปกติ ไม่ใช่ error): %s"):format(#noDef, table.concat(noDef, ", ")))
     end
     -- 🍬 craft v3: 1 id = 1 ชิ้นส่วน ⇒ เทมเพลตของดรอป "แบนชั้นเดียว" ชื่อ = id (ไม่ใช่โฟลเดอร์รวม 2-3 แบบแบบ v2)
     --    หาชิ้นใน ItemDrop_<ต้น> ก่อน (ชุดที่ CEO จัดไว้) → ไม่เจอค่อยหยิบจากโมเดลต้นตรงๆ (ชื่อลูกตรงกันทุกชิ้น) · clone เท่านั้น ต้นฉบับไม่ถูกแก้
     for _, d in ipairs(MaterialDefs.List) do
-        local folder = dropSrc and d.itemDrop and dropSrc:FindFirstChild(d.itemDrop, true)
-        local treeModel = treeSrc and d.model and treeSrc:FindFirstChild(d.model, true)
+        local folder = findSource(dropSrc, d.itemDrop)
+        local treeModel = findSource(treeSrc, d.model)
         local piece = (folder and folder:FindFirstChild(d.id)) or (treeModel and treeModel:FindFirstChild(d.id))
         if piece and (piece:IsA("BasePart") or piece:IsA("Model")) then
             local tmpl = piece:Clone(); tmpl.Name = d.id; tmpl.Parent = dropTemplates
@@ -468,13 +513,15 @@ function MaterialService.Init()
     --    ของเดิมใช้ :Destroy() ซึ่งปลอดภัยเฉพาะตอน Play (คนละ datamodel) แต่ถ้ามีใครเผลอรัน Init นี้ในโหมด Edit
     --    โมเดลต้นฉบับของเจ้าของจะถูกลบถาวร · ย้ายแทน = ผลตอนเล่นเหมือนเดิมทุกอย่าง (ServerStorage ไม่ replicate ให้ client
     --    และ template ถูก clone ไปหมดแล้วก่อนถึงบรรทัดนี้) แต่ของต้นฉบับยังอยู่ ลากกลับเข้า Workspace ได้
-    if treeSrc or dropSrc then
+    local toStash = {}
+    for _, inst in ipairs(treeSrc.stash) do toStash[#toStash + 1] = inst end
+    for _, inst in ipairs(dropSrc.stash) do toStash[#toStash + 1] = inst end
+    if #toStash > 0 then
         local stash = SS:FindFirstChild(SRC_STASH_NAME)
         if not stash then
             stash = Instance.new("Folder"); stash.Name = SRC_STASH_NAME; stash.Parent = SS
         end
-        if treeSrc then treeSrc.Parent = stash end
-        if dropSrc then dropSrc.Parent = stash end
+        for _, inst in ipairs(toStash) do inst.Parent = stash end
     end
 
     -- 2) โฟลเดอร์เก็บ node
@@ -505,7 +552,7 @@ function MaterialService.Init()
     --    ชี้ตรงไป Workspace.<DROP_ZONE_NAME> — ไม่วน workspace.Plots ไม่อ่านลานประจำแปลง ไม่อ่าน ObjectValue "DropPadRef" อีกแล้ว
     --    ⚠️ ไม่ตั้ง CanQuery=false เหมือน marker เก่า — ลานนี้เป็น "พื้นจริง" ต้องให้ raycast ชนผิวบน ไม่งั้น harvestable จะจมลงแท่น
     if #MaterialDefs.HarvestModels > 0 and #harvestTemplates:GetChildren() == 0 then
-        warn("[MaterialService] ไม่พบต้นวัตถุดิบใน workspace.\"" .. MaterialDefs.HarvestFolder .. "\" — จะไม่มีวัตถุดิบเกิด")
+        warn("[MaterialService] ไม่พบต้นวัตถุดิบใน workspace.\"" .. MATERIAL_ROOT .. "\".\"" .. BASE_DROP_GROUP .. "\"/<zone> — จะไม่มีวัตถุดิบเกิด")
     end
     local dropGrade = Config.HarvestPlotGrade or 1
     local padMax = Config.HarvestMaxPerPlot or 8
