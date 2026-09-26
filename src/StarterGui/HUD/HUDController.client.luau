@@ -122,3 +122,37 @@ else
         RequestTeleportToPlot:FireServer()
     end)
 end
+
+-- ===== 🌾 ปุ่มไปลานเก็บวัตถุดิบกลาง (dl-023 ทางเลือก A) =====
+-- วางเหนือปุ่มวาร์ปแปลง (ปุ่มนั้นสูง 44 ที่ offset -88 ⇒ กินถึง -132) · ปุ่มนี้จึงเริ่ม -136 ไม่ทับกัน
+-- ทางกลับโรงแรม = กดปุ่ม 🧭 ตัวบน (ไม่ต้องมีปุ่มที่ 3)
+local RequestTeleportToGatherZone = Remotes.get("RequestTeleportToGatherZone")
+
+local gzBtn = Instance.new("TextButton")
+gzBtn.Name = "TeleportToGatherZone"
+gzBtn.AnchorPoint = Vector2.new(0, 1)
+gzBtn.Position = UDim2.new(0, 16, 1, -136)
+gzBtn.Size = UDim2.fromOffset(186, 44)
+gzBtn.BackgroundColor3 = Color3.fromRGB(70, 150, 95)
+gzBtn.Font = Enum.Font.GothamBold; gzBtn.TextScaled = true
+gzBtn.TextColor3 = Color3.new(1, 1, 1)
+gzBtn.Text = "🌳 Go to gathering yard"
+gzBtn.BorderSizePixel = 0; gzBtn.AutoButtonColor = true
+gzBtn.Parent = gui
+do local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 10); c.Parent = gzBtn end
+do local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(140, 215, 165); st.Thickness = 2; st.Parent = gzBtn end
+do local ct = Instance.new("UITextSizeConstraint"); ct.MaxTextSize = 16; ct.Parent = gzBtn end
+
+if not RequestTeleportToGatherZone then
+    gzBtn.Visible = false
+    warn("[HUDController] ไม่มี RequestTeleportToGatherZone — ซ่อนปุ่มไปลานเก็บวัตถุดิบไว้ก่อน")
+else
+    -- debounce ฝั่ง client 2 วิ ให้ตรงกับ RateLimit "TeleportToGather" ฝั่ง server — server เป็นตัวตัดสินจริง
+    local lastGz = 0
+    gzBtn.MouseButton1Click:Connect(function()
+        local t = os.clock()
+        if t - lastGz < 2 then return end
+        lastGz = t
+        RequestTeleportToGatherZone:FireServer()
+    end)
+end

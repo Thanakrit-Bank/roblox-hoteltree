@@ -1589,7 +1589,7 @@ function PlotService.ReleasePlot(player)
     rollAnimToken[player.UserId] = nil
     rollBusy[player.UserId] = nil
     -- คูลดาวน์ 4 ตัวของไฟล์นี้อยู่ใน Modules.RateLimit แล้ว — ล้างทีละ key ไม่ใช่ล้างทั้งคน (จะไปโดนคูลดาวน์ของ service อื่น)
-    for _, k in ipairs({ "Roll4", "Elevator", "RollerUpgrade", "TeleportToPlot" }) do RateLimit.clear(player, k) end
+    for _, k in ipairs({ "Roll4", "Elevator", "RollerUpgrade", "TeleportToPlot", "TeleportToGather" }) do RateLimit.clear(player, k) end
     local conn = charAddedConn[player.UserId]   -- ตัด handler CharacterAdded ทิ้ง (ไม่งั้นค้างตลอดอายุเซิร์ฟ + ซ้อนตอน rejoin)
     if conn then conn:Disconnect() end
     charAddedConn[player.UserId] = nil
@@ -1609,6 +1609,54 @@ function PlotService.TeleportToOwnPlot(player)
     if not teleportCharToPlot(char, plot) then
         Notify:FireClient(player, "Can't find the landing spot on your plot right now")
     end
+end
+
+-- ---------- 🌾 ปุ่ม "ไปลานเก็บวัตถุดิบ" บน HUD (dl-023 ทางเลือก A) ----------
+-- ลานดรอปกลางอยู่ห่างจุดเกิด ~4,900 studs และ pathfinding ตันที่ z≈-3430 ⇒ ไม่มีทางเดินไปถึง
+-- ทางกลับ = ปุ่ม "Teleport to my plot" ใบเดิม (ใช้ remote RequestTeleportToPlot) ไม่ต้องเพิ่มปุ่มที่ 3
+local GATHER_STAND_H = 4   -- ยกจุดยืนเหนือผิวลาน กัน HRP จมแผ่น 200×200 ตอนวาร์ป
+-- หาจุดยืน "โล่ง" บนลาน: วนเป็นวงรอบกลางลาน แล้วเลือกจุดแรกที่ไม่มีต้นวัตถุดิบในรัศมี 6 (กันวาร์ปไปติดในต้นไม้)
+local function findGatherSpot()
+    if not (sharedDropPad and sharedDropPad:IsA("BasePart")) then return nil end
+    local c = sharedDropPad.Position
+    local standY = c.Y + sharedDropPad.Size.Y / 2 + GATHER_STAND_H
+    local nodes = workspace:FindFirstChild("ResourceNodes")
+    local params = OverlapParams.new()
+    params.FilterType = Enum.RaycastFilterType.Include
+    params.FilterDescendantsInstances = nodes and { nodes } or {}
+    params.MaxParts = 1
+    local half = math.max(sharedDropPad.Size.X / 2 - 12, 0)
+    for _, r in ipairs({ 0, 14, 26, 38, 50, 62, 74 }) do
+        for a = 0, 359, 45 do
+            local rad = math.rad(a)
+            local p = Vector3.new(
+                math.clamp(c.X + math.cos(rad) * r, c.X - half, c.X + half),
+                standY,
+                math.clamp(c.Z + math.sin(rad) * r, c.Z - half, c.Z + half)
+            )
+            if (not nodes) or #workspace:GetPartBoundsInRadius(p, 6, params) == 0 then return p end
+            if r == 0 then break end   -- จุดกลางลานมีจุดเดียว ไม่ต้องวนมุม
+        end
+    end
+    return Vector3.new(c.X, standY, c.Z)   -- fallback: กลางลาน (แน่นจนไม่มีที่โล่ง)
+end
+
+-- server ตรวจเองทั้งหมด: client ส่งมาแค่ "กดแล้ว" ไม่มีพารามิเตอร์ให้ปลอม
+function PlotService.TeleportToGatherZone(player)
+    if not (player and player:IsA("Player") and player.Parent == Players) then return end   -- กันคนที่ออกไปแล้ว/ของปลอม
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local hum = char:FindFirstChildWhichIsA("Humanoid")
+    if not hum or hum.Health <= 0 then return end   -- ตายอยู่: ปล่อยให้ respawn ก่อน
+    if not RateLimit.check(player, "TeleportToGather", 2) then return end   -- debounce 2 วิ/คน (ตรงกับปุ่มวาร์ปแปลง)
+    local spot = findGatherSpot()
+    if not spot then
+        Notify:FireClient(player, "Gathering yard is not available on this map")
+        return
+    end
+    hrp.CFrame = CFrame.new(spot)
+    Notify:FireClient(player, "🌾 Warped to the gathering yard — hold E on a tree to collect")
 end
 
 -- ---------- 🎲 อัปเกรดแท่นสุ่มห้อง ----------
@@ -1755,6 +1803,13 @@ function PlotService.Init()
         RequestTeleportToPlot = Instance.new("RemoteEvent"); RequestTeleportToPlot.Name = "RequestTeleportToPlot"; RequestTeleportToPlot.Parent = Remotes
     end
     RequestTeleportToPlot.OnServerEvent:Connect(function(p) PlotService.TeleportToOwnPlot(p) end)   -- ⏱ 2 วิ อยู่ใน TeleportToOwnPlot เอง
+
+    -- 🌾 ปุ่ม "ไปลานเก็บวัตถุดิบ" บน HUD → วาร์ปไปลานดรอปกลาง (สร้าง remote เองแบบเดียวกับข้างบน)
+    local RequestTeleportToGatherZone = Remotes:FindFirstChild("RequestTeleportToGatherZone")
+    if not RequestTeleportToGatherZone then
+        RequestTeleportToGatherZone = Instance.new("RemoteEvent"); RequestTeleportToGatherZone.Name = "RequestTeleportToGatherZone"; RequestTeleportToGatherZone.Parent = Remotes
+    end
+    RequestTeleportToGatherZone.OnServerEvent:Connect(function(p) PlotService.TeleportToGatherZone(p) end)   -- ⏱ 2 วิ อยู่ใน TeleportToGatherZone เอง
 end
 
 return PlotService
