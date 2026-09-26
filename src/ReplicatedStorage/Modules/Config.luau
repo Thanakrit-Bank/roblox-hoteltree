@@ -114,7 +114,25 @@ Config.NegotiateMaxChance = 0.9     -- เพดานโอกาสสำเ�
 
 -- วัตถุดิบ
 Config.MaterialRespawn = 8        -- วินาทีก่อนต้นเกิดใหม่ (ตำแหน่งสุ่ม) หลังถูกกดเก็บ
-Config.MaterialDropAmount = { 1, 5 }  -- 🍬 craft v2: ของดรอป 1 ชิ้นให้วัตถุดิบสุ่มในช่วงนี้ (ก่อนคูณโบนัสจอบ/ขวาน)
+-- 🍬 craft v3 (2026-09-26 · CEO): จำนวนวัตถุดิบต่อของดรอป 1 ชิ้น = สุ่ม 1-5 แบบถ่วงน้ำหนัก (แทน MaterialDropAmount = {1,5} แบบเท่ากัน)
+--   index = จำนวนที่ได้ (1..5) · ค่า = น้ำหนักเป็น % (1=45% 2=30% 3=15% 4=7.5% 5=2.5% — รวม 100)
+--   ✏️ CEO ปรับสมดุลได้ที่นี่ — ไม่ต้องรวมเป็น 100 ก็ได้ (RollMaterialDropAmount หารด้วยผลรวมน้ำหนักจริงเสมอ) · เพิ่มช่องที่ 6 ได้เลย
+Config.MaterialDropWeights = { 45, 30, 15, 7.5, 2.5 }
+
+-- สุ่มจำนวนวัตถุดิบของดรอป 1 ชิ้น (ก่อนคูณโบนัสจอบ/ขวาน ×2 ที่ตอนเก็บ) · ไม่มีน้ำหนัก/รวม ≤ 0 → คืน 1 เสมอ (ไม่พัง)
+function Config.RollMaterialDropAmount()
+    local w = Config.MaterialDropWeights
+    if type(w) ~= "table" or #w == 0 then return 1 end
+    local total = 0
+    for _, v in ipairs(w) do total += math.max(tonumber(v) or 0, 0) end
+    if total <= 0 then return 1 end
+    local r = math.random() * total
+    for i, v in ipairs(w) do
+        r -= math.max(tonumber(v) or 0, 0)
+        if r <= 0 then return i end
+    end
+    return #w
+end
 Config.MaterialDropLifetime = 60      -- วินาทีที่ของดรอปอยู่บนพื้นก่อนหายเอง (ใครก็เก็บได้)
 Config.HarvestAreaPerItem = 500   -- studs² ต่อ 1 harvestable/จุด (ยิ่งมากยิ่งบาง/ห่างขึ้น)
 Config.HarvestMaxPerPlot  = 64    -- 🌾 เพดาน harvestable ต่อ "ลานดรอป 1 ลาน" (ไม่ใช่ต่อแปลงแล้ว — แบบ ข 2026-09-18 ทุกแปลงใช้ลานกลางร่วมกันลานเดียว)

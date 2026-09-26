@@ -28,12 +28,12 @@ ShopDefs.List = {
       tags = { "passive" },
       color = Color3.fromRGB(200, 175, 120) },
 
-    { id = "จอบ",        name = "Hoe",           desc = "Double yield from ground materials (macaron, cotton candy).",
+    { id = "จอบ",        name = "Hoe",           desc = "Double yield from ground materials (macaron mushroom, cotton candy fruit parts).",
       price = 400000,   stack = 1,  kind = "equip",      effect = "harvest", value = 2, group = "ground",   -- 💲 5.1-5 (2026-09-20): 3,000,000 → 400,000 · คืนทุนจากโบนัสเก็บของในเวลาที่สมเหตุผล
       tags = { "passive" },
       color = Color3.fromRGB(150, 200, 90) },
 
-    { id = "ขวาน",       name = "Axe",           desc = "Double yield from tree materials (candy, mint, orange cake).",
+    { id = "ขวาน",       name = "Axe",           desc = "Double yield from tree materials (candy, mint, orange cake tree parts).",
       price = 600000,   stack = 1,  kind = "equip",      effect = "harvest", value = 2, group = "tree",     -- 💲 5.1-6 (2026-09-20): 8,000,000 → 600,000 (ขวานแพงกว่าจอบเล็กน้อยตามกลุ่มวัตถุดิบที่คุ้มกว่า)
       tags = { "passive" },
       color = Color3.fromRGB(190, 90, 70) },

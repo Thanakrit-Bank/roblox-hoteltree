@@ -1,13 +1,13 @@
--- ระบบเก็บเกี่ยววัตถุดิบ: สุ่ม harvestable บนลานดรอปของแต่ละแปลง → กด E ที่ต้น → ต้นหาย + ของดรอปตกพื้น → เก็บของดรอป → คลัง · ต้น respawn (สุ่มตำแหน่งใหม่)
--- 🍬 craft v2 (2026-09-13): ต้นจาก workspace."Drop material" · ของดรอป = ลูก 2–3 แบบใน "Item drop material".ItemDrop_* (ดู MaterialDefs)
---    ใครก็กดต้น/เก็บของดรอปได้ (ไม่ผูกเจ้าของลาน) + server เช็คระยะ · ของดรอป 1 ชิ้น = วัตถุดิบสุ่ม Config.MaterialDropAmount
+-- ระบบเก็บเกี่ยววัตถุดิบ: สุ่ม harvestable บน "ลานดรอปกลางลานเดียว" → กด E ที่ต้น → ต้นหาย + ของดรอปตกพื้น → เก็บของดรอป → คลัง · ต้น respawn (สุ่มตำแหน่งใหม่)
+-- 🍬 craft v3 (2026-09-26 · CEO): ต้นยัง 5 ชนิดจาก workspace."Drop material" แต่ "ของดรอป = ชิ้นส่วนของต้นนั้น" ⇒ วัตถุดิบ 15 ชนิด
+--    กด E ที่ต้น → สุ่มชิ้นส่วน 1 ชิ้นของต้นนั้นแบบโอกาสเท่ากัน (MaterialDefs.TreePieces) → clone ชิ้นนั้นลงพื้นเป็นของดรอป
+--    MaterialId = ชื่อชิ้นส่วน · drop.Name = "Drop_"..ชื่อชิ้นส่วน · เทมเพลตของดรอป = ServerStorage.ItemDropModels.<id> (แบนชั้นเดียว 15 ตัว)
+--    ใครก็กดต้น/เก็บของดรอปได้ (ไม่ผูกเจ้าของลาน) + server เช็คระยะ · ของดรอป 1 ชิ้น = วัตถุดิบสุ่ม 1-5 ถ่วงน้ำหนัก (Config.MaterialDropWeights)
 --    ของดรอปหายเองใน Config.MaterialDropLifetime วิ · กระเป๋าเต็ม → ของยังอยู่บนพื้น + แจ้งผู้เล่น · ชิ้นผลลอยเข้าตัว (TweenService)
--- 🌾 จุดดรอป (2026-09-18 · แบบ ข) = Part **`โซนทดสอบไอเทมดรอปทั้งหมด`** ใต้ Workspace — "ลานกลางโซนเดียว" ที่ Plot1-8 ใช้ร่วมกัน
---    resolve 3 ชั้นต่อแปลง: ลานประจำแปลง (ของเดิม ถ้ามี) → ObjectValue "DropPadRef" ที่ PlotService ผูกไว้ → Part กลางใต้ Workspace
+-- 🌾 จุดดรอป (2026-09-26 · CEO ตัดลานต่อแปลงออก) = Part **`โซนทดสอบไอเทมดรอปทั้งหมด`** ลูกตรงของ Workspace — ลานเดียวของทั้งเกม
+--    ชี้ตรงไปลานกลาง **ไม่มี fallback ต่อแปลงอีกแล้ว** (เลิกอ่านลานประจำแปลง "จุดทดสอบดรอปวัตถุดิบ" และ ObjectValue "DropPadRef")
 --    (โฟลเดอร์เก่า "ดรอปของเกรด N" ใน workspace **เลิกใช้แล้ว** — โค้ดที่อ่านโฟลเดอร์นั้นถูกลบออกหมดแล้ว 2026-08-23 · ตัวโฟลเดอร์ยังอยู่ในไฟล์)
-local DROP_PAD_NAME  = "จุดทดสอบดรอปวัตถุดิบ"      -- ลานประจำแปลงแบบเดิม (ยังรองรับถ้ามีคนวางไว้)
-local DROP_PAD_REF   = "DropPadRef"                 -- ObjectValue ในแปลง ชี้ไปลานที่แปลงนั้นใช้จริง
-local DROP_ZONE_NAME = "โซนทดสอบไอเทมดรอปทั้งหมด"   -- ลานกลางร่วม (fallback สุดท้าย หาตรงใต้ Workspace)
+local DROP_ZONE_NAME = "โซนทดสอบไอเทมดรอปทั้งหมด"   -- ลานดรอปกลางโซนเดียว (ลูกตรงของ Workspace)
 local SRC_STASH_NAME = "_HarvestSources_Runtime"    -- ที่พักโฟลเดอร์ต้นฉบับตอนรัน (ใน ServerStorage) — ดูหมายเหตุที่ Init
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -57,23 +57,39 @@ local function burstParticle(pos, color)
 end
 
 -- 🍬 ชิ้นผลที่ดรอป (MaterialModels[id]) เด้งขึ้นแล้วลอยเข้าหาผู้เล่น — tween ล้วน ไม่ใช้ physics
+-- 🍬 craft v3: MaterialModels[id] เป็น Model ได้แล้ว (OrangeBushes = Model + Union 2 ชิ้น) ⇒ ห่อ BasePart เป็น Model ให้เหมือนกันหมด แล้ว tween ด้วย PivotTo
 local function flyDrop(matId, fromPos, hrp)
     local folder = RS:FindFirstChild("MaterialModels")
     local src = folder and folder:FindFirstChild(matId)
-    if not (src and src:IsA("BasePart")) then return end
-    local p = src:Clone()
-    p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
-    p.Size = p.Size * (DROP_SIZE / math.max(p.Size.X, p.Size.Y, p.Size.Z))
-    p.CFrame = CFrame.new(fromPos)
-    p.Parent = workspace
-    Debris:AddItem(p, 2)   -- กันค้างถ้า tween ถูกตัดกลางทาง
-    local up = TweenService:Create(p, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-        { CFrame = CFrame.new(fromPos + Vector3.new(0, 3, 0)) * CFrame.Angles(0, math.pi, 0) })
+    if not src then return end
+    local m = src:Clone()
+    if m:IsA("BasePart") then
+        local wrap = Instance.new("Model"); m.Parent = wrap; wrap.PrimaryPart = m; m = wrap
+    end
+    local first
+    for _, p in ipairs(m:GetDescendants()) do
+        if p:IsA("BasePart") then
+            p.Anchored = true; p.CanCollide = false; p.CanQuery = false; p.CanTouch = false
+            first = first or p
+        end
+    end
+    if not first then m:Destroy(); return end
+    if not m.PrimaryPart then m.PrimaryPart = first end
+    local ext = m:GetExtentsSize()
+    local longest = math.max(ext.X, ext.Y, ext.Z)
+    if longest > 0 then m:ScaleTo(DROP_SIZE / longest) end
+    m:PivotTo(CFrame.new(fromPos))
+    m.Parent = workspace
+    Debris:AddItem(m, 2)   -- กันค้างถ้า tween ถูกตัดกลางทาง
+    local cv = Instance.new("CFrameValue")
+    cv.Value = CFrame.new(fromPos)
+    cv.Changed:Connect(function(v) if m.Parent then m:PivotTo(v) end end)
+    local up = TweenService:Create(cv, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        { Value = CFrame.new(fromPos + Vector3.new(0, 3, 0)) * CFrame.Angles(0, math.pi, 0) })
     up.Completed:Connect(function()
-        if not (p.Parent and hrp.Parent) then p:Destroy(); return end
-        local fly = TweenService:Create(p, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-            { CFrame = hrp.CFrame, Size = p.Size * 0.3 })
-        fly.Completed:Connect(function() p:Destroy() end)
+        if not (m.Parent and hrp.Parent) then cv:Destroy(); m:Destroy(); return end
+        local fly = TweenService:Create(cv, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Value = hrp.CFrame })
+        fly.Completed:Connect(function() cv:Destroy(); m:Destroy() end)
         fly:Play()
     end)
     up:Play()
@@ -127,7 +143,8 @@ local function makeNode(pos, grade, modelName, isFlat, ptCF, ptSize, plotName)
     local minv, maxv = worldAABB(node)
     node:PivotTo(node:GetPivot() + Vector3.new(pos.X - (minv.X+maxv.X)/2, pos.Y - minv.Y, pos.Z - (minv.Z+maxv.Z)/2))
 
-    node:SetAttribute("MaterialId", matId)
+    node:SetAttribute("MaterialId", matId)                     -- id ชิ้น "หลัก" ของต้น (ใช้ทำชื่อ/สีบน prompt) — ของดรอปจริงสุ่มตอนกด E
+    node:SetAttribute("TreeModel", modelName)                  -- 🍬 craft v3: ต้นชนิดไหน → harvest() สุ่มชิ้นส่วนจาก MaterialDefs.TreePieces[TreeModel]
     node:SetAttribute("Grade", grade)
     node:SetAttribute("PadFlat", isFlat and true or false)
     node:SetAttribute("BasePos", pos)                          -- ตำแหน่งฐาน (เช็คระยะกันทับ)
@@ -204,15 +221,14 @@ local function refreshDropText(drop)
     if prompt then prompt.ObjectText = string.format("%s x%d", def and def.name or "Material", drop:GetAttribute("Amount") or 1) end
 end
 
--- ของดรอป 1 ชิ้น: สุ่มแบบจาก ItemDropModels[matId] → เด้งจากกลางต้นลงพื้นรอบโคน (tween) · หายเองเมื่อครบ MaterialDropLifetime
+-- ของดรอป 1 ชิ้น = "ชิ้นส่วนของต้น" ชิ้นนั้น (ServerStorage.ItemDropModels.<id>) → เด้งจากกลางต้นลงพื้นรอบโคน (tween) · หายเองเมื่อครบ MaterialDropLifetime
 local function spawnDrop(matId, basePos, fromY)
-    local set = dropTemplates and dropTemplates:FindFirstChild(matId)
-    local variants = set and set:GetChildren() or {}
-    if #variants == 0 or not (dropsFolder and dropsFolder.Parent) then return end
+    local tmpl = dropTemplates and dropTemplates:FindFirstChild(matId)
+    if not tmpl or not (dropsFolder and dropsFolder.Parent) then return end
 
     local drop = Instance.new("Model")
-    drop.Name = "Drop_" .. matId
-    local body = variants[math.random(1, #variants)]:Clone()
+    drop.Name = "Drop_" .. matId   -- 🍬 craft v3: ชื่อของดรอป = Drop_<ชื่อชิ้นส่วน>
+    local body = tmpl:Clone()
     body.Parent = drop
     local parts = body:IsA("BasePart") and { body } or {}
     for _, p in ipairs(body:GetDescendants()) do
@@ -221,8 +237,12 @@ local function spawnDrop(matId, basePos, fromY)
     if #parts == 0 then drop:Destroy(); return end
     for _, p in ipairs(parts) do
         p.Anchored = true; p.CanCollide = false; p.CanTouch = false; p.CanQuery = false   -- ไม่ขวาง raycast ตอน spawn ต้น
+        -- 📐 มาตรฐาน CEO: ชิ้นตกแต่งที่ CanCollide=false ใช้ CollisionFidelity = Box ได้ (Precise สงวนให้ของที่ชนจริง) · Part ธรรมดาไม่มี property นี้
+        pcall(function() p.CollisionFidelity = Enum.CollisionFidelity.Box end)
     end
     drop.PrimaryPart = parts[1]
+    -- OrangeBushes เป็น Model (Union 2 ชิ้น) — ตั้ง PrimaryPart ให้ body ด้วย เพื่อให้ PickupPrompt/PivotTo มีชิ้นอ้างอิงแน่นอน
+    if body:IsA("Model") and not body.PrimaryPart then body.PrimaryPart = parts[1] end
 
     -- ปรับขนาดให้ด้านยาวสุด = DROP_MODEL_SIZE แล้วหมุนสุ่มรอบแกนโลก
     local mn, mx = worldAABB(drop)
@@ -239,10 +259,10 @@ local function spawnDrop(matId, basePos, fromY)
     local land = pv + Vector3.new(ground.X - (mn.X + mx.X) / 2, ground.Y - mn.Y, ground.Z - (mn.Z + mx.Z) / 2)
     local start = land + Vector3.new(basePos.X - ground.X, math.max(fromY - ground.Y, 3), basePos.Z - ground.Z)
 
-    local range = Config.MaterialDropAmount or { 1, 5 }
     local lifetime = Config.MaterialDropLifetime or 60
     drop:SetAttribute("MaterialId", matId)
-    drop:SetAttribute("Amount", math.random(range[1], range[2]))
+    -- 🎲 craft v3: สุ่ม 1-5 ถ่วงน้ำหนัก 45/30/15/7.5/2.5 (Config.MaterialDropWeights) — เลิกใช้ math.random(1,5) แบนราบ
+    drop:SetAttribute("Amount", Config.RollMaterialDropAmount and Config.RollMaterialDropAmount() or math.random(1, 5))
     drop:SetAttribute("ExpiresAt", workspace:GetServerTimeNow() + lifetime)
 
     local prompt = Instance.new("ProximityPrompt")
@@ -344,8 +364,13 @@ local function harvest(node, player)
     node:Destroy()
 
     if bpos then
-        burstParticle(bpos + Vector3.new(0, 2, 0), def.color)
-        spawnDrop(matId, bpos, (bpos.Y + top.Y) / 2)   -- ผลหลุดจากกลางต้น
+        -- 🍬 craft v3: สุ่ม "ชิ้นส่วน 1 ชิ้น" ของต้นนี้แบบโอกาสเท่ากัน แล้วดรอปชิ้นนั้น (v2 ดรอป id เดียวต่อต้น)
+        local treeModel = node:GetAttribute("TreeModel") or def.model
+        local pieces = treeModel and MaterialDefs.TreePieces and MaterialDefs.TreePieces[treeModel]
+        local pieceId = (pieces and #pieces > 0) and pieces[math.random(1, #pieces)] or matId
+        local pieceDef = MaterialDefs.Get(pieceId) or def
+        burstParticle(bpos + Vector3.new(0, 2, 0), pieceDef.color)
+        spawnDrop(pieceId, bpos, (bpos.Y + top.Y) / 2)   -- ผลหลุดจากกลางต้น
     end
 
     -- respawn: สุ่ม "ตำแหน่งใหม่" ในจุดเดิม (ไม่ซ้ำที่เดิม) + ชนิดตรงประเภทจุด
@@ -363,7 +388,12 @@ end
 -- ⚠️ ชุดเทสที่เคยใช้จริงมีแค่ test1-4 (แครอต/ดอกไม้/ต้นไม้เล็ก/ต้นไม้ใหญ่ — ยืนยันจาก audit 2026-09-10)
 --    `mint` เป็นวัตถุดิบตัวที่ 5 ที่มาพร้อมชุดขนม **ไม่เคยมี id เทสของตัวเอง** — ใส่ test5 ไว้เผื่อโปรไฟล์เก่าที่อาจหลุดมา
 --    (idempotent — โปรไฟล์ที่ไม่มี key นั้นก็ไม่เกิดอะไรขึ้น จึงใส่ไว้ได้โดยไม่มีความเสี่ยง)
-local LEGACY_IDS = { test1 = "macaron", test2 = "cottoncandy", test3 = "candy", test4 = "orangecake", test5 = "mint" }
+-- 🍬 craft v3 (2026-09-26 · CEO): id ชุดขนม 5 ตัวของ craft v2 ถูกแทนด้วย "ชื่อชิ้นส่วน" 15 ชื่อ ⇒ ย้ายไป "ชิ้นหลัก" ของต้นนั้น ของเก่าผู้เล่นจึงไม่หาย
+--    test1-5 ชี้ตรงไปชิ้นหลักในตารางเดียวกันนี้ (ไม่ต้องย้าย 2 ทอด — migrateLegacy วนครั้งเดียว ลำดับ pairs ไม่แน่นอน)
+local LEGACY_IDS = {
+    test1 = "MacaronPink", test2 = "CottonCandyFruits", test3 = "CandyStick", test4 = "OrangeCake", test5 = "IceCreamMint",
+    macaron = "MacaronPink", cottoncandy = "CottonCandyFruits", candy = "CandyStick", mint = "IceCreamMint", orangecake = "OrangeCake",
+}
 local function migrateLegacy(profile)
     local inv = profile and profile.Inventory; if not inv then return end
     local cap
@@ -411,21 +441,28 @@ function MaterialService.Init()
     dropTemplates = Instance.new("Folder"); dropTemplates.Name = "ItemDropModels"; dropTemplates.Parent = SS
     local treeSrc = workspace:FindFirstChild(MaterialDefs.HarvestFolder)
     local dropSrc = workspace:FindFirstChild(MaterialDefs.DropFolder)
-    for _, d in ipairs(MaterialDefs.List) do
-        local m = treeSrc and treeSrc:FindFirstChild(d.model, true)
+    -- 🌳 ต้น 5 ชนิด (ตัวที่ spawn บนลาน) — 1 ต้น 1 เทมเพลต (เดิมวน List ซึ่งตอนนี้มี 15 แถว จะ clone ต้นซ้ำ)
+    for _, t in ipairs(MaterialDefs.Trees) do
+        local m = treeSrc and treeSrc:FindFirstChild(t.model, true)
         if m then m:Clone().Parent = harvestTemplates
-        else warn(("[MaterialService] ไม่พบต้น %s ใน workspace.%s"):format(d.model, MaterialDefs.HarvestFolder)) end
-        local folder = dropSrc and dropSrc:FindFirstChild(d.itemDrop, true)
-        local piece = folder and folder:FindFirstChild(d.dropPart, true)
-        if piece and piece:IsA("BasePart") then
-            local c = piece:Clone(); c.Name = d.icon; c.Anchored = false; c.CanCollide = false; c.Parent = iconF
-        else warn(("[MaterialService] ไม่พบชิ้นดรอป %s.%s"):format(d.itemDrop, d.dropPart)) end
-        -- 🍬 แบบของดรอปบนพื้น = ลูกทุกตัวในโฟลเดอร์ ItemDrop_* (clone เท่านั้น — ต้นฉบับไม่ถูกแก้)
-        local set = Instance.new("Folder"); set.Name = d.id; set.Parent = dropTemplates
-        for _, v in ipairs(folder and folder:GetChildren() or {}) do
-            if v:IsA("BasePart") or v:IsA("Model") then v:Clone().Parent = set end
+        else warn(("[MaterialService] ไม่พบต้น %s ใน workspace.%s"):format(t.model, MaterialDefs.HarvestFolder)) end
+    end
+    -- 🍬 craft v3: 1 id = 1 ชิ้นส่วน ⇒ เทมเพลตของดรอป "แบนชั้นเดียว" ชื่อ = id (ไม่ใช่โฟลเดอร์รวม 2-3 แบบแบบ v2)
+    --    หาชิ้นใน ItemDrop_<ต้น> ก่อน (ชุดที่ CEO จัดไว้) → ไม่เจอค่อยหยิบจากโมเดลต้นตรงๆ (ชื่อลูกตรงกันทุกชิ้น) · clone เท่านั้น ต้นฉบับไม่ถูกแก้
+    for _, d in ipairs(MaterialDefs.List) do
+        local folder = dropSrc and d.itemDrop and dropSrc:FindFirstChild(d.itemDrop, true)
+        local treeModel = treeSrc and d.model and treeSrc:FindFirstChild(d.model, true)
+        local piece = (folder and folder:FindFirstChild(d.id)) or (treeModel and treeModel:FindFirstChild(d.id))
+        if piece and (piece:IsA("BasePart") or piece:IsA("Model")) then
+            local tmpl = piece:Clone(); tmpl.Name = d.id; tmpl.Parent = dropTemplates
+            local ic = piece:Clone(); ic.Name = d.icon        -- ไอคอน/ของในมือ/ชิ้นที่ลอยเข้าตัว (icon = id)
+            if ic:IsA("BasePart") then ic.Anchored = false; ic.CanCollide = false end
+            for _, p in ipairs(ic:GetDescendants()) do if p:IsA("BasePart") then p.Anchored = false; p.CanCollide = false end end
+            if ic:IsA("Model") and not ic.PrimaryPart then ic.PrimaryPart = ic:FindFirstChildWhichIsA("BasePart", true) end
+            ic.Parent = iconF
+        else
+            warn(("[MaterialService] ไม่พบชิ้นส่วน '%s' ทั้งใน %s และในโมเดลต้น %s — ไอเทมนี้จะไม่มีของดรอป/ไอคอน"):format(tostring(d.id), tostring(d.itemDrop), tostring(d.model)))
         end
-        if #set:GetChildren() == 0 then warn(("[MaterialService] ไม่พบแบบของดรอปใน %s"):format(d.itemDrop)) end
     end
     -- ซ่อนโฟลเดอร์ต้นฉบับจากโลกตอนเล่น — ⚠️ "ย้าย" เข้า ServerStorage ไม่ใช่ :Destroy() (2026-09-18)
     --    ของเดิมใช้ :Destroy() ซึ่งปลอดภัยเฉพาะตอน Play (คนละ datamodel) แต่ถ้ามีใครเผลอรัน Init นี้ในโหมด Edit
@@ -464,38 +501,26 @@ function MaterialService.Init()
     spawnRP.FilterType = Enum.RaycastFilterType.Exclude
     spawnRP.FilterDescendantsInstances = { nodesFolder }
 
-    -- 3) ลานดรอปของแต่ละแปลง — แบบ ข: ทุกแปลง resolve ไปที่ลานกลาง Part เดียวกัน (PlotService ผูก DropPadRef ไว้ตอน Init — รันก่อน MaterialService เสมอ)
+    -- 3) ลานดรอป "ลานกลางลานเดียว" (2026-09-26 · CEO สั่งตัดลานต่อแปลงออกหมด)
+    --    ชี้ตรงไป Workspace.<DROP_ZONE_NAME> — ไม่วน workspace.Plots ไม่อ่านลานประจำแปลง ไม่อ่าน ObjectValue "DropPadRef" อีกแล้ว
     --    ⚠️ ไม่ตั้ง CanQuery=false เหมือน marker เก่า — ลานนี้เป็น "พื้นจริง" ต้องให้ raycast ชนผิวบน ไม่งั้น harvestable จะจมลงแท่น
     if #MaterialDefs.HarvestModels > 0 and #harvestTemplates:GetChildren() == 0 then
         warn("[MaterialService] ไม่พบต้นวัตถุดิบใน workspace.\"" .. MaterialDefs.HarvestFolder .. "\" — จะไม่มีวัตถุดิบเกิด")
     end
     local dropGrade = Config.HarvestPlotGrade or 1
-    local plotMax = Config.HarvestMaxPerPlot or 8
-    local plots = workspace:FindFirstChild("Plots")
-    local sharedPad = workspace:FindFirstChild(DROP_ZONE_NAME)   -- แบบ ข: ลานกลางร่วมทุกแปลง
-    local padCount, padsUsed, nodeCount = 0, 0, 0
-    local spawned = {}   -- ลานที่ spawn ไปแล้ว — ลานร่วมต้องเกิดของชุดเดียว ไม่ใช่วนซ้ำ 8 รอบทับที่เดิม
-    if plots then
-        for _, plot in ipairs(plots:GetChildren()) do
-            local ref = plot:FindFirstChild(DROP_PAD_REF)
-            local pad = plot:FindFirstChild(DROP_PAD_NAME) or (ref and ref.Value) or sharedPad
-            if pad and pad:IsA("BasePart") then
-                padCount += 1
-                if not spawned[pad] then
-                    spawned[pad] = true
-                    padsUsed += 1
-                    local isFlat = math.deg(math.acos(math.clamp(pad.CFrame.UpVector:Dot(Vector3.new(0,1,0)), -1, 1))) < flatMax
-                    local n = math.clamp(math.floor((pad.Size.X * pad.Size.Z) / areaPer + 0.5), 1, plotMax)
-                    for _ = 1, n do
-                        if trySpawnAt(pad.CFrame, pad.Size, dropGrade, isFlat, plot.Name) then nodeCount += 1 end
-                    end
-                end
-            end
+    local padMax = Config.HarvestMaxPerPlot or 8
+    local pad = workspace:FindFirstChild(DROP_ZONE_NAME)
+    if pad and pad:IsA("BasePart") then
+        pad.Anchored = true   -- แผ่น 200×200 CanCollide: ไม่ล็อกจะร่วงทันทีที่ Play (PlotService ล็อกให้อยู่แล้ว — ย้ำกันลำดับ Init สลับ)
+        local isFlat = math.deg(math.acos(math.clamp(pad.CFrame.UpVector:Dot(Vector3.new(0,1,0)), -1, 1))) < flatMax
+        local n = math.clamp(math.floor((pad.Size.X * pad.Size.Z) / areaPer + 0.5), 1, padMax)
+        local nodeCount = 0
+        for _ = 1, n do
+            if trySpawnAt(pad.CFrame, pad.Size, dropGrade, isFlat, nil) then nodeCount += 1 end
         end
-    end
-    print(("[MaterialService] ลานดรอป %d แปลง · ลานจริง %d ลาน · เกิด harvestable %d ชิ้น"):format(padCount, padsUsed, nodeCount))
-    if padCount == 0 then   -- เดิมเงียบสนิท: log ขึ้น 0 แปลง แต่ไม่มี warn ให้สังเกต
-        warn(("[MaterialService] ไม่พบลานดรอปสักแปลง — หา Part \"%s\" ใต้ Workspace ก็ไม่เจอ (วัตถุดิบจะไม่เกิด)"):format(DROP_ZONE_NAME))
+        print(("[MaterialService] ลานดรอปกลาง \"%s\" %dx%d · ตั้งเป้า %d ชิ้น · เกิด harvestable %d ชิ้น"):format(pad.Name, math.floor(pad.Size.X), math.floor(pad.Size.Z), n, nodeCount))
+    else
+        warn(("[MaterialService] ไม่พบลานดรอปกลาง Part \"%s\" ใต้ Workspace (วัตถุดิบจะไม่เกิดเลย)"):format(DROP_ZONE_NAME))
     end
 
     PPS.PromptTriggered:Connect(onTriggered)

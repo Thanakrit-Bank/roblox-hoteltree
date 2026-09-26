@@ -1375,12 +1375,9 @@ local function createPlot(index, originX, originZ, baseY, mapCenterX, mapCenterZ
             Remotes.ShowBagUpgrade:FireClient(player)
         end)
     end
-    -- 🌾 ลานดรอปวัตถุดิบ — แบบ ข (CEO 2026-09-18): "โซนกลางโซนเดียว" ที่ทุกแปลงใช้ร่วมกัน ไม่ clone ลานลงแปลงอีกแล้ว
-    --    ผูก ObjectValue ไว้ในแปลงให้ MaterialService.Init resolve ไปที่ Part กลางตัวเดียวกันได้ทุกแปลง (ตรวจสอบง่าย + ต่อยอดเป็นลานรายแปลงได้ภายหลัง)
-    if sharedDropPad and not plot:FindFirstChild("DropPadRef") then
-        local ref = Instance.new("ObjectValue")
-        ref.Name = "DropPadRef"; ref.Value = sharedDropPad; ref.Parent = plot
-    end
+    -- 🌾 ลานดรอปวัตถุดิบ (CEO 2026-09-26): ตัด "ลานปลูก/ลานดรอปต่อแปลง" ออกหมด — createPlot ไม่สร้างอะไรเกี่ยวกับลานดรอปในแปลงแล้ว
+    --    เลิกผูก ObjectValue "DropPadRef" ต่อแปลง: MaterialService ชี้ตรงไป Workspace."โซนทดสอบไอเทมดรอปทั้งหมด" ลานเดียว ไม่มี fallback ต่อแปลง
+    --    (หมุด Workspace.พื้นที่เล่น.Plot1-8 ยังอยู่ครบ — Init อ่านพิกัดแปลงจากมัน)
 
     local craft
     if craftVis then
