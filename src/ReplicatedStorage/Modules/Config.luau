@@ -143,9 +143,13 @@ Config.HarvestMaxPerPlot  = 64    -- 🌾 เพดาน harvestable ต่อ 
 Config.OffHandHoldAnimId = "rbxassetid://90148861923841"   -- อัปโหลดจาก ServerStorage.Animations.OffHandHold (2026-08-23)
 
 Config.HarvestPlotGrade   = 1     -- เกรดวัตถุดิบของลานประจำแปลง (ติดเป็น attribute Grade บน node — เผื่อแยกเกรดในอนาคต)
-Config.HarvestMinSpacing = 3      -- ช่องว่างเสริมนอกเหนือรัศมีจริงของแต่ละตัว (กันทับตามขนาดจริง: ต้นไม้~15 ดอก/แครอท~4)
+Config.HarvestMinSpacing = 8      -- ช่องว่างเสริมนอกเหนือรัศมีจริงของแต่ละตัว (กันทับตามขนาดจริง: ต้นไม้~15 ดอก/แครอท~4)
+--    🔼 (2026-09-28 · CEO dl-028 ข.2) 3 → 8 studs = "ระยะห่างต่อต้น +5 studs" · ใช้ที่ MaterialService.trySpawnAt (gap ใน myR + otherR + gap)
+--       ค่านี้เป็นตัวเดียวที่คุมระยะห่าง — ตำแหน่งต้นสุ่มด้วย raycast บนลานกลาง ไม่ได้อ้างตำแหน่งชิ้น static ในเพลส
 Config.HarvestFlatMaxAngle = 10   -- มุมเอียง pad ที่ยังถือว่า "ราบ" (< นี้ = spawn ได้ทั้ง 4, ≥ = เฉพาะดอก/แครอท)
-Config.HarvestTreeShare = 0.6     -- จุดราบ: โอกาสสุ่มได้ต้นไม้รวม (ต้น 3 ชนิด 0.6 : มาการอง/สายไหม 0.4 ⇒ ~20% เท่ากันทุกชนิด · เดิม 0.8 ตอนมีต้นแค่ 2)
+-- 🚫 (2026-09-28 · CEO dl-027) เลิกใช้แล้ว — ไม่มีโค้ดที่ไหนอ่านค่านี้อีกแล้ว (MaterialService.pickHarvest เปลี่ยนไปสุ่ม "ทุกโซนอัตราเท่ากัน" 1/9 ต่อโซน)
+--    เก็บค่าไว้อ้างอิงสูตรเก่า ไม่ลบทิ้ง (ถ้าคืนสู่สูตร 2 ถัง ต้องคืน pickHarvest ด้วย)
+Config.HarvestTreeShare = 0.6     -- (เลิกใช้) จุดราบ: โอกาสสุ่มได้ต้นไม้รวม (ต้น 3 ชนิด 0.6 : มาการอง/สายไหม 0.4 ⇒ ~20% เท่ากันทุกชนิด · เดิม 0.8 ตอนมีต้นแค่ 2)
 -- (ลบ MaterialStackCap ออก 2026-09-18 — เพดานต่อชนิดย้ายไปอยู่ Config.BagLevels[].cap ผ่าน ShopService.StackCap ทั้งหมดแล้ว)
 
 -- Fall damage

@@ -118,15 +118,21 @@ local function worldAABB(node)
     return mn, mx
 end
 
--- สุ่มชนิดแบบถ่วงน้ำหนัก: ต้นไม้ (flat-only) รวม treeShare, ที่เหลือ (1-treeShare)
-local function pickHarvest(pool, treeShare)
-    local trees, others = {}, {}
+-- 🌏 (2026-09-28 · CEO dl-027) สุ่มชนิดแบบ "ทุกโซนอัตราเท่ากัน" — สุ่มโซน uniform ก่อน แล้วค่อยสุ่ม uniform เฉพาะต้นในโซนนั้น
+--    เลิกใช้ 2 ถัง tree/ground + Config.HarvestTreeShare เป็นตัวกำหนดอัตราแล้ว (สูตรเก่าทำให้ Sweet Zone เหลือ 16.3% ตอนเปิด 8 โซนใหม่)
+--    ⚠️ constraint flatOnly ยังคงเหมือนเดิมทุกบรรทัด: ตัวกรองอยู่ที่ "pool" ที่ trySpawnAt ส่งเข้ามา (จุดชัน = slopePool ที่ไม่มีต้น flatOnly เลย)
+--    ⇒ ถ้าโซนไหนไม่เหลือต้นที่ลงจุดนี้ได้เลย โซนนั้นจะหลุดออกจากการสุ่มรอบนั้นไป (โซนที่เหลือยัง uniform กันเอง ไม่เอียงน้ำหนักไปที่โซนที่มีต้นเยอะ)
+local function pickHarvest(pool)
+    local zones, byZone = {}, {}
     for _, m in ipairs(pool) do
-        if MaterialDefs.HarvestFlatOnly and MaterialDefs.HarvestFlatOnly[m] then trees[#trees+1] = m else others[#others+1] = m end
+        local z = (MaterialDefs.HarvestZone and MaterialDefs.HarvestZone[m]) or "?"
+        local b = byZone[z]
+        if not b then b = {}; byZone[z] = b; zones[#zones+1] = z end
+        b[#b+1] = m
     end
-    if #trees == 0 then return others[math.random(1, #others)] end
-    if #others == 0 then return trees[math.random(1, #trees)] end
-    if math.random() < treeShare then return trees[math.random(1, #trees)] else return others[math.random(1, #others)] end
+    if #zones == 0 then return nil end
+    local bucket = byZone[zones[math.random(1, #zones)]]
+    return bucket[math.random(1, #bucket)]
 end
 
 -- สร้าง harvest node ที่ pos (ฐานแนบพื้น pos.Y) · prompt เกาะ "โคน" (กดจากพื้นได้)
@@ -185,7 +191,6 @@ local function trySpawnAt(ptCF, ptSize, grade, isFlat, plotName)
     local pool = isFlat and MaterialDefs.HarvestModels or slopePool
     if #pool == 0 then return nil end
     local gap = Config.HarvestMinSpacing or 3
-    local treeShare = Config.HarvestTreeShare or 0.8
     for _ = 1, 14 do
         local ox = (math.random() - 0.5) * ptSize.X * 0.7
         local oz = (math.random() - 0.5) * ptSize.Z * 0.7
@@ -193,7 +198,7 @@ local function trySpawnAt(ptCF, ptSize, grade, isFlat, plotName)
         local hit = workspace:Raycast(top.Position, Vector3.new(0, -150, 0), spawnRP)
         if hit then
             local gpos = hit.Position
-            local mnm = pickHarvest(pool, treeShare)
+            local mnm = pickHarvest(pool)
             local myR = harvestRadius[mnm] or 8
             local ok = true
             for _, other in ipairs(nodesFolder:GetChildren()) do

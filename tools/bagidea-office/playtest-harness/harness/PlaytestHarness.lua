@@ -168,6 +168,9 @@ note("cash at start: %d", snapshot.Cash)
 -- server สร้างได้แต่ "ตัว instance" — ตัว LocalScript ที่มี .Source ให้ run.js inject ผ่าน execute_luau (Client)
 local clientReady = false
 local payments = {}
+-- G (dl-017): ข้อมูลที่ client ส่งกลับ — gState.on = true เฉพาะช่วงสังเกตการณ์ของ G
+local gState = { on = false, checkouts = {}, ticks = {}, huds = {} }
+state.incomeG = gState
 
 local playerGui = waitFor(function() return player:FindFirstChildOfClass("PlayerGui") end, 60, "PlayerGui")
 local oldLink = playerGui:FindFirstChild("PlaytestHarnessLink")
@@ -190,7 +193,24 @@ report.OnServerEvent:Connect(function(plr, kind, data)
 			amount = tonumber(data.amount) or 0, grade = tonumber(data.grade) or 0 }
 		table.insert(payments, row)
 		table.insert(state.payments, row)
+		if gState.on then
+			-- ค่าที่ต้องเป็น ณ วินาทีเช็คเอาท์ (server คำนวณเองจากโปรไฟล์ตอนนั้น)
+			local expect = Economy.TotalIncome(profile.Plot.Slots, RoomDefs)
+			local c = { at = now(), name = row.name, amount = row.amount, grade = row.grade,
+				syncInc = tonumber(data.syncInc), syncCash = tonumber(data.syncCash),
+				expect = expect, cashNow = profile.Cash }
+			table.insert(gState.checkouts, c)
+			note("G hb checkout#%d %s paid=%d syncInc=%s expect=%s cash=%s",
+				#gState.checkouts, c.name, c.amount, tostring(c.syncInc), tostring(expect), tostring(c.syncCash))
+		end
 		publish()
+	elseif kind == "sync" and type(data) == "table" and gState.on then
+		table.insert(gState.ticks, { at = now(), inc = tonumber(data.inc), cash = tonumber(data.cash),
+			expect = Economy.TotalIncome(profile.Plot.Slots, RoomDefs) })
+		if #gState.ticks > 200 then table.remove(gState.ticks, 1) end
+	elseif kind == "hud" and type(data) == "table" and gState.on then
+		table.insert(gState.huds, { at = now(), text = data.text and tostring(data.text) or nil,
+			syncInc = tonumber(data.syncInc) })
 	end
 end)
 state.status = "awaiting-client"
@@ -386,6 +406,101 @@ local function checkAppearance()
 			string.format("สุ่มชนิดละ %d ครั้ง ไม่พบสีซ้ำข้ามชนิด", APPEARANCE_SAMPLES))
 end
 
+-- G (dl-017): IncomePerSec ตอนเช็คเอาท์ต้องไม่เป็น 0 และตรงกับ Economy.TotalIncome
+local INCOME_WINDOW = opt("IncomeWindow", 150)
+local function checkIncomeAtCheckout()
+	note("G: start")
+	-- โปรไฟล์ 66 ห้อง: DataService.Load ตอน IsStudio เติม RoomItems "9_<model>" ให้ถึง 66 ต่อแบบ
+	GuestService.ResetPlot(plot)
+	task.wait(1)
+	clearRooms()
+	local ids = slotIdsSorted()
+	profile.Plot.UnlockedSlots = math.max(profile.Plot.UnlockedSlots or 0, #ids)
+	for _, pad in ipairs(plot.Slots:GetChildren()) do
+		if pad:GetAttribute("SlotId") then pad:SetAttribute("Locked", false) end
+	end
+	local placed, source = 0, "DataService.Load(IsStudio)"
+	for k, sid in ipairs(ids) do
+		local modelId = RoomModelDefs.List[((k - 1) % #RoomModelDefs.List) + 1].id
+		local key = "9_" .. modelId
+		if (profile.RoomItems[key] or 0) < 1 then
+			-- fallback แบบเดียวกับ Remotes.DbgLoad (server ยิง FireServer เองไม่ได้ จึงแจกไอเทมตรงนี้)
+			profile.RoomItems[key] = 1
+			source = "DbgLoad-fallback"
+		end
+		PlotService.RequestPlaceRoom(player, sid, key)
+		if profile.Plot.Slots[sid] then placed += 1 end
+		if k % 8 == 0 then task.wait() end
+	end
+	Reputation.Invalidate(plot)
+	state.env.incomeG = { slots = #ids, placed = placed, source = source, window = INCOME_WINDOW }
+	note("G hb setup: placed %d/%d grade-9 rooms via %s, TotalIncome=%s",
+		placed, #ids, source, tostring(Economy.TotalIncome(profile.Plot.Slots, RoomDefs)))
+
+	-- สอดแนม EconomyService.AddCash (ตารางโมดูลเดียวกับที่ GuestService ใช้) — คืนของเดิมเสมอ
+	local EconomyService = require(SSS.Services.EconomyService)
+	local origAdd = EconomyService.AddCash
+	gState.addCash = {}
+	if type(origAdd) == "function" then
+		EconomyService.AddCash = function(p, amount, ...)
+			if gState.on and p == profile then
+				table.insert(gState.addCash, { at = now(), amount = tonumber(amount) })
+			end
+			return origAdd(p, amount, ...)
+		end
+	end
+
+	state.phase = "income"
+	state.status = "observing:income"
+	gState.on = true
+	local t0, lastHb = os.clock(), os.clock()
+	while os.clock() - t0 < INCOME_WINDOW do
+		task.wait(1)
+		if os.clock() - lastHb >= 30 then
+			lastHb = os.clock()
+			local last = gState.ticks[#gState.ticks]
+			note("G hb %.0fs: checkouts=%d ticks=%d lastTickInc=%s addCash=%d",
+				os.clock() - t0, #gState.checkouts, #gState.ticks,
+				last and tostring(last.inc) or "-", #gState.addCash)
+		end
+	end
+	gState.on = false
+	task.wait(0.5)   -- ให้แถว hud ที่หน่วง 0.2 วิมาถึงก่อน
+	EconomyService.AddCash = origAdd
+	note("G hb window done: checkouts=%d ticks=%d", #gState.checkouts, #gState.ticks)
+
+	-- เทียบทีละ checkout: (1) = Economy.TotalIncome (2) ไม่เป็น 0 (3) = ค่ารอบ 1 วิของ EconomyService
+	-- (4) HUD ไม่ขึ้น +$0/s (5) เงินขึ้นผ่าน AddCash ด้วยยอดเท่ากับที่จ่าย
+	local rows, bad = {}, 0
+	for i, c in ipairs(gState.checkouts) do
+		local tick = nil
+		for _, t in ipairs(gState.ticks) do
+			if t.at <= c.at + 1.5 and t.at >= c.at - 1.5 then tick = t end
+		end
+		local hud = nil
+		for _, h in ipairs(gState.huds) do
+			if h.at >= c.at and h.at <= c.at + 2 and h.syncInc == c.syncInc then hud = h; break end
+		end
+		local viaAdd = false
+		for _, a in ipairs(gState.addCash) do
+			if a.amount and math.abs(a.amount - c.amount) < 1 and math.abs(a.at - c.at) <= 1.5 then viaAdd = true end
+		end
+		local okEq   = c.syncInc ~= nil and math.abs(c.syncInc - c.expect) < 1e-6
+		local okNz   = c.syncInc ~= nil and c.syncInc ~= 0
+		local okTick = tick ~= nil and tick.inc ~= nil and c.syncInc ~= nil and math.abs(tick.inc - c.syncInc) < 1e-6
+		local okHud  = hud ~= nil and hud.text ~= nil and not string.match(hud.text, "^%+%$0/s$")
+		local pass = okEq and okNz and okTick and okHud and viaAdd
+		if not pass then bad += 1 end
+		table.insert(rows, string.format("#%d %s paid=%d syncInc=%s expect=%s tick=%s hud=%s addCash=%s %s",
+			i, c.name, c.amount, tostring(c.syncInc), tostring(c.expect),
+			tick and tostring(tick.inc) or "-", hud and tostring(hud.text) or "-",
+			viaAdd and "yes" or "no", pass and "OK" or "FAIL"))
+	end
+	gState.rows = rows
+	gState.bad = bad
+	return rows, bad
+end
+
 -- ===== ลำดับการรัน =====
 local celebrityDef = GuestDefs.ById.celebrity
 local savedMinRep = celebrityDef.minReputation
@@ -495,6 +610,16 @@ local function run()
 		firstOver and string.format(
 			"ทะลุงบ %d ครั้ง ครั้งแรก active=%d budget=%d (LastGuestCount ของเกมตอนนั้น=%s) · %d/%d ครั้งที่ทะลุ ตัวนับของเกมเองยังไม่เกินงบ = มีโมเดลในโลกที่ยังไม่ถูกลงทะเบียนเข้างบ",
 			over, firstOver.active, firstOver.budget, tostring(firstOver.counted), unregistered, over) or nil)
+
+	-- G (dl-017) IncomePerSec ตอนเช็คเอาท์
+	local gRows, gBad = checkIncomeAtCheckout()
+	local gN = #gRows
+	addCheck("G", "income-per-sec-nonzero-at-checkout",
+		"ทุก checkout: SyncData.IncomePerSec = Economy.TotalIncome(slots) ≠ 0 = ค่ารอบ 1 วิของ EconomyService, HUD ไม่ขึ้น +$0/s, เงินเข้าผ่าน EconomyService.AddCash (อย่างน้อย 3 checkout)",
+		gN > 0 and table.concat(gRows, " | ") or "ไม่มี checkout ในหน้าต่าง income",
+		gN >= 3 and gBad == 0,
+		gN < 3 and string.format("ช่องว่าง: checkout แค่ %d ครั้ง (ต้อง >= 3) — ขยาย IncomeWindow", gN)
+			or (gBad > 0 and string.format("ไม่ผ่าน %d/%d checkout", gBad, gN) or nil))
 
 	state.env.repHigh = repHigh
 	state.env.stayMult = stayMult

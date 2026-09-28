@@ -13,6 +13,7 @@ local RoomModelDefs = require(RS.Modules.RoomModelDefs)
 local Economy     = require(RS.Modules.Economy)
 local Reputation  = require(RS.Modules.Reputation)
 local DataService = require(script.Parent.DataService)
+local EconomyService = require(script.Parent.EconomyService)   -- dl-016: เพิ่มเงินผ่าน AddCash จุดเดียว (EconomyService ไม่ require GuestService = ไม่ circular)
 
 local SyncData    = RS.Remotes.SyncData
 local Notify      = RS.Remotes.Notify
@@ -1196,8 +1197,9 @@ local function spawnGuest(entry, guestType)
             end
             local profile = DataService.Get(player)
             if profile then
-                profile.Cash += payment
-                SyncData:FireClient(player, { Cash=profile.Cash, IncomePerSec=0 })
+                EconomyService.AddCash(profile, payment)   -- dl-016: ผ่านด่าน NaN/inf/ติดลบ จุดเดียว (เดิมเขียน profile.Cash ตรง)
+                -- dl-017: ส่ง IncomePerSec ค่าเดียวกับ EconomyService tick (เดิมยิง 0 ทับ → HUD กระพริบ +$0/s ทุก checkout)
+                SyncData:FireClient(player, { Cash=profile.Cash, IncomePerSec=profile.Plot and Economy.TotalIncome(profile.Plot.Slots, RoomDefs) or nil })
                 GuestPaid:FireClient(player, {
                     emoji=guestType.emoji, name=guestType.name,
                     amount=payment, grade=grade,
@@ -1353,8 +1355,8 @@ function GuestService.Init()
     for i = 1, 5 do growAvatarPoolAsync() end
 
     -- 🔧 DEBUG (Studio): DbgLoad — set Grade SSS ทุก pad + Invalidate (heavy-load test)
-    do
-        local RunService = game:GetService("RunService")
+    local RunService = game:GetService("RunService")
+    if RunService:IsStudio() then   -- dl-018: ไม่สร้าง remote นี้ในเกมจริงเลย (เดิมสร้างนอก guard → exploiter เห็น/ยิงได้)
         local rem = game.ReplicatedStorage.Remotes:FindFirstChild("DbgLoad") or Instance.new("RemoteEvent")
         rem.Name = "DbgLoad"; rem.Parent = game.ReplicatedStorage.Remotes
         rem.OnServerEvent:Connect(function(plr)
@@ -1397,7 +1399,7 @@ function GuestService.Init()
             Reputation.Invalidate(plot)
             print("[DbgLoad] SSS x"..n.." + Invalidate")
         end)
-    end
+    end  -- if RunService:IsStudio()
 
     -- master loop: spawn ต่อแปลงตามชื่อเสียง (ตัวจับเวลาแยกต่อแปลงต่อชนิด)
     -- ชื่อเสียงสูง → spawn เร็วขึ้น (effect 1), ปลดล็อกชนิดเกรดสูง (effect 2), เกรดสูงมาถี่ขึ้น (effect 3 ผ่าน repAffinity)

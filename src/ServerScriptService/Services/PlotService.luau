@@ -1501,15 +1501,28 @@ function PlotService.UpgradeTree(player)
     Notify:FireClient(player, "🌳 Tree upgraded to Level "..nxt.."!")
 end
 
--- 🧭 วาร์ปตัวละครไปจุดยืนกึ่งกลางระหว่างแท่นสุ่มห้องกับโต๊ะคราฟของแปลงที่ระบุ · คืน true ถ้าวาร์ปสำเร็จ
+-- 🧭 วาร์ปตัวละครไปยืนหน้าโต๊ะคราฟ (ชิ้นที่ CraftPrompt เกาะ) ของแปลงที่ระบุ · คืน true ถ้าวาร์ปสำเร็จ
 -- ใช้ร่วมกัน 2 ทาง: respawn (AssignPlot) และปุ่ม Teleport บน HUD (PlotService.TeleportToOwnPlot)
 local function teleportCharToPlot(char, plot)
     local hrp = char:FindFirstChild("HumanoidRootPart") or char:WaitForChild("HumanoidRootPart", 5)
     local base = plot:FindFirstChild("Base")
     local ped = plot:FindFirstChild("แท่นสุ่มห้อง")
     local craft = plot:FindFirstChild("CraftItemStand")
-    if hrp and base and ped and craft then
-        -- spawn กึ่งกลางระหว่างแท่นสุ่มห้อง กับ โต๊ะคราฟไอเทม · หันหน้าเข้าต้นไม้
+    -- 🔨 ลงหน้าโต๊ะคราฟ: ใช้ชิ้นที่ CraftPrompt เกาะ (= ชิ้นเดียวกับที่ CraftService.nearOwnCraftTable วัดระยะ)
+    --    เดิมลงกึ่งกลางแท่นสุ่มห้อง↔CraftItemStand ห่างโต้ะ ~89 studs (prompt 12 / server 12+8) → วาร์ปมาแล้วคราฟไม่ได้ (แก้ 2026-09-28)
+    local craftPrompt = plot:FindFirstChild("CraftPrompt", true)
+    local craftHost = craftPrompt and craftPrompt.Parent
+    if hrp and base and craftHost and craftHost:IsA("BasePart") then
+        -- ยืนฝั่งด้านสั้นของโต๊ะที่หันเข้า Base ห่างขอบโต๊ะ 3.5 (≈8.9 จากกลางโต๊ะ · ไม่มี prompt E อื่นในระยะ วัดจริงทั้ง 8 แปลง) · หันหน้าเข้าโต๊ะ
+        local look = craftHost.CFrame.LookVector * Vector3.new(1, 0, 1)
+        look = look.Magnitude > 1e-3 and look.Unit or Vector3.new(0, 0, -1)
+        local front = (look:Dot(base.Position - craftHost.Position) >= 0) and look or -look
+        local flat = craftHost.Position + front * (craftHost.Size.Z/2 + 3.5)
+        local target = Vector3.new(flat.X, base.Position.Y + 3, flat.Z)
+        hrp.CFrame = CFrame.lookAt(target, Vector3.new(craftHost.Position.X, target.Y, craftHost.Position.Z))
+        return true
+    elseif hrp and base and ped and craft then
+        -- fallback เดิม (แปลงที่ไม่มี CraftPrompt): กึ่งกลางระหว่างแท่นสุ่มห้อง กับ โต๊ะคราฟไอเทม · หันหน้าเข้าต้นไม้
         local pm, cm = ped:GetPivot().Position, craft:GetPivot().Position
         local target = Vector3.new((pm.X + cm.X)/2, base.Position.Y + 3, (pm.Z + cm.Z)/2)
         hrp.CFrame = CFrame.lookAt(target, Vector3.new(base.Position.X, target.Y, base.Position.Z))
