@@ -1709,7 +1709,44 @@ function PlotService.UpgradeRoller(player)
     Notify:FireClient(player, string.format("🎲 Roller upgraded to Lv.%d — luck ×%.2f", lv + 1, nxt.luck))
 end
 
+-- ---------- RoomSync: อ่านห้องจาก Workspace."Hotel Room"."Standard Room" ทั้งโฟลเดอร์ (CEO 29 ก.ย.) ----------
+-- CEO ใส่/แก้/เพิ่มโมเดลห้องในโฟลเดอร์นั้นแล้วเกมใช้ตามเอง: clone ทับ/เพิ่มเข้า RS.RoomModels ก่อนระบบไหนใช้ (เรียกบรรทัดแรกของ Init)
+-- ต้นฉบับใน Workspace ไม่ย้าย/ไม่ซ่อน/ไม่ลบ · ห้องที่มีแค่ใน RS คงไว้เป็น fallback (ผู้เล่นที่เซฟ id นั้นไว้ไม่พัง)
+-- ห้องใหม่ที่ RoomModelDefs ไม่มีแถว → RoomModelDefs.Register ให้ entry ค่าเริ่มต้น แล้วเข้า pool สุ่มเท่ากับห้องอื่น
+local function syncRoomModels()
+    local hr = workspace:FindFirstChild("Hotel Room")
+    local src = hr and hr:FindFirstChild("Standard Room")
+    if not RoomModelsFolder then warn("[RoomSync] ไม่มี ReplicatedStorage.RoomModels — ข้าม sync") return end
+    if not src then warn("[RoomSync] ไม่พบ Workspace.\"Hotel Room\".\"Standard Room\" — ใช้ RS.RoomModels เดิมทั้งหมด") return end
+    local n, replaced, added, seen, newDefs = 0, 0, 0, {}, {}
+    for _, m in ipairs(src:GetChildren()) do
+        if m:IsA("Model") and not seen[m.Name] then
+            local copy = m:Clone()
+            if copy then
+                seen[m.Name] = true
+                local old = RoomModelsFolder:FindFirstChild(m.Name)
+                if old then old:Destroy(); replaced += 1 else added += 1 end
+                copy.Parent = RoomModelsFolder
+                n += 1
+                if RoomModelDefs.Register(m.Name) then table.insert(newDefs, m.Name) end
+            else
+                warn("[RoomSync] clone ไม่ได้ (Archivable=false?): " .. m.Name .. " — ใช้ตัวใน RS เดิม")
+            end
+        elseif m:IsA("Model") then
+            warn("[RoomSync] ชื่อห้องซ้ำใน Standard Room ใช้ตัวแรกตัวเดียว: " .. m.Name)
+        end
+    end
+    local fallback = {}
+    for _, m in ipairs(RoomModelsFolder:GetChildren()) do
+        if not seen[m.Name] then table.insert(fallback, m.Name) end
+    end
+    if #fallback > 0 then warn("[RoomSync] ห้องที่มีแค่ใน RS.RoomModels (คงไว้เป็น fallback): " .. table.concat(fallback, ", ")) end
+    if #newDefs > 0 then warn("[RoomSync] ห้องใหม่ไม่มีแถวใน RoomModelDefs → ใช้ entry ค่าเริ่มต้น (สุ่มเท่ากัน): " .. table.concat(newDefs, ", ")) end
+    print(("[RoomSync] from Workspace: %d rooms (replaced %d, added %d, fallback %d)"):format(n, replaced, added, #fallback))
+end
+
 function PlotService.Init()
+    syncRoomModels()  -- 🏨 ต้องมาก่อนทุกอย่างที่ใช้ RoomModelsFolder / RoomModelDefs.RandomId
     Remotes.ConfirmRollerUpgrade.OnServerEvent:Connect(function(player)
         -- 🛡️ debounce 1 วิ/คน — ปุ่มฝั่ง client กดรัวได้ ไม่มีตัวนี้ handler ถูกยิงท่วม (แต่ละครั้ง serialize RollerInfo กลับ)
         if not RateLimit.check(player, "RollerUpgrade", 1) then return end

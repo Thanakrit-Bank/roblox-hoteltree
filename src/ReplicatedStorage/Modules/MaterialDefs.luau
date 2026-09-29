@@ -22,18 +22,18 @@ MaterialDefs.Trees = {
     { zone = "Sweet Zone", model = "BaseDrop_OrangeCakeTree",   itemDrop = "ItemDrop_OrangeCakeTree",   primary = "OrangeCake",         group = "tree",   flatOnly = true  },
     -- 🌳🌳 Base Drop เฟส 2 (2026-09-28 · CEO อนุมัติ dl-027) เปิด 8 โซนใหม่ × 5 ต้น = 40 ต้น · สเปก out/hotelsuite_basedrop_newzones_defs_rin_20260928.md ข้อ 1
     --     5 แถวข้างบน (Sweet Zone) ไม่ถูกแตะแม้ตัวเดียว · group/flatOnly ของ 40 ต้นล่างนี้เดาจากชื่อรุ่น (Rin 4.2) ⇒ verify ด้วย AABB ในก้อน 4
-    -- 🌳 Bone zone
-    { zone = "Bone zone", model = "BaseDrop_SkullFlowerTrio", itemDrop = "ItemDrop_SkullFlowerTrio", primary = "SkullFlowerCluster", group = "ground", flatOnly = false },
-    { zone = "Bone zone", model = "BaseDrop_GiantSkullTree", itemDrop = "ItemDrop_GiantSkullTree", primary = "GiantSkullBone", group = "tree", flatOnly = true },
-    { zone = "Bone zone", model = "BaseDrop_Coffin", itemDrop = "ItemDrop_Coffin", primary = "CoffinLid", group = "ground", flatOnly = false },
-    { zone = "Bone zone", model = "BaseDrop_GhostlightFlower", itemDrop = "ItemDrop_GhostlightFlower", primary = "GhostlightCore", group = "ground", flatOnly = false },
-    { zone = "Bone zone", model = "BaseDrop_HandSkullFlower", itemDrop = "ItemDrop_HandSkullFlower", primary = "HandSkullFingerFlower", group = "ground", flatOnly = false },
-    -- 🌳 Duck zone
-    { zone = "Duck zone", model = "BaseDrop_PoomDuck", itemDrop = "ItemDrop_PoomDuck", primary = "PoomDuckCore", group = "ground", flatOnly = false },
-    { zone = "Duck zone", model = "BaseDrop_DuckPool", itemDrop = "ItemDrop_DuckPool", primary = "DuckPoolDuck", group = "ground", flatOnly = false },
-    { zone = "Duck zone", model = "BaseDrop_GoldenEggTree", itemDrop = "ItemDrop_GoldenEggTree", primary = "GoldenEggCluster", group = "tree", flatOnly = true },
-    { zone = "Duck zone", model = "BaseDrop_DuckMushroom", itemDrop = "ItemDrop_DuckMushroom", primary = "DuckMushroomCap", group = "ground", flatOnly = false },
-    { zone = "Duck zone", model = "BaseDrop_CornStalk", itemDrop = "ItemDrop_CornStalk", primary = "CornCob", group = "ground", flatOnly = false },
+    -- 🌳 Bone Zone
+    { zone = "Bone Zone", model = "BaseDrop_SkullFlowerTrio", itemDrop = "ItemDrop_SkullFlowerTrio", primary = "SkullFlowerCluster", group = "ground", flatOnly = false },
+    { zone = "Bone Zone", model = "BaseDrop_GiantSkullTree", itemDrop = "ItemDrop_GiantSkullTree", primary = "GiantSkullBone", group = "tree", flatOnly = true },
+    { zone = "Bone Zone", model = "BaseDrop_Coffin", itemDrop = "ItemDrop_Coffin", primary = "CoffinLid", group = "ground", flatOnly = false },
+    { zone = "Bone Zone", model = "BaseDrop_GhostlightFlower", itemDrop = "ItemDrop_GhostlightFlower", primary = "GhostlightCore", group = "ground", flatOnly = false },
+    { zone = "Bone Zone", model = "BaseDrop_HandSkullFlower", itemDrop = "ItemDrop_HandSkullFlower", primary = "HandSkullFingerFlower", group = "ground", flatOnly = false },
+    -- 🌳 Duck Zone
+    { zone = "Duck Zone", model = "BaseDrop_PoomDuck", itemDrop = "ItemDrop_PoomDuck", primary = "PoomDuckCore", group = "ground", flatOnly = false },
+    { zone = "Duck Zone", model = "BaseDrop_DuckPool", itemDrop = "ItemDrop_DuckPool", primary = "DuckPoolDuck", group = "ground", flatOnly = false },
+    { zone = "Duck Zone", model = "BaseDrop_GoldenEggTree", itemDrop = "ItemDrop_GoldenEggTree", primary = "GoldenEggCluster", group = "tree", flatOnly = true },
+    { zone = "Duck Zone", model = "BaseDrop_DuckMushroom", itemDrop = "ItemDrop_DuckMushroom", primary = "DuckMushroomCap", group = "ground", flatOnly = false },
+    { zone = "Duck Zone", model = "BaseDrop_CornStalk", itemDrop = "ItemDrop_CornStalk", primary = "CornCob", group = "ground", flatOnly = false },
     -- 🌳 Cosmic Zone
     { zone = "Cosmic Zone", model = "BaseDrop_AtomisOrb", itemDrop = "ItemDrop_AtomisOrb", primary = "AtomisOrbPurple", group = "ground", flatOnly = false },
     { zone = "Cosmic Zone", model = "BaseDrop_CosmicDelPlant", itemDrop = "ItemDrop_CosmicDelPlant", primary = "DelPlantCore", group = "ground", flatOnly = false },
@@ -64,12 +64,12 @@ MaterialDefs.Trees = {
     { zone = "Cookie Zone", model = "BaseDrop_ChoccoMashCookie", itemDrop = "ItemDrop_ChoccoMashCookie", primary = "ChoccoMashCookieCluster", group = "ground", flatOnly = false },
     { zone = "Cookie Zone", model = "BaseDrop_ChocChipTree", itemDrop = "ItemDrop_ChocChipTree", primary = "ChocChipCluster", group = "tree", flatOnly = true },
     { zone = "Cookie Zone", model = "BaseDrop_BlackCookieAndCream", itemDrop = "ItemDrop_BlackCookieAndCream", primary = "BlackCookieLeafCluster", group = "ground", flatOnly = false },
-    -- 🌳 Glass zone
-    { zone = "Glass zone", model = "BaseDrop_GlassBubble", itemDrop = "ItemDrop_GlassBubble", primary = "GlassBubbleCore", group = "ground", flatOnly = false },
-    { zone = "Glass zone", model = "BaseDrop_GlassFlowerPink", itemDrop = "ItemDrop_GlassFlowerPink", primary = "GlassFlowerPinkCluster", group = "ground", flatOnly = false },
-    { zone = "Glass zone", model = "BaseDrop_RedGlassFruit", itemDrop = "ItemDrop_RedGlassFruit", primary = "RedGlassFruitCluster", group = "ground", flatOnly = false },
-    { zone = "Glass zone", model = "BaseDrop_BambooGlass", itemDrop = "ItemDrop_BambooGlass", primary = "BambooGlassStalk", group = "ground", flatOnly = false },
-    { zone = "Glass zone", model = "BaseDrop_BlueGlassDrop", itemDrop = "ItemDrop_BlueGlassDrop", primary = "BlueGlassDropBerry", group = "ground", flatOnly = false },
+    -- 🌳 Glass Zone
+    { zone = "Glass Zone", model = "BaseDrop_GlassBubble", itemDrop = "ItemDrop_GlassBubble", primary = "GlassBubbleCore", group = "ground", flatOnly = false },
+    { zone = "Glass Zone", model = "BaseDrop_GlassFlowerPink", itemDrop = "ItemDrop_GlassFlowerPink", primary = "GlassFlowerPinkCluster", group = "ground", flatOnly = false },
+    { zone = "Glass Zone", model = "BaseDrop_RedGlassFruit", itemDrop = "ItemDrop_RedGlassFruit", primary = "RedGlassFruitCluster", group = "ground", flatOnly = false },
+    { zone = "Glass Zone", model = "BaseDrop_BambooGlass", itemDrop = "ItemDrop_BambooGlass", primary = "BambooGlassStalk", group = "ground", flatOnly = false },
+    { zone = "Glass Zone", model = "BaseDrop_BlueGlassDrop", itemDrop = "ItemDrop_BlueGlassDrop", primary = "BlueGlassDropBerry", group = "ground", flatOnly = false },
 }
 
 -- 🍬 วัตถุดิบ 15 ชนิด = ชิ้นส่วนของต้นทั้ง 5 (ลำดับในลิสต์ = ลำดับที่ใช้กระจายต้นทุนใน RoomCraftDefs และลำดับที่โชว์ในคลัง)
@@ -97,7 +97,7 @@ MaterialDefs.List = {
     -- 🍬🍬 Base Drop เฟส 2 (2026-09-28 · CEO อนุมัติ dl-027) ชิ้นลูกของ 40 ต้นใหม่ = 122 id · สเปก out/hotelsuite_basedrop_newzones_defs_rin_20260928.md ข้อ 2
     --     15 id ข้างบน (คลังผู้เล่น + RoomCraftDefs.cost) ไม่ถูกแตะแม้ตัวเดียว · ไม่มี id ใหม่ชนกับ 15 id เดิม (ตรวจแล้ว)
     --     color เป็น placeholder เดาจากชื่อ (Rin 4.4) · RubberRingTree / PurpleStingyMushroom มีลูก 4 ชิ้น (TreePieces นับจากจำนวนแถวจริง)
-    -- 🌳 Bone zone
+    -- 🌳 Bone Zone
     { id = "SkullFlowerCluster", name = "Skull Flower Cluster", tree = "BaseDrop_SkullFlowerTrio", color = Color3.fromRGB(230, 225, 210) },
     { id = "SkullFlowerStem", name = "Skull Flower Stem", tree = "BaseDrop_SkullFlowerTrio", color = Color3.fromRGB(120, 170, 110) },
     { id = "SkullFlowerCone", name = "Skull Flower Cone", tree = "BaseDrop_SkullFlowerTrio", color = Color3.fromRGB(200, 80, 90) },
@@ -113,7 +113,7 @@ MaterialDefs.List = {
     { id = "HandSkullBase", name = "Hand Skull Base", tree = "BaseDrop_HandSkullFlower", color = Color3.fromRGB(225, 215, 195) },
     { id = "HandSkullFingerFlower", name = "Hand Skull Finger Flower", tree = "BaseDrop_HandSkullFlower", color = Color3.fromRGB(235, 150, 180) },
     { id = "HandSkullArmStem", name = "Hand Skull Arm Stem", tree = "BaseDrop_HandSkullFlower", color = Color3.fromRGB(130, 160, 110) },
-    -- 🌳 Duck zone
+    -- 🌳 Duck Zone
     { id = "PoomDuckNeo", name = "Poom Duck Neo", tree = "BaseDrop_PoomDuck", color = Color3.fromRGB(255, 225, 90) },
     { id = "PoomDuckStud", name = "Poom Duck Stud", tree = "BaseDrop_PoomDuck", color = Color3.fromRGB(255, 235, 140) },
     { id = "PoomDuckCore", name = "Poom Duck Core", tree = "BaseDrop_PoomDuck", color = Color3.fromRGB(255, 210, 60) },
@@ -211,7 +211,7 @@ MaterialDefs.List = {
     { id = "BlackCookieStripe", name = "Black Cookie Stripe", tree = "BaseDrop_BlackCookieAndCream", color = Color3.fromRGB(50, 40, 38) },
     { id = "BlackCookieLeafCluster", name = "Black Cookie Leaf Cluster", tree = "BaseDrop_BlackCookieAndCream", color = Color3.fromRGB(65, 50, 45) },
     { id = "BlackCookieCreamStick", name = "Black Cookie Cream Stick", tree = "BaseDrop_BlackCookieAndCream", color = Color3.fromRGB(245, 240, 230) },
-    -- 🌳 Glass zone
+    -- 🌳 Glass Zone
     { id = "GlassBubbleFlower", name = "Glass Bubble Flower", tree = "BaseDrop_GlassBubble", color = Color3.fromRGB(200, 240, 255) },
     { id = "GlassBubbleCore", name = "Glass Bubble Core", tree = "BaseDrop_GlassBubble", color = Color3.fromRGB(170, 225, 250) },
     { id = "GlassBubbleBrick", name = "Glass Bubble Brick", tree = "BaseDrop_GlassBubble", color = Color3.fromRGB(140, 200, 230) },

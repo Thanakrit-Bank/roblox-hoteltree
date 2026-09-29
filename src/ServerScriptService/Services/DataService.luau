@@ -27,7 +27,7 @@ local PROFILE_TEMPLATE = {
     OffHand = false,                -- ไอเทมมือซ้าย · false = ไม่ถืออะไร
                                     --   ⚠️ ใช้ false ไม่ใช่ nil เพราะ template ของ ProfileStore เก็บค่า nil ไม่ได้ (เท่ากับไม่มี field)
                                     --   false เป็น falsy เหมือน nil ⇒ ทุกจุดที่เช็ค `if profile.OffHand` / `if id then` ทำงานเหมือนเดิมทุกประการ
-    Version = 1,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
+    Version = 2,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
 }
 
 -- 🔢 migration ตาม schema version — จุดเดียวของทั้งเกมที่ไต่เวอร์ชันข้อมูลผู้เล่น (เรียกหลัง Reconcile เสมอ)
@@ -35,14 +35,29 @@ local PROFILE_TEMPLATE = {
 -- ⚠️ ห้ามเปลี่ยนความหมาย field เดิม ห้ามลบของผู้เล่นในนี้ — migration ที่ทำข้อมูลหาย กู้คืนไม่ได้
 -- หมายเหตุขอบเขตรอบแรก: โปรไฟล์ก่อนมี Version จะถูก Reconcile เติมเป็น 1 ไปแล้ว ⇒ แยกจากโปรไฟล์ใหม่ไม่ได้
 -- ซึ่งไม่เป็นไร เพราะ v0→v1 ไม่มีการย้ายข้อมูลเลย (เพิ่ม field ล้วน ๆ ซึ่ง Reconcile จัดการครบ) — ตั้งแต่ v2 ไปจะแยกได้ชัด
-local SCHEMA_VERSION = 1
+local SCHEMA_VERSION = 2
 local function migrateSchema(data)
     if type(data) ~= "table" then return end
     local v = tonumber(data.Version) or 0
     if v < 1 then
         v = 1   -- v0 = โปรไฟล์ก่อนมี Version — field ที่ขาด (Carried/SeenItems/OffHand) Reconcile เติมให้แล้ว ไม่ต้องทำอะไรเพิ่ม
     end
-    -- ประกาศขั้นถัดไปตรงนี้: if v < 2 then ... v = 2 end
+    if v < 2 then   -- ห้องพักธรรมดา-N → StandardRoomN (CEO 29 ก.ย.) คีย์คลัง + ห้องที่วางแล้ว + ช่องพก/ของเคยเห็น
+        local function ren(s) return (s:gsub("_ห้องพักธรรมดา%-", "_StandardRoom", 1)) end
+        local items = {}
+        for k, c in pairs(data.RoomItems or {}) do local nk = ren(k); items[nk] = (items[nk] or 0) + c end
+        data.RoomItems = items
+        for _, t in ipairs({ data.Carried or {}, data.SeenItems or {} }) do
+            local moved = {}
+            for k, val in pairs(t) do if type(k) == "string" and ren(k) ~= k then moved[k] = val end end
+            for k, val in pairs(moved) do t[k] = nil; t[ren(k)] = val end
+        end
+        for _, s in pairs((data.Plot or {}).Slots or {}) do
+            if type(s) == "table" and type(s.modelId) == "string" then s.modelId = (s.modelId:gsub("^ห้องพักธรรมดา%-", "StandardRoom", 1)) end
+        end
+        v = 2
+    end
+    -- ประกาศขั้นถัดไปตรงนี้: if v < 3 then ... v = 3 end
     data.Version = math.max(v, SCHEMA_VERSION)   -- โปรไฟล์จากบิลด์ใหม่กว่า (v สูงกว่า) คงเลขเดิมไว้ ไม่ถอยหลัง
 end
 
@@ -75,7 +90,7 @@ function DataService.Load(player)
         local data = profile.Data
         data.RoomItems = data.RoomItems or {}
         -- แจกแบบเดียวพอ (2026-08-22 ตามผู้ใช้) — เดิม 7 แบบ = 7 ชนิด กินช่องกระเป๋าจนไอเทมร้านไม่เหลือที่
-        local testModels = { "ห้องพักธรรมดา-1" }
+        local testModels = { "StandardRoom1" }
         for _, m in ipairs(testModels) do
             local key = "9_" .. m   -- 9 = SSS · format "<grade>_<modelId>"
             if (data.RoomItems[key] or 0) < 66 then data.RoomItems[key] = 66 end
