@@ -38,7 +38,29 @@ if game:GetService("RunService"):IsClient() then
     end
 end
 
-function RoomModelDefs.Get(id) return RoomModelDefs.ById[id] end
+-- ฝั่ง client: ห้องใหม่อาจ replicate มาถึงหลัง require (เน็ตช้า) → หาไม่เจอให้ค้นใหม่ใน RS.RoomModels
+-- และ Workspace."Hotel Room"."Standard Room" ทุกครั้ง แล้ว Register (server ไม่เข้าทางนี้ ใช้ RoomSync เหมือนเดิม)
+local function findRoomModelOnClient(id)
+    local rm = game:GetService("ReplicatedStorage"):FindFirstChild("RoomModels")
+    local m = rm and rm:FindFirstChild(id)
+    if m and m:IsA("Model") then return m end
+    local hotel = workspace:FindFirstChild("Hotel Room")
+    local pool = hotel and hotel:FindFirstChild("Standard Room")
+    m = pool and pool:FindFirstChild(id)
+    if m and m:IsA("Model") then return m end
+    return nil
+end
+-- RoomIconBuilder ใช้ตัวค้นเดียวกันหาโมเดลจริงมาทำไอคอน (คืน Model หรือ nil)
+RoomModelDefs.FindModel = findRoomModelOnClient
+
+function RoomModelDefs.Get(id)
+    local d = RoomModelDefs.ById[id]
+    if d == nil and type(id) == "string" and game:GetService("RunService"):IsClient() and findRoomModelOnClient(id) then
+        RoomModelDefs.Register(id)
+        d = RoomModelDefs.ById[id]
+    end
+    return d
+end
 
 function RoomModelDefs.RandomId()
     local list = RoomModelDefs.List

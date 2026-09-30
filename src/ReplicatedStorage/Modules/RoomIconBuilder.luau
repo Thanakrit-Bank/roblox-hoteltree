@@ -47,14 +47,15 @@ local function computeFrontDir(model)
     return nil
 end
 
+local RoomModelDefs = require(script.Parent.RoomModelDefs)
 local modelCache = {}
 local function getModel(modelId)
     if modelId and modelCache[modelId] then return modelCache[modelId] end
-    if not RoomModelsFolder then return nil end   -- ไม่มีโฟลเดอร์ — คืน nil ให้ไอคอนว่าง แทนที่จะ error
-    local m = modelId and RoomModelsFolder:FindFirstChild(modelId)
-    if not m then m = RoomModelsFolder:GetChildren()[1] end  -- fallback กัน modelId ไม่พบ
-    if m and modelId then modelCache[modelId] = m end
-    return m
+    -- ค้นที่เดียวกับ RoomModelDefs.Get() (RS.RoomModels แล้ว Workspace."Hotel Room"."Standard Room") — ห้องที่ replicate มาช้าก็เจอ
+    local m = type(modelId) == "string" and RoomModelDefs.FindModel(modelId) or nil
+    if m then modelCache[modelId] = m; return m end
+    -- fallback กัน modelId ไม่พบ — ไม่แคช ห้องจริงมาถึงเมื่อไหร่ครั้งหน้าได้ไอคอนของห้องจริง
+    return RoomModelsFolder and RoomModelsFolder:GetChildren()[1] or nil
 end
 
 -- core: สร้าง ViewportFrame จาก template (Model หรือ BasePart) · useDoorFront=true จัดกล้องตามประตู, false=มุม 3/4 ทั่วไป
