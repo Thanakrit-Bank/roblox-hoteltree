@@ -37,6 +37,7 @@ end
 local MaterialDefs = require(MaterialDefsM)
 local RoomDefs = require(RoomDefsM)
 local RoomIconBuilder = require(RoomIconM)
+local okRMD, RoomModelDefs = pcall(require, waitFor(Modules, "RoomModelDefs")); if not okRMD then warn("[HotbarController] RoomModelDefs โหลดไม่ได้ — ใช้ชื่อเกรดแทน"); RoomModelDefs = nil end
 local ShopDefs = require(ShopDefsM)
 
 local player = Players.LocalPlayer
@@ -105,7 +106,7 @@ local function infoForKey(key)
     if not key then return nil end
     local cat, id = key:match("^(%a+):(.+)$")
     if cat=="material" then local d=MaterialDefs.Get(id); if d then return {name=d.name,color=d.color,count=mats[id] or 0} end
-    elseif cat=="room" then local gradeStr=id:match("^(%d+)_"); local d=gradeStr and RoomDefs.Get(tonumber(gradeStr)); if d then return {name=d.name,color=d.color,count=roomItems[id] or 0,room=true} end
+    elseif cat=="room" then local gradeStr=id:match("^(%d+)_"); local d=gradeStr and RoomDefs.Get(tonumber(gradeStr)); local modelId=id:match("^%d+_(.+)$"); local md=RoomModelDefs and modelId and RoomModelDefs.Get(modelId); if d then return {name=(md and md.displayName) or d.name,color=d.color,count=roomItems[id] or 0,room=true} end
     elseif cat=="shop" then local d=ShopDefs.Get(id); if d then return {name=d.name,color=d.color,count=shopItems[id] or 0} end
     elseif cat=="named" then return {name=(id=="FlyingCarpet" and "Flying Carpet" or id), color=CARPET_COLOR, count=nil} end
 end
