@@ -226,7 +226,7 @@ local function buildRoomVisual(pad, slot)
     -- ===== ออร่า/เอฟเฟกต์แยกระดับเกรด (สีตามเกรด, เข้ม/สว่างขึ้นตามอันดับ) =====
     -- ห่อด้วย pcall กันไม่ให้ error ใด ๆ ในส่วนตกแต่งนี้ไปกระทบ billboard/queueBb ที่จำเป็นต่อเกมเพลย์
     pcall(function()
-        local rank = def.grade  -- 1(F) ต่ำสุด ถึง 9(SSS) สูงสุด
+        local rank = def.grade  -- 1(F) ต่ำสุด ถึง 8(SS) สูงสุด (ตัด SSS 1 ต.ค. 2026)
         local footDiameter = math.max(actualSize.X, actualSize.Z) + 2
 
         local ring = Instance.new("Part")
@@ -1690,8 +1690,8 @@ function PlotService.RollerInfo(player)
         level = lv, maxLevel = #Config.RollerLevels,
         luck = cur.luck, nextLuck = nxt and nxt.luck or nil, cost = nxt and nxt.cost or nil,
         cash = profile.Cash or 0,
-        sssNow = chance(9, cur.luck), sssNext = nxt and chance(9, nxt.luck) or nil,
-        ssNow  = chance(8, cur.luck), ssNext  = nxt and chance(8, nxt.luck) or nil,
+        ssNow  = chance(8, cur.luck), ssNext  = nxt and chance(8, nxt.luck) or nil,   -- เกรดสูงสุด SS (8) · ตัด SSS 1 ต.ค. 2026
+        sNow   = chance(7, cur.luck), sNext   = nxt and chance(7, nxt.luck) or nil,
         fNow   = chance(1, cur.luck), fNext   = nxt and chance(1, nxt.luck) or nil,
     }
 end

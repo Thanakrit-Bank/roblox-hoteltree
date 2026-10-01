@@ -1,7 +1,7 @@
 -- เกรดห้อง (จากการสุ่ม): ยิ่งเกรดสูง weight ยิ่งน้อย, รายได้พื้นฐาน+ราคายิ่งสูง
 -- แต่ละห้องอัปเกรดเลเวลได้ถึง MaxTier
 -- หมายเหตุ: ไม่มี field ขนาด/รูปลักษณ์ในตารางนี้แล้ว (แยกไปอยู่ RoomModelDefs)
--- ขนาดจริงคำนวณสดจาก footprint ของโมเดลที่สุ่มได้ + ตัวคูณตามเกรด (ดู PlotService.buildRoomVisual)
+-- ขนาดจริงคำนวณสดจาก footprint ของโมเดลที่สุ่มได้ × สเกลตาม tier อย่างเดียว (+0.8% ต่อ tier — ไม่มีตัวคูณตามเกรด · ดู PlotService.buildRoomVisual)
 local RoomDefs = {}
 
 RoomDefs.MaxTier = 10
@@ -15,7 +15,6 @@ RoomDefs.Grades = {
     { grade = 6, name = "A",   color = Color3.fromRGB(230, 150, 60),  weight = 3,   income = 900,   price = 150000  },
     { grade = 7, name = "S",   color = Color3.fromRGB(220, 70, 80),   weight = 1.7, income = 3600,  price = 750000  },
     { grade = 8, name = "SS",  color = Color3.fromRGB(255, 205, 50),  weight = 0.7, income = 14000, price = 3500000 },
-    { grade = 9, name = "SSS", color = Color3.fromRGB(255, 255, 255), weight = 0.1, income = 55000, price = 15000000 },
 }
 
 function RoomDefs.Get(grade) return RoomDefs.Grades[grade] end

@@ -27,7 +27,7 @@ local PROFILE_TEMPLATE = {
     OffHand = false,                -- ไอเทมมือซ้าย · false = ไม่ถืออะไร
                                     --   ⚠️ ใช้ false ไม่ใช่ nil เพราะ template ของ ProfileStore เก็บค่า nil ไม่ได้ (เท่ากับไม่มี field)
                                     --   false เป็น falsy เหมือน nil ⇒ ทุกจุดที่เช็ค `if profile.OffHand` / `if id then` ทำงานเหมือนเดิมทุกประการ
-    Version = 2,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
+    Version = 3,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
 }
 
 -- 🔢 migration ตาม schema version — จุดเดียวของทั้งเกมที่ไต่เวอร์ชันข้อมูลผู้เล่น (เรียกหลัง Reconcile เสมอ)
@@ -35,7 +35,7 @@ local PROFILE_TEMPLATE = {
 -- ⚠️ ห้ามเปลี่ยนความหมาย field เดิม ห้ามลบของผู้เล่นในนี้ — migration ที่ทำข้อมูลหาย กู้คืนไม่ได้
 -- หมายเหตุขอบเขตรอบแรก: โปรไฟล์ก่อนมี Version จะถูก Reconcile เติมเป็น 1 ไปแล้ว ⇒ แยกจากโปรไฟล์ใหม่ไม่ได้
 -- ซึ่งไม่เป็นไร เพราะ v0→v1 ไม่มีการย้ายข้อมูลเลย (เพิ่ม field ล้วน ๆ ซึ่ง Reconcile จัดการครบ) — ตั้งแต่ v2 ไปจะแยกได้ชัด
-local SCHEMA_VERSION = 2
+local SCHEMA_VERSION = 3
 local function migrateSchema(data)
     if type(data) ~= "table" then return end
     local v = tonumber(data.Version) or 0
@@ -57,7 +57,26 @@ local function migrateSchema(data)
         end
         v = 2
     end
-    -- ประกาศขั้นถัดไปตรงนี้: if v < 3 then ... v = 3 end
+    if v < 3 then   -- ตัดเกรด SSS (9) เหลือ 8 เกรด F–SS (CEO 1 ต.ค. 2026) ⇒ ของเกรด 9 ทุกชิ้นกลายเป็น SS (8) — ห้ามของหาย
+        local function down(k) return (k:gsub("^9_", "8_", 1)) end   -- แตะแค่คำนำหน้า ASCII "9_" — ชื่อโมเดลภาษาไทยไม่ถูกตัด
+        local items = {}
+        for k, c in pairs(data.RoomItems or {}) do
+            local nk = type(k) == "string" and down(k) or k
+            items[nk] = (items[nk] or 0) + (tonumber(c) or 0)   -- "9_X" + "8_X" รวมจำนวนเข้าคีย์เดียว
+        end
+        data.RoomItems = items
+        for _, t in ipairs({ data.Carried or {}, data.SeenItems or {} }) do
+            local moved = {}
+            for k, val in pairs(t) do if type(k) == "string" and down(k) ~= k then moved[k] = val end end
+            for k, val in pairs(moved) do t[k] = nil; local nk = down(k); if t[nk] == nil then t[nk] = val end end
+        end
+        if type(data.OffHand) == "string" then data.OffHand = down(data.OffHand) end
+        for _, s in pairs((data.Plot or {}).Slots or {}) do
+            if type(s) == "table" and tonumber(s.grade) == 9 then s.grade = 8 end   -- ห้องที่วางแล้ว: tier/modelId คงเดิม
+        end
+        v = 3
+    end
+    -- ประกาศขั้นถัดไปตรงนี้: if v < 4 then ... v = 4 end
     data.Version = math.max(v, SCHEMA_VERSION)   -- โปรไฟล์จากบิลด์ใหม่กว่า (v สูงกว่า) คงเลขเดิมไว้ ไม่ถอยหลัง
 end
 
@@ -85,14 +104,14 @@ function DataService.Load(player)
     profile:Reconcile()                -- เติม field ใหม่ ๆ ที่เพิ่มภายหลัง
     migrateSchema(profile.Data)        -- 🔢 ไต่เวอร์ชันข้อมูล (ต้องอยู่หลัง Reconcile — ไม่งั้น field ใหม่ยังไม่มีให้ดู)
 
-    -- 🧪 เทส (Studio เท่านั้น — มี guard IsStudio จึงไม่หลุดเข้าเกมจริง): เติมห้อง SSS (grade 9) ในคลังให้พอเทส L1-L5 (สูงสุด 66 ช่อง)
+    -- 🧪 เทส (Studio เท่านั้น — มี guard IsStudio จึงไม่หลุดเข้าเกมจริง): เติมห้อง SS (grade 8 = เกรดสูงสุด) ในคลังให้พอเทส L1-L5 (สูงสุด 66 ช่อง)
     if game:GetService("RunService"):IsStudio() then
         local data = profile.Data
         data.RoomItems = data.RoomItems or {}
         -- แจกแบบเดียวพอ (2026-08-22 ตามผู้ใช้) — เดิม 7 แบบ = 7 ชนิด กินช่องกระเป๋าจนไอเทมร้านไม่เหลือที่
         local testModels = { "StandardRoom1" }
         for _, m in ipairs(testModels) do
-            local key = "9_" .. m   -- 9 = SSS · format "<grade>_<modelId>"
+            local key = "8_" .. m   -- 8 = SS (เกรดสูงสุดหลังตัด 1 ต.ค. 2026) · format "<grade>_<modelId>"
             if (data.RoomItems[key] or 0) < 66 then data.RoomItems[key] = 66 end
         end
     end

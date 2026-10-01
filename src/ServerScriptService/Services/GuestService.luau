@@ -1354,7 +1354,7 @@ function GuestService.Init()
     -- pre-warm pool อวตาร์จริงตั้งแต่เริ่มเซิร์ฟเวอร์ (โหลด background หลายตัวพร้อมกัน ไม่บล็อก)
     for i = 1, 5 do growAvatarPoolAsync() end
 
-    -- 🔧 DEBUG (Studio): DbgLoad — set Grade SSS ทุก pad + Invalidate (heavy-load test)
+    -- 🔧 DEBUG (Studio): DbgLoad — set Grade SS (8 = เกรดสูงสุด) ทุก pad + Invalidate (heavy-load test)
     local RunService = game:GetService("RunService")
     if RunService:IsStudio() then   -- dl-018: ไม่สร้าง remote นี้ในเกมจริงเลย (เดิมสร้างนอก guard → exploiter เห็น/ยิงได้)
         local rem = game.ReplicatedStorage.Remotes:FindFirstChild("DbgLoad") or Instance.new("RemoteEvent")
@@ -1392,12 +1392,12 @@ function GuestService.Init()
             for k, sid in ipairs(ids) do
                 -- หมุนใช้โมเดลห้องให้ครบทุกแบบ (id ต้องตรงชื่อ instance ใน RoomModels)
                 local modelId = RoomModelDefs.List[((k - 1) % #RoomModelDefs.List) + 1].id
-                PlotSvc.RequestPlaceRoom(plr, sid, "9_" .. modelId)
+                PlotSvc.RequestPlaceRoom(plr, sid, "8_" .. modelId)
                 n = n + 1
                 if k % 8 == 0 then task.wait() end   -- แบ่งเฟรม กันค้างตอน 66 ห้อง
             end
             Reputation.Invalidate(plot)
-            print("[DbgLoad] SSS x"..n.." + Invalidate")
+            print("[DbgLoad] SS x"..n.." + Invalidate")
         end)
     end  -- if RunService:IsStudio()
 

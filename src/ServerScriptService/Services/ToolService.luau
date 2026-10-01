@@ -198,7 +198,7 @@ function ToolService.SetOffHand(player, itemId)
     ShopService.PushSync(player)
 end
 
--- 🧪 เทส (Studio เท่านั้น): FlyingCarpet เป็นไอเทมเริ่มต้นให้อัตโนมัติ เหมือน SSS inject ใน DataService
+-- 🧪 เทส (Studio เท่านั้น): FlyingCarpet เป็นไอเทมเริ่มต้นให้อัตโนมัติ เหมือนการเติมห้อง SS (เกรด 8) ใน DataService
 --    ต้นฉบับอยู่ที่ workspace.FlyingCarpet — ย้ายเก็บเป็น template ตอน Init (ไม่ให้เกะกะใน play world)
 local carpetTemplate
 local function loadCarpetTemplate()

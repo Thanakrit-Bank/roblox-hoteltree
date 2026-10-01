@@ -72,9 +72,9 @@ ShowRollerUpgrade.OnClientEvent:Connect(function(info)
     if type(info) ~= "table" then return end
     if info.cost then
         body.Text = string.format(
-            "Roller Lv.%d → Lv.%d\n\nLuck  ×%.2f → ×%.2f\n\nChance to roll:\n   SSS   %.2f%%  →  %.2f%%\n   SS     %.2f%%  →  %.2f%%\n   F       %.1f%%  →  %.1f%%\n\nCost: $%s",
+            "Roller Lv.%d → Lv.%d\n\nLuck  ×%.2f → ×%.2f\n\nChance to roll:\n   SS     %.2f%%  →  %.2f%%\n   S       %.2f%%  →  %.2f%%\n   F       %.1f%%  →  %.1f%%\n\nCost: $%s",
             info.level, info.level + 1, info.luck, info.nextLuck,
-            info.sssNow, info.sssNext, info.ssNow, info.ssNext, info.fNow, info.fNext,
+            info.ssNow, info.ssNext, info.sNow, info.sNext, info.fNow, info.fNext,   -- เกรดสูงสุด SS (ตัด SSS 1 ต.ค. 2026)
             NumberFormat.Abbreviate(info.cost))
         local canAfford = (info.cash or 0) >= info.cost
         yesBtn.Visible = true
@@ -85,8 +85,8 @@ ShowRollerUpgrade.OnClientEvent:Connect(function(info)
         noBtn.Text = "Cancel"
     else
         body.Text = string.format(
-            "Roller is at max level (Lv.%d)\n\nLuck ×%.2f\n\nChance to roll:\n   SSS   %.2f%%\n   SS     %.2f%%\n   F       %.1f%%",
-            info.level, info.luck, info.sssNow, info.ssNow, info.fNow)
+            "Roller is at max level (Lv.%d)\n\nLuck ×%.2f\n\nChance to roll:\n   SS     %.2f%%\n   S       %.2f%%\n   F       %.1f%%",
+            info.level, info.luck, info.ssNow, info.sNow, info.fNow)
         yesBtn.Visible = false
         yesBtn.Active = false   -- ระดับสูงสุดแล้ว — กันไว้อีกชั้น
         noBtn.Text = "Close"
