@@ -13,7 +13,8 @@ local RateLimit      = require(RS.Modules.RateLimit)   -- 🛡️ กันย�
 local ToolService = {}
 
 
-local function toolName(spec) return string.format("%s (x%d)", spec.name, spec.count) end
+-- 🏷️ Tool ห้องใช้ป้ายชื่อแบบเดียวกับ hotbar: "<displayName> (<เกรด>)" เช่น "Standard Room 1 (B)" — ไม่มีสคริปต์ไหนอ่านชื่อนี้ (ทุกตัวใช้ Attribute Cat/Id)
+local function toolName(spec) return spec.toolLabel or string.format("%s (x%d)", spec.name, spec.count) end
 
 local function desiredTools(profile)
     local list = {}
@@ -30,7 +31,8 @@ local function desiredTools(profile)
             if def then
                 local mdef = RoomModelDefs.Get(modelId)
                 local nm = mdef and (def.name.." "..mdef.roomType) or def.name
-                list["room:"..itemKey] = {cat="room", id=itemKey, name=nm, count=c, color=def.color, room=true, modelId=modelId}
+                local label = mdef and string.format("%s (%s)", mdef.displayName or mdef.roomType, def.name) or nil
+                list["room:"..itemKey] = {cat="room", id=itemKey, name=nm, count=c, color=def.color, room=true, modelId=modelId, toolLabel=label}
             end
         end
     end
