@@ -73,7 +73,7 @@ local modelInfoCache = {}  -- modelId -> { template=Model, footprint=number }
 -- คำนวณมุมที่ "ประตู" (หรือ "ส้มหน้าประตู" เป็น fallback สำหรับโมเดลที่ geometry เอียงมากจนประตูหลักดูใกล้ศูนย์กลางเกินไป)
 -- หันออกจากศูนย์กลางอาคาร เทียบกับแกน -Z ของ pivot ปัจจุบันของ template (ก่อน clone/scale/หมุนใดๆ)
 -- คืน nil ถ้าไม่มีชื่อไหนเลยที่ใช้งานได้ (ไม่เจอ หรือเจอแต่ใกล้ศูนย์กลางเกินไปทั้งหมด)
-local DOOR_CANDIDATE_NAMES = { "ประตู", "ส้มหน้าประตู" }
+local DOOR_CANDIDATE_NAMES = { "Door", "ประตู", "DoorsideOrange", "ส้มหน้าประตู" }  -- "Door"/"DoorsideOrange" = ชื่อใหม่ (CEO 1 ต.ค. 2026) · ชื่อไทยเก็บไว้เป็น fallback
 
 local function computeDoorAngle(template)
     local pivot = template:GetPivot()
@@ -149,7 +149,8 @@ local function buildRoomVisual(pad, slot)
             part.Anchored = true
             -- 🚪 ประตูเดินทะลุได้ (ผู้ใช้สั่ง 2026-08-18) — บังคับตอน clone ด้วย
             --    เผื่อโมเดลห้องใหม่ในอนาคตลืมตั้ง CanCollide=false ที่ต้นฉบับ
-            if part.Name == "ประตู" or part:FindFirstAncestor("ประตู") then
+            if part.Name == "Door" or part:FindFirstAncestor("Door")
+                or part.Name == "ประตู" or part:FindFirstAncestor("ประตู") then
                 part.CanCollide = false
             end
         end
@@ -213,7 +214,9 @@ local function buildRoomVisual(pad, slot)
     local pivot0 = visual:GetPivot()
     local bottomOffsetY = lowestY - pivot0.Position.Y
     local targetBottomY = pad.Position.Y + pad.Size.Y/2
-    visual:PivotTo(CFrame.new(pad.Position.X, targetBottomY - bottomOffsetY, pad.Position.Z) * pivot0.Rotation)
+    -- XZ = กึ่งกลาง bbox ของโมเดลตรงกลาง pad (ไม่ขึ้นกับว่า pivot อยู่ตรงไหน) · Y = ชิ้นต่ำสุดแตะผิว pad · คงการหมุน (CEO 1 ต.ค. 2026)
+    local bbCenter = visual:GetBoundingBox().Position
+    visual:PivotTo(CFrame.new(pad.Position.X + (pivot0.Position.X - bbCenter.X), targetBottomY - bottomOffsetY, pad.Position.Z + (pivot0.Position.Z - bbCenter.Z)) * pivot0.Rotation)
     visual.Parent = room
 
     local _, actualSize = visual:GetBoundingBox()
@@ -410,7 +413,9 @@ local function showRoomOnPad(pad, grade, modelId, withBuy)
         rotYaw = info.doorAngle - math.atan2(d.X, -d.Z)
     end
     local rotated = visRoom:GetPivot() * CFrame.Angles(0, rotYaw, 0)
-    visRoom:PivotTo(CFrame.new(pad.Position + Vector3.new(0, 8, 0)) * rotated.Rotation)
+    visRoom:PivotTo(rotated)
+    local bbCenter = visRoom:GetBoundingBox().Position   -- XZ = กึ่งกลาง bbox เหนือกลาง pad (ไม่ขึ้นกับ pivot) · Y คงเดิม pivot = pad+8 (CEO 1 ต.ค. 2026)
+    visRoom:PivotTo(CFrame.new(pad.Position + Vector3.new(rotated.Position.X - bbCenter.X, 8, rotated.Position.Z - bbCenter.Z)) * rotated.Rotation)
     visRoom.Parent = pad
     if withBuy then
         local def = RoomDefs.Get(grade)

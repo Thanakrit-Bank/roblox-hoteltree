@@ -9,7 +9,7 @@ end
 
 -- ทิศ "ด้านหน้า" ของโมเดล = จากศูนย์กลาง → ชิ้น "ประตู" (snap เข้าแกน 90° ให้ตรงกับ PlotService.computeDoorAngle)
 -- คืน Vector3 แนวราบ (XZ) หรือ nil ถ้าหาประตูไม่เจอ/ใกล้ศูนย์กลางเกินไป
-local DOOR_CANDIDATE_NAMES = { "ประตู", "ส้มหน้าประตู" }
+local DOOR_CANDIDATE_NAMES = { "Door", "ประตู", "DoorsideOrange", "ส้มหน้าประตู" }  -- ต้องตรงกับ PlotService.DOOR_CANDIDATE_NAMES
 local function computeFrontDir(model)
     local cf, size = model:GetBoundingBox()
     local footprint = math.max(size.X, size.Z)
