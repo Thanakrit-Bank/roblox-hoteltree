@@ -40,12 +40,12 @@ MaterialDefs.Trees = {
     { zone = "Cosmic Zone", model = "BaseDrop_SunordStar", itemDrop = "ItemDrop_SunordStar", primary = "SunordCore", group = "ground", flatOnly = false },
     { zone = "Cosmic Zone", model = "BaseDrop_CosmicCapMold", itemDrop = "ItemDrop_CosmicCapMold", primary = "CapMoldSpike", group = "ground", flatOnly = false },
     { zone = "Cosmic Zone", model = "BaseDrop_MoonnyOrb", itemDrop = "ItemDrop_MoonnyOrb", primary = "MoonnyCrystal", group = "ground", flatOnly = false },
-    -- 🌳 Graden Zone
-    { zone = "Graden Zone", model = "BaseDrop_ReddyCherryTree", itemDrop = "ItemDrop_ReddyCherryTree", primary = "ReddyCherryCluster", group = "tree", flatOnly = true },
-    { zone = "Graden Zone", model = "BaseDrop_DuckdilionFlower", itemDrop = "ItemDrop_DuckdilionFlower", primary = "DuckdilionBloom", group = "ground", flatOnly = false },
-    { zone = "Graden Zone", model = "BaseDrop_DuckGrapeTree", itemDrop = "ItemDrop_DuckGrapeTree", primary = "DuckGrapeCluster", group = "tree", flatOnly = true },
-    { zone = "Graden Zone", model = "BaseDrop_CarrotDog", itemDrop = "ItemDrop_CarrotDog", primary = "CarrotDogBody", group = "ground", flatOnly = false },
-    { zone = "Graden Zone", model = "BaseDrop_StrawberryTree", itemDrop = "ItemDrop_StrawberryTree", primary = "StrawberryFruit", group = "tree", flatOnly = true },
+    -- 🌳 Garden Zone
+    { zone = "Garden Zone", model = "BaseDrop_ReddyCherryTree", itemDrop = "ItemDrop_ReddyCherryTree", primary = "ReddyCherryCluster", group = "tree", flatOnly = true },
+    { zone = "Garden Zone", model = "BaseDrop_DuckdelionFlower", itemDrop = "ItemDrop_DuckdelionFlower", primary = "DuckdelionBloom", group = "ground", flatOnly = false },
+    { zone = "Garden Zone", model = "BaseDrop_DuckGrapeTree", itemDrop = "ItemDrop_DuckGrapeTree", primary = "DuckGrapeCluster", group = "tree", flatOnly = true },
+    { zone = "Garden Zone", model = "BaseDrop_CarrotDog", itemDrop = "ItemDrop_CarrotDog", primary = "CarrotDogBody", group = "ground", flatOnly = false },
+    { zone = "Garden Zone", model = "BaseDrop_StrawberryTree", itemDrop = "ItemDrop_StrawberryTree", primary = "StrawberryFruit", group = "tree", flatOnly = true },
     -- 🌳 Beach Zone
     { zone = "Beach Zone", model = "BaseDrop_ShellJa", itemDrop = "ItemDrop_ShellJa", primary = "ShellJaCore", group = "ground", flatOnly = false },
     { zone = "Beach Zone", model = "BaseDrop_RubberRingTree", itemDrop = "ItemDrop_RubberRingTree", primary = "RubberRingFruit", group = "tree", flatOnly = true },
@@ -145,13 +145,13 @@ MaterialDefs.List = {
     { id = "MoonnyCrystal", name = "Moonny Crystal", tree = "BaseDrop_MoonnyOrb", color = Color3.fromRGB(190, 225, 255) },
     { id = "MoonnyFace", name = "Moonny Face", tree = "BaseDrop_MoonnyOrb", color = Color3.fromRGB(235, 240, 250) },
     { id = "MoonnyStem", name = "Moonny Stem", tree = "BaseDrop_MoonnyOrb", color = Color3.fromRGB(140, 160, 190) },
-    -- 🌳 Graden Zone
+    -- 🌳 Garden Zone
     { id = "ReddyCherryCluster", name = "Reddy Cherry Cluster", tree = "BaseDrop_ReddyCherryTree", color = Color3.fromRGB(210, 40, 60) },
     { id = "ReddyCherryBerry", name = "Reddy Cherry Berry", tree = "BaseDrop_ReddyCherryTree", color = Color3.fromRGB(230, 60, 80) },
     { id = "ReddyCherryStem", name = "Reddy Cherry Stem", tree = "BaseDrop_ReddyCherryTree", color = Color3.fromRGB(100, 150, 90) },
-    { id = "DuckdilionBloom", name = "Duckdilion Bloom", tree = "BaseDrop_DuckdilionFlower", color = Color3.fromRGB(250, 220, 80) },
-    { id = "DuckdilionLeaf", name = "Duckdilion Leaf", tree = "BaseDrop_DuckdilionFlower", color = Color3.fromRGB(110, 175, 90) },
-    { id = "DuckdilionStem", name = "Duckdilion Stem", tree = "BaseDrop_DuckdilionFlower", color = Color3.fromRGB(130, 160, 100) },
+    { id = "DuckdelionBloom", name = "Duckdelion Bloom", tree = "BaseDrop_DuckdelionFlower", color = Color3.fromRGB(250, 220, 80) },
+    { id = "DuckdelionLeaf", name = "Duckdelion Leaf", tree = "BaseDrop_DuckdelionFlower", color = Color3.fromRGB(110, 175, 90) },
+    { id = "DuckdelionStem", name = "Duckdelion Stem", tree = "BaseDrop_DuckdelionFlower", color = Color3.fromRGB(130, 160, 100) },
     { id = "DuckGrapeCluster", name = "Duck Grape Cluster", tree = "BaseDrop_DuckGrapeTree", color = Color3.fromRGB(120, 60, 160) },
     { id = "DuckGrapeStem", name = "Duck Grape Stem", tree = "BaseDrop_DuckGrapeTree", color = Color3.fromRGB(95, 140, 80) },
     { id = "DuckGrapeLeaf", name = "Duck Grape Leaf", tree = "BaseDrop_DuckGrapeTree", color = Color3.fromRGB(100, 170, 85) },
@@ -227,6 +227,17 @@ MaterialDefs.List = {
     { id = "BlueGlassDropAccent", name = "Blue Glass Drop Accent", tree = "BaseDrop_BlueGlassDrop", color = Color3.fromRGB(150, 200, 245) },
     { id = "BlueGlassDropStem", name = "Blue Glass Drop Stem", tree = "BaseDrop_BlueGlassDrop", color = Color3.fromRGB(110, 170, 150) },
     { id = "BlueGlassDropBerry", name = "Blue Glass Drop Berry", tree = "BaseDrop_BlueGlassDrop", color = Color3.fromRGB(90, 160, 240) },
+    -- 💎 Core 8 ระดับ (2026-10-02 · Blueprint Craft M1 · PLAN_FINAL_v2 §3.6) — ได้จาก Stone Ore (OreService M3) ไม่ใช่จากต้น
+    --     group = "core" · ไม่มี tree/zone ⇒ ลูปดัชนีข้างล่างไม่ใส่เข้า TreePieces/HarvestZone (ต้นสุ่มได้ Core ไม่ได้)
+    --     id = CoreTierDefs.Tiers[t].id (Core_F … Core_SS) — ห้ามใช้ชื่อเพลส "F Ore" (มีช่องว่าง)
+    { id = "Core_F",  name = "Core F",  group = "core", color = Color3.fromRGB(170, 170, 170) },
+    { id = "Core_E",  name = "Core E",  group = "core", color = Color3.fromRGB(120, 200, 120) },
+    { id = "Core_D",  name = "Core D",  group = "core", color = Color3.fromRGB(90, 160, 240) },
+    { id = "Core_C",  name = "Core C",  group = "core", color = Color3.fromRGB(170, 100, 230) },
+    { id = "Core_B",  name = "Core B",  group = "core", color = Color3.fromRGB(240, 90, 160) },
+    { id = "Core_A",  name = "Core A",  group = "core", color = Color3.fromRGB(250, 150, 50) },
+    { id = "Core_S",  name = "Core S",  group = "core", color = Color3.fromRGB(250, 215, 60) },
+    { id = "Core_SS", name = "Core SS", group = "core", color = Color3.fromRGB(255, 80, 70) },
 }
 
 MaterialDefs.ById = {}
@@ -264,7 +275,12 @@ end
 for _, m in ipairs(MaterialDefs.List) do
     m.icon = m.id
     local t = MaterialDefs.TreeByModel[m.tree]
-    if not t then
+    if m.group == "core" then
+        -- 💎 Core: ไม่ผูกต้นโดยตั้งใจ (ได้จาก Stone Ore) — ไม่ warn ไม่เข้า TreePieces
+        if m.tree ~= nil or m.zone ~= nil then
+            warn(("[MaterialDefs] Core %s ต้องไม่มี tree/zone — ตัดออกจาก TreePieces แล้ว"):format(m.id))
+        end
+    elseif not t then
         -- ชิ้นที่ไม่ผูกต้น = ไม่มีทางดรอปได้เลย (แต่ยังโชว์ในคลัง/สูตรได้) — ดังนั้นต้องส่งเสียง ไม่ปล่อยพังเงียบ
         warn(("[MaterialDefs] %s ระบุ tree='%s' ที่ไม่มีใน MaterialDefs.Trees — ชิ้นนี้จะไม่มีต้นให้ดรอป"):format(m.id, tostring(m.tree)))
     else
@@ -274,6 +290,9 @@ for _, m in ipairs(MaterialDefs.List) do
         m.flatOnly = t.flatOnly
         local pieces = MaterialDefs.TreePieces[t.model]
         pieces[#pieces + 1] = m.id
+    end
+    if MaterialDefs.ById[m.id] then   -- R5: id ซ้ำ (เช่น Core_* ชนวัตถุดิบ) — แถวหลังทับแถวแรกเงียบๆ ไม่ได้
+        warn(("[MaterialDefs] R5 id '%s' ซ้ำใน MaterialDefs.List"):format(m.id))
     end
     MaterialDefs.ById[m.id] = m
 end
