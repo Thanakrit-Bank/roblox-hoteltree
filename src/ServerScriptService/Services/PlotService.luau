@@ -1879,7 +1879,19 @@ function PlotService.Init()
     if not RequestRoomSync then
         RequestRoomSync = Instance.new("RemoteEvent"); RequestRoomSync.Name = "RequestRoomSync"; RequestRoomSync.Parent = Remotes
     end
-    RequestRoomSync.OnServerEvent:Connect(function(p) if RateLimit.check(p, "RoomSync", RateLimit.Sync) then pushRoomItems(p) end end)   -- ⏱ 1 วิ: ตอบด้วย serialize คลังห้องทั้งก้อน
+    -- ⏱ 1 วิ: ตอบด้วย serialize คลังห้องทั้งก้อน · โดนคูลดาวน์ = ส่งตามหลัง 1 ครั้ง ไม่ทิ้งเงียบ
+    --    (Craft/Inventory/Hotbar ขอพร้อมกันตอน join — ตัวที่โดนทิ้งแล้วต่อ handler ช้าจะค้าง x0) · คิวได้ 1 ตัวต่อคน ⇒ ยังไม่เกิน 1 push/วิ
+    local roomSyncQueued = {}
+    RequestRoomSync.OnServerEvent:Connect(function(p)
+        if RateLimit.check(p, "RoomSync", RateLimit.Sync) then pushRoomItems(p)
+        elseif not roomSyncQueued[p] then
+            roomSyncQueued[p] = true
+            task.delay(RateLimit.Sync, function()
+                roomSyncQueued[p] = nil
+                if p.Parent then RateLimit.stamp(p, "RoomSync"); pushRoomItems(p) end
+            end)
+        end
+    end)
 
     -- 🧭 ปุ่ม Teleport บน HUD → วาร์ปกลับแปลงตัวเอง (สร้าง remote เองแบบเดียวกับ RequestRoomSync — ไม่ต้องแก้ game tree)
     local RequestTeleportToPlot = Remotes:FindFirstChild("RequestTeleportToPlot")

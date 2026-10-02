@@ -183,12 +183,13 @@ Config.Pity = { threshold = 40, rareGrades = {"SS"}, bonusPerRoll = 0.05 }
 -- cap   = เพดานต่อชนิด (ครอบทั้งวัตถุดิบและไอเทมร้าน) — เพดานเดียวของทั้งเกม อ่านผ่าน ShopService.StackCap
 -- slots = จำนวน "ชนิด" ที่พกติดตัวได้พร้อมกัน (ToolService สร้าง Tool ไม่เกินนี้)
 -- ⚙️ จูนได้อิสระ · ราคาไล่ตามเส้นโค้งอัปเกรดต้นไม้ (250K / 25M / 500M / 10B)
+-- 📦 (2026-10-02 · CEO สั่ง "1.ค ขยายเพดานให้เยอะๆไว้") cap ทุกระดับ = 9999 (เดิม 10/20/40/80/160) · ห้ามใช้ math.huge (string.format "%d") · ราคาอัปเกรดไม่แตะ
 Config.BagLevels = {
-    { cap = 10,  slots = 3, cost = 0 },
-    { cap = 20,  slots = 4, cost = 500000 },
-    { cap = 40,  slots = 4, cost = 10000000 },
-    { cap = 80,  slots = 5, cost = 200000000 },
-    { cap = 160, slots = 5, cost = 4000000000 },
+    { cap = 9999, slots = 3, cost = 0 },
+    { cap = 9999, slots = 4, cost = 500000 },
+    { cap = 9999, slots = 4, cost = 10000000 },
+    { cap = 9999, slots = 5, cost = 200000000 },
+    { cap = 9999, slots = 5, cost = 4000000000 },
 }
 
 -- Sprint / Stamina

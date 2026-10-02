@@ -42,7 +42,7 @@ if not waitFor(RS, "ShopModels") then
     warn("[ShopController] ไม่พบ ShopModels — แถวสินค้าจะไม่มีไอคอนโมเดล")
 end
 
-local state = { Items = {}, BagLevel = 1, BagCap = 99, BagSlots = 8 }
+local state = { Items = {}, BagLevel = 1, BagCap = 9999, BagSlots = 8 }   -- 📦 2026-10-02 ค่าเริ่มก่อน SyncShop มาถึง = cap ใหม่ 9999 (เดิม 99)
 local showBuy   -- forward: makeRow ใช้ก่อนที่ popup ยืนยันซื้อจะถูกประกาศด้านล่าง
 local buyPop    -- forward: ปุ่มปิดร้าน (ด้านล่าง) อ้าง buyPop ก่อนที่ Frame จริงจะถูกสร้าง
 local closeShop -- forward: ปุ่ม X อยู่ก่อน buyPop — ตัวปิดจริงประกาสหลัง popup ทั้งสองอัน
@@ -161,7 +161,7 @@ local function refresh()
     for id, r in pairs(rows) do
         local have = state.Items[id] or 0
         r.own.Text = "x"..have
-        local maxStack = math.min(r.def.stack or 1, state.BagCap or 99)
+        local maxStack = math.min(r.def.stack or 1, state.BagCap or 9999)
         local full = have >= maxStack
         r.buy.BackgroundColor3 = full and Color3.fromRGB(80, 84, 95) or Color3.fromRGB(70, 160, 90)
         r.buy.Text = full and "Owned" or ("$"..NumberFormat.Abbreviate(r.def.price))
@@ -234,7 +234,7 @@ function showBuy(def)
     buyStroke.Color = def.color or Color3.fromRGB(255, 200, 90)
     buyTitle.Text = def.name
     local have = state.Items[def.id] or 0
-    local maxStack = math.min(def.stack or 1, state.BagCap or 99)
+    local maxStack = math.min(def.stack or 1, state.BagCap or 9999)
     -- 🏷️ อธิบายตาม tag — ไอเทมที่มีทั้งสอง tag จะขึ้นทั้งสองบรรทัด
     local lines = {}
     if ShopDefs.HasTag(def, ShopDefs.PASSIVE) then
@@ -304,12 +304,13 @@ end)
 local function showBag()
     local lv = state.BagLevel or 1
     if state.NextCost then
-        bagBody.Text = string.format("Bag Lv.%d → Lv.%d\n\nStack limit  %d → %d\nBag slots     %d → %d\n\nCost: $%s",
-            lv, lv + 1, state.BagCap, state.NextCap, state.BagSlots, state.NextSlots,
+        -- ♾️ (2026-10-01) ช่องกระเป๋าไม่จำกัดแล้ว — อัปเกรดเพิ่มแค่ Stack limit (เดิมโชว์ Bag slots %d → %d)
+        bagBody.Text = string.format("Bag Lv.%d → Lv.%d\n\nStack limit  %d → %d\nBag slots     Unlimited\n\nCost: $%s",
+            lv, lv + 1, state.BagCap, state.NextCap,
             NumberFormat.Abbreviate(state.NextCost))
         bagYes.Visible = true
     else
-        bagBody.Text = string.format("Bag is at max level (Lv.%d)\n\nStack limit %d · %d slots", lv, state.BagCap, state.BagSlots)
+        bagBody.Text = string.format("Bag is at max level (Lv.%d)\n\nStack limit %d · unlimited slots", lv, state.BagCap)
         bagYes.Visible = false
     end
     bagPop.Visible = true

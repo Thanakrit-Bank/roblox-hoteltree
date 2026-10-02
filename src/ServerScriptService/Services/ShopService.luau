@@ -39,16 +39,17 @@ function ShopService.BagInfo(profile)
 end
 
 -- เพดานต่อชนิด (ใช้ร่วมทั้งวัตถุดิบและไอเทมร้าน) — มาจาก Config.BagLevels[lv].cap ทางเดียว
--- 99 = กันเหนียวเฉยๆ กรณี BagLevels พัง (Config.MaterialStackCap ถูกลบทิ้งแล้ว 2026-09-18 — ไม่มีผู้อ่านอื่น)
+-- 9999 = กันเหนียวเฉยๆ กรณี BagLevels พัง — ตรงกับ cap ทุกระดับ (2026-10-02 เดิม 99) (Config.MaterialStackCap ถูกลบทิ้งแล้ว 2026-09-18 — ไม่มีผู้อ่านอื่น)
 function ShopService.StackCap(profile)
     local info = ShopService.BagInfo(profile)
-    return (info and info.cap) or 99
+    return (info and info.cap) or 9999
 end
 
 -- จำนวน "ชนิด" ที่พกติดตัวได้พร้อมกัน
+-- ♾️ (2026-10-01 · CEO สั่ง "กระเป๋าเก็บของได้ไม่จำกัด") ไม่จำกัดจำนวนช่องแล้ว — Config.BagLevels[].slots ไม่ถูกใช้เป็นเพดานอีก
+--    เพดานต่อชนิด (cap) ยังเหมือนเดิมทุกอย่าง (StackCap ด้านบน) · ห้ามเอาค่านี้ไป string.format "%d" (math.huge)
 function ShopService.SlotCap(profile)
-    local info = ShopService.BagInfo(profile)
-    return (info and info.slots) or 8
+    return math.huge
 end
 
 function ShopService.PushSync(player)
@@ -171,7 +172,7 @@ local function upgradeBag(player)
     EconomyService.PushSync(player)
     ShopService.PushSync(player)
     ToolService.Refresh(player)
-    notify(player, string.format("🎒 Bag upgraded to Lv.%d — stack %d, %d slots", lv + 1, nxt.cap, nxt.slots))
+    notify(player, string.format("🎒 Bag upgraded to Lv.%d — stack %d", lv + 1, nxt.cap))   -- ♾️ ช่องไม่จำกัดแล้ว (2026-10-01)
 end
 
 -- ---------- effect ของไอเทมที่ "ถือไว้" ----------
@@ -215,10 +216,20 @@ function ShopService.Init()
         end)
     end
     -- client ขอ sync เอง หลังต่อ handler เสร็จ (กัน push ตอน join หลุด — pattern เดียวกับ RequestRoomSync)
+    local shopSyncQueued = {}   -- [Player]=true ระหว่างรอส่งตามหลัง (ล้างตัวเองใน task.delay)
     if RequestShopSync then
         RequestShopSync.OnServerEvent:Connect(function(player)
             -- ⏱ 1 วิ: ตอบด้วยการ serialize รายการของร้านทั้งก้อน — client ขอแค่ตอนเปิดร้าน/ตอนพร้อม
-            if RateLimit.check(player, "ShopSync", RateLimit.Sync) then ShopService.PushSync(player) end
+            -- ⏱ โดนคูลดาวน์ = ไม่ทิ้งเงียบ แต่ส่งตามหลัง 1 ครั้งหลังหมดคูลดาวน์ (controller หลายตัวขอพร้อมกันตอน join
+            --    ตัวที่ต่อ handler ช้า เช่น Hotbar จะพลาด reply ตัวแรก แล้วค้างโชว์ x0) — คิวได้ 1 ตัวต่อคน ⇒ ยังไม่เกิน 1 push/วิ
+            if RateLimit.check(player, "ShopSync", RateLimit.Sync) then ShopService.PushSync(player)
+            elseif not shopSyncQueued[player] then
+                shopSyncQueued[player] = true
+                task.delay(RateLimit.Sync, function()
+                    shopSyncQueued[player] = nil
+                    if player.Parent then RateLimit.stamp(player, "ShopSync"); ShopService.PushSync(player) end
+                end)
+            end
         end)
     end
 

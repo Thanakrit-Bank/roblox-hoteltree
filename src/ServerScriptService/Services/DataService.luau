@@ -27,15 +27,20 @@ local PROFILE_TEMPLATE = {
     OffHand = false,                -- ไอเทมมือซ้าย · false = ไม่ถืออะไร
                                     --   ⚠️ ใช้ false ไม่ใช่ nil เพราะ template ของ ProfileStore เก็บค่า nil ไม่ได้ (เท่ากับไม่มี field)
                                     --   false เป็น falsy เหมือน nil ⇒ ทุกจุดที่เช็ค `if profile.OffHand` / `if id then` ทำงานเหมือนเดิมทุกประการ
-    Version = 3,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
+    -- 📘 Blueprint craft (v4 · CEO W3/C2/C6 2 ต.ค. 2026) — ไม่มี nil (บทเรียน OffHand) · ไม่มีตัวนับ pity ใด ๆ
+    Learned = { bp_zone_Sweet = true },               -- สูตรที่ปลดแล้ว [bpId]=true ถาวร (ไม่มีทางกลับเป็น false) · Sweet ได้ตั้งแต่ต้น
+    Blueprints = {},                                  -- ใบ Blueprint ที่ถือแต่ยังไม่ใช้ [bpId]=จำนวน · เหลือ 0 = ลบคีย์
+    CraftStats = { Rooms = 0, Vip = 0, Recycled = 0 }, -- ตัวนับสถิติคราฟ/VIP/รีไซเคิล
+    Version = 4,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
 }
 
 -- 🔢 migration ตาม schema version — จุดเดียวของทั้งเกมที่ไต่เวอร์ชันข้อมูลผู้เล่น (เรียกหลัง Reconcile เสมอ)
 -- วิธีเพิ่มขั้นใหม่: เขียน `if v < N then ...ย้ายข้อมูล...; v = N end` ต่อท้าย แล้วขยับทั้ง SCHEMA_VERSION และ PROFILE_TEMPLATE.Version เป็น N
--- ⚠️ ห้ามเปลี่ยนความหมาย field เดิม ห้ามลบของผู้เล่นในนี้ — migration ที่ทำข้อมูลหาย กู้คืนไม่ได้
+-- ⚠️ ห้ามเปลี่ยนความหมาย field เดิม · ห้ามลบของผู้เล่นในนี้ เว้นแต่ CEO อนุมัติชัดแจ้งโดยระบุ field ทีละตัว — migration ที่ทำข้อมูลหาย กู้คืนไม่ได้
+--    ข้อยกเว้นที่อนุมัติแล้วมีขั้นเดียว: v4 (CEO W3 2 ต.ค. 2026) ล้างห้อง + สูตร L1–L7 ตาม PLAN_FINAL_v2 §4.1 · field อื่นทั้งหมดคงค่าเดิม
 -- หมายเหตุขอบเขตรอบแรก: โปรไฟล์ก่อนมี Version จะถูก Reconcile เติมเป็น 1 ไปแล้ว ⇒ แยกจากโปรไฟล์ใหม่ไม่ได้
 -- ซึ่งไม่เป็นไร เพราะ v0→v1 ไม่มีการย้ายข้อมูลเลย (เพิ่ม field ล้วน ๆ ซึ่ง Reconcile จัดการครบ) — ตั้งแต่ v2 ไปจะแยกได้ชัด
-local SCHEMA_VERSION = 3
+local SCHEMA_VERSION = 4
 local function migrateSchema(data)
     if type(data) ~= "table" then return end
     local v = tonumber(data.Version) or 0
@@ -76,8 +81,53 @@ local function migrateSchema(data)
         end
         v = 3
     end
-    -- ประกาศขั้นถัดไปตรงนี้: if v < 4 then ... v = 4 end
+    local v4log   -- สรุปสิ่งที่ขั้น v4 ทำ (Load เอาไป print ต่อผู้เล่น) · nil = ขั้น v4 ไม่ได้รัน
+    if v < 4 then   -- รื้อคราฟ → Blueprint (CEO W3 2 ต.ค. 2026): ล้างห้อง + สูตร ทีละ field (L1–L7) + R1 Duckdilion→Duckdelion · field อื่นไม่แตะ
+        local function count(t) local n = 0; if type(t) == "table" then for _ in pairs(t) do n += 1 end end; return n end
+        v4log = { from = v, rooms = count(data.RoomItems), slots = 0, carriedRoom = 0, seenRoom = 0, duck = 0, duckDrop = 0 }
+        data.RoomItems = {}                                                          -- L1 ห้องในคลังทั้งหมด
+        if type(data.Plot) == "table" then                                           -- L2 เฉพาะ Slots · UnlockedSlots/TreeLevel คงเดิม
+            v4log.slots = count(data.Plot.Slots); data.Plot.Slots = {}
+        end
+        for _, f in ipairs({ "Carried", "SeenItems" }) do                           -- L3/L4 ลบเฉพาะคีย์ "room:" · material:/shop: คงเดิม
+            local t = data[f]
+            if type(t) == "table" then
+                local drop = {}
+                for k in pairs(t) do if type(k) == "string" and k:sub(1, 5) == "room:" then drop[#drop + 1] = k end end
+                for _, k in ipairs(drop) do t[k] = nil end
+                v4log[f == "Carried" and "carriedRoom" or "seenRoom"] = #drop
+            end
+        end
+        data.Learned    = { bp_zone_Sweet = true }                                   -- L5 ตารางใหม่ทุกครั้ง (ห้ามชี้ตาราง template — จะแชร์ข้ามผู้เล่น)
+        data.Blueprints = {}                                                         -- L6
+        data.CraftStats = { Rooms = 0, Vip = 0, Recycled = 0 }                       -- L7
+        -- R1 Duckdilion → Duckdelion (CEO C4 2 ต.ค.: เปลี่ยนชื่อ ไม่ใช่รวม) · Inventory: ย้ายค่าไปคีย์ใหม่ตรงๆ ไม่บวก ไม่ clamp · มีคีย์ใหม่อยู่แล้ว = คงค่าคีย์ใหม่ ทิ้งคีย์เก่า (กฎเดียวกับ C5)
+        local inv = data.Inventory
+        if type(inv) == "table" then
+            for _, part in ipairs({ "Bloom", "Leaf", "Stem" }) do
+                local old, nw = "Duckdilion" .. part, "Duckdelion" .. part
+                if inv[old] ~= nil then
+                    local n = tonumber(inv[old]) or 0
+                    inv[old] = nil
+                    if n > 0 then
+                        if inv[nw] == nil then inv[nw] = n; v4log.duck += n else v4log.duckDrop += n end
+                    end
+                end
+            end
+        end
+        for _, f in ipairs({ "Carried", "SeenItems" }) do                           -- R1 คีย์ material: ใช้ชื่อใหม่อย่างเดียว (CEO C5 2 ต.ค.: ชนกัน = คงค่าคีย์ใหม่ ทิ้งคีย์เก่า)
+            local t = data[f]
+            if type(t) == "table" then
+                for _, part in ipairs({ "Bloom", "Leaf", "Stem" }) do
+                    local old = "material:Duckdilion" .. part
+                    if t[old] ~= nil then local nw = "material:Duckdelion" .. part; if t[nw] == nil then t[nw] = t[old] end; t[old] = nil end
+                end
+            end
+        end
+        v = 4
+    end
     data.Version = math.max(v, SCHEMA_VERSION)   -- โปรไฟล์จากบิลด์ใหม่กว่า (v สูงกว่า) คงเลขเดิมไว้ ไม่ถอยหลัง
+    return v4log
 end
 
 local PlayerStore = ProfileStore.New("PlayerData_v1", PROFILE_TEMPLATE)
@@ -90,8 +140,9 @@ function DataService.Get(player)
 end
 
 -- โหลด/เริ่ม session (ยิลด์) — คืน Profile.Data หรือ nil ถ้าล้มเหลว
-function DataService.Load(player)
-    local profile = PlayerStore:StartSessionAsync("Player_" .. player.UserId, {
+-- Seam-B: ส่วนกลางของ Load แยกให้รับ store/key ได้ — เกมจริงส่ง PlayerStore เสมอ (DataService.Load ด้านล่าง) · เทสส่ง store.Mock ผ่าน _QA.LoadFromStore
+local function loadFromStore(store, key, player)
+    local profile = store:StartSessionAsync(key, {
         Cancel = function() return player.Parent ~= Players end,
     })
 
@@ -102,7 +153,12 @@ function DataService.Load(player)
 
     profile:AddUserId(player.UserId)   -- GDPR
     profile:Reconcile()                -- เติม field ใหม่ ๆ ที่เพิ่มภายหลัง
-    migrateSchema(profile.Data)        -- 🔢 ไต่เวอร์ชันข้อมูล (ต้องอยู่หลัง Reconcile — ไม่งั้น field ใหม่ยังไม่มีให้ดู)
+    local v4log = migrateSchema(profile.Data)   -- 🔢 ไต่เวอร์ชันข้อมูล (ต้องอยู่หลัง Reconcile — ไม่งั้น field ใหม่ยังไม่มีให้ดู)
+    if v4log then   -- 📝 หลักฐานการล้างบนเซิร์ฟเวอร์จริง (QA C11) — หนึ่งบรรทัดต่อผู้เล่นที่เพิ่งไต่ขึ้น v4
+        print(("[DataService] migrate v%s→v4 user=%s rooms=%s slots=%s carriedRoom=%s seenRoom=%s duck=%s duckDrop=%s"):format(
+            tostring(v4log.from), tostring(player.UserId), tostring(v4log.rooms), tostring(v4log.slots),
+            tostring(v4log.carriedRoom), tostring(v4log.seenRoom), tostring(v4log.duck), tostring(v4log.duckDrop)))
+    end
 
     -- 🧪 เทส (Studio เท่านั้น — มี guard IsStudio จึงไม่หลุดเข้าเกมจริง): เติมห้อง SS (grade 8 = เกรดสูงสุด) ในคลังให้พอเทส L1-L5 (สูงสุด 66 ช่อง)
     if game:GetService("RunService"):IsStudio() then
@@ -132,6 +188,10 @@ function DataService.Load(player)
     end
 end
 
+function DataService.Load(player)
+    return loadFromStore(PlayerStore, "Player_" .. player.UserId, player)
+end
+
 function DataService.Release(player)
     local profile = sessions[player]
     if profile then
@@ -152,6 +212,18 @@ function DataService.Init()
             DataService.Release(p)
         end
     end)
+end
+
+-- 🧪 test seam (QA Seam-A · การ์ด ③): ให้เทสเรียก migrate + template บน store ปลอม `ProfileStore.New("QA_V4_*", Template).Mock`
+--    อ่านอย่างเดียว ห้ามแก้ Template จากข้างนอก · ไม่มีผลกับเกม (ไม่มีโค้ดเกมเรียก)
+DataService._QA = { Template = PROFILE_TEMPLATE, Migrate = migrateSchema, SchemaVersion = SCHEMA_VERSION }
+-- 🧪 Seam-B (QA): โหลดโปรไฟล์ผ่านเส้นทาง Load จริง (StartSession→Reconcile→migrate→handout) บน store ที่เทสส่งมา (`store.Mock`)
+--    มีเฉพาะใน Studio และเช็ค IsStudio ซ้ำตอนเรียก ⇒ เกมจริงไม่มีทางเรียกได้
+if game:GetService("RunService"):IsStudio() then
+    DataService._QA.LoadFromStore = function(store, key, player)
+        assert(game:GetService("RunService"):IsStudio(), "[DataService] _QA.LoadFromStore: Studio only")
+        return loadFromStore(store, key, player)
+    end
 end
 
 return DataService

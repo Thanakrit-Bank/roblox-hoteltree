@@ -71,7 +71,10 @@ local function requestCarry(addKey, removeKey)
     task.delay(3.05, function() if reconcile then reconcile() end end)
 end
 
-local SLOTS = 8                 -- จำนวนช่องสูงสุดที่สร้างไว้ (ซ่อน/แสดงตามระดับกระเป๋า)
+-- ♾️ (2026-10-01) กระเป๋าไม่จำกัดช่อง — สร้างช่องเพิ่มตามของจริง (ensureSlots) เกิน VISIBLE_MAX ช่องเลื่อนดูใน ScrollingFrame
+local SLOTS = 0                 -- จำนวนช่องที่สร้างแล้ว (โตขึ้นเรื่อยๆ ไม่มีเพดาน)
+local MIN_SHOWN = 3             -- โชว์อย่างน้อยเท่านี้ + เผื่อช่องว่างท้ายสุด 1 ช่องเสมอ (ไว้ลากของจากคลังมาใส่)
+local VISIBLE_MAX = 8           -- กว้างสุดที่เห็นพร้อมกัน เกินนี้เลื่อนแนวนอน
 local SyncShop = Remotes.get("SyncShop")
 if not SyncShop then
     warn("[HotbarController] ไม่พบ SyncShop — ช่องตามระดับกระเป๋าจะไม่อัปเดต")
@@ -114,8 +117,16 @@ end
 local bar = Instance.new("Frame")
 bar.Name="Bar"; bar.AnchorPoint=Vector2.new(0.5,1); bar.Position=UDim2.new(0.5,0,1,-10)
 -- กว้าง = 8 ช่อง + ช่อง off-hand + ช่องว่างคั่นกลาง (รวม padding แล้วห่างเท่า 1 ช่องพอดี)
-bar.Size=UDim2.fromOffset((SLOTS+1)*58 + 46 + SLOTS*6 + 6, 58); bar.BackgroundTransparency=1; bar.Parent=gui
-do local l=Instance.new("UIListLayout"); l.FillDirection=Enum.FillDirection.Horizontal; l.Padding=UDim.new(0,6); l.HorizontalAlignment=Enum.HorizontalAlignment.Center; l.Parent=bar end
+bar.Size=UDim2.fromOffset((VISIBLE_MAX+1)*58 + 46 + VISIBLE_MAX*6 + 6, 66); bar.BackgroundTransparency=1; bar.Parent=gui
+do local l=Instance.new("UIListLayout"); l.FillDirection=Enum.FillDirection.Horizontal; l.Padding=UDim.new(0,6); l.HorizontalAlignment=Enum.HorizontalAlignment.Center; l.VerticalAlignment=Enum.VerticalAlignment.Top; l.SortOrder=Enum.SortOrder.LayoutOrder; l.Parent=bar end
+-- ♾️ ช่องกระเป๋าอยู่ใน ScrollingFrame (ช่องมือซ้ายอยู่นอก ไม่เลื่อนหาย) — กว้างตามจำนวนช่องที่โชว์ สูงสุด VISIBLE_MAX
+local slotScroll = Instance.new("ScrollingFrame")
+slotScroll.Name="SlotScroll"; slotScroll.LayoutOrder=1; slotScroll.BackgroundTransparency=1; slotScroll.BorderSizePixel=0
+slotScroll.Size=UDim2.fromOffset(VISIBLE_MAX*58 + (VISIBLE_MAX-1)*6, 66)
+slotScroll.ScrollingDirection=Enum.ScrollingDirection.X; slotScroll.AutomaticCanvasSize=Enum.AutomaticSize.X
+slotScroll.CanvasSize=UDim2.new(0,0,0,0); slotScroll.ScrollBarThickness=6; slotScroll.ScrollBarImageColor3=Color3.fromRGB(140,150,170)
+slotScroll.HorizontalScrollBarInset=Enum.ScrollBarInset.None; slotScroll.Parent=bar
+do local l=Instance.new("UIListLayout"); l.FillDirection=Enum.FillDirection.Horizontal; l.Padding=UDim.new(0,6); l.SortOrder=Enum.SortOrder.LayoutOrder; l.Parent=slotScroll end
 
 local toast = Instance.new("TextLabel")
 toast.AnchorPoint=Vector2.new(0.5,1); toast.Position=UDim2.new(0.5,0,1,-104); toast.Size=UDim2.fromOffset(280,24)
@@ -139,10 +150,10 @@ do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,9); c.Parent=ghos
 local ghostSw=Instance.new("Frame"); ghostSw.AnchorPoint=Vector2.new(0.5,0.5); ghostSw.Position=UDim2.fromScale(0.5,0.5); ghostSw.Size=UDim2.fromOffset(22,22); ghostSw.BorderSizePixel=0; ghostSw.Parent=ghost
 do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,6); c.Parent=ghostSw end
 
-for i=1,SLOTS do
+local function makeSlot(i)
     local sf = Instance.new("TextButton")
     sf.Name="Slot"..i; sf.Size=UDim2.fromOffset(58,58); sf.BackgroundColor3=Color3.fromRGB(30,32,40)
-    sf.AutoButtonColor=false; sf.Text=""; sf.BorderSizePixel=0; sf.LayoutOrder=i; sf.Parent=bar
+    sf.AutoButtonColor=false; sf.Text=""; sf.BorderSizePixel=0; sf.LayoutOrder=i; sf.Parent=slotScroll
     local corner=Instance.new("UICorner"); corner.CornerRadius=UDim.new(0,9); corner.Parent=sf
     local stroke=Instance.new("UIStroke"); stroke.Color=Color3.fromRGB(70,75,90); stroke.Thickness=2; stroke.Parent=sf
     local numLbl=Instance.new("TextLabel"); numLbl.Size=UDim2.fromOffset(14,14); numLbl.Position=UDim2.fromOffset(3,2); numLbl.BackgroundTransparency=1
@@ -163,6 +174,11 @@ for i=1,SLOTS do
         end
     end)
 end
+-- สร้างช่องให้ครบ n ช่อง (ไม่ลดลง — ช่องที่เกินแค่ซ่อนใน applyBagSlots)
+local function ensureSlots(n)
+    while SLOTS < n do SLOTS += 1; makeSlot(SLOTS) end
+end
+ensureSlots(VISIBLE_MAX)
 
 -- 🤚 ช่องมือซ้าย (ซ้ายสุดของบาร์) — ไม่นับเป็นช่องกระเป๋า และกดเลขเรียกไม่ได้ (ถือเฉยๆ เอา effect)
 local offSlot = {}
@@ -269,7 +285,10 @@ function render()
 end
 
 local function slotOfKey(key) for i=1,SLOTS do if slots[i]==key then return i end end end
-local function firstEmpty() for i=1,SLOTS do if not slots[i] then return i end end end
+local function firstEmpty()
+    for i=1,SLOTS do if not slots[i] then return i end end
+    ensureSlots(SLOTS+1) ; return SLOTS   -- ♾️ ไม่มีช่องว่าง = เพิ่มช่องใหม่ (ไม่มี "กระเป๋าเต็ม")
+end
 local function autofill()
     for _, cont in ipairs(containers()) do if cont then for _, t in ipairs(cont:GetChildren()) do
         if t:IsA("Tool") then local key=keyOfTool(t)
@@ -283,7 +302,10 @@ function reconcile() autofill() end   -- autofill เรียก render() ท�
 local function slotUnderPoint(x, y)
     for i=1,SLOTS do
         local f = slotFrames[i].frame; local ap, as = f.AbsolutePosition, f.AbsoluteSize
-        if f.Visible and x>=ap.X and x<=ap.X+as.X and y>=ap.Y and y<=ap.Y+as.Y then return i end
+        -- ช่องที่เลื่อนออกนอกกรอบ ScrollingFrame (ถูก clip) ห้ามนับเป็นเป้าวาง
+        local cp, cs = slotScroll.AbsolutePosition, slotScroll.AbsoluteSize
+        local inClip = x>=cp.X and x<=cp.X+cs.X and y>=cp.Y and y<=cp.Y+cs.Y
+        if f.Visible and inClip and x>=ap.X and x<=ap.X+as.X and y>=ap.Y and y<=ap.Y+as.Y then return i end
     end
     local f = offSlot.frame; local ap, as = f.AbsolutePosition, f.AbsoluteSize
     if x>=ap.X and x<=ap.X+as.X and y>=ap.Y and y<=ap.Y+as.Y then return "off" end
@@ -451,17 +473,22 @@ end
 
 -- 🎒 แสดงช่อง hotbar ตามระดับกระเป๋า — ช่องที่ยังไม่ปลดจะถูกซ่อน
 -- เผื่อ 1 ช่องให้ของที่ไม่นับโควตากระเป๋า (เช่น Flying Carpet) และไม่ซ่อนช่องที่มีของอยู่จริง
+-- ♾️ (2026-10-01) ไม่จำกัดช่องแล้ว: โชว์ = ช่องสุดท้ายที่มีของ + ช่องว่าง 1 ช่อง (อย่างน้อย MIN_SHOWN) — bagSlots จาก SyncShop ไม่ใช้เป็นเพดานอีก
+--    เกิน VISIBLE_MAX → ScrollingFrame เลื่อนดู (AutomaticCanvasSize X)
 function applyBagSlots()
-    if not bagSlots then return end
     local used = 0
     for k = 1, SLOTS do
         if slots[k] then used = k end          -- ช่องสุดท้ายที่มีของอยู่จริง
     end
-    local shown = math.clamp(math.max(bagSlots, used), 1, SLOTS)   -- เท่ากับจำนวนช่องที่ปลดพอดี (FlyingCarpet นับรวมด้วย)
+    local shown = math.max(MIN_SHOWN, used + 1)
+    ensureSlots(shown)
     for k = 1, SLOTS do
         local sf = slotFrames[k]
         if sf and sf.frame then sf.frame.Visible = (k <= shown) end
     end
+    local v = math.min(shown, VISIBLE_MAX)
+    slotScroll.Size = UDim2.fromOffset(v*58 + (v-1)*6, 66)
+    bar.Size = UDim2.fromOffset(58 + 46 + slotScroll.Size.X.Offset + 12, 66)
 end
 
 SyncShop.OnClientEvent:Connect(function(t)
