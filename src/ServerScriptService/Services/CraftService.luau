@@ -73,7 +73,7 @@ function CraftService.RequestCraft(player, grade)
         EconomyService = EconomyService or require(script.Parent.EconomyService)
         EconomyService.PushSync(player)   -- ส่งยอดเงินใหม่ให้ client (เส้นทางเดียวกับ PlotService ตอนซื้อ/ขาย)
     end
-    local modelId = RoomModelDefs.RandomId()
+    local modelId = RoomModelDefs.RandomId({ pool = "pull" })   -- [CEO C3] คราฟเดิมได้แต่ StandardRoom
     local itemKey = g.."_"..modelId
     profile.RoomItems[itemKey] = (profile.RoomItems[itemKey] or 0) + 1
 
