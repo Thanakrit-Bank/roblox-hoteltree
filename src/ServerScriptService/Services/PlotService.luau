@@ -460,7 +460,7 @@ function PlotService.DoRoll4(player)
     local rlv = math.clamp((rollProfile and rollProfile.RollerLevel) or 1, 1, #Config.RollerLevels)
     local luck = Config.RollerLevels[rlv].luck
     -- 🎯 pity นับทีละใบเรียงกันทั้ง 4 ใบ (กดสุ่ม 1 ครั้ง = 4 roll จริง)
-    for i = 1, 4 do offer[i] = { grade = rollGradeWithPity(rollProfile, luck), modelId = RoomModelDefs.RandomId() } end
+    for i = 1, 4 do offer[i] = { grade = rollGradeWithPity(rollProfile, luck), modelId = RoomModelDefs.RandomId({ pool = "pull" }) } end   -- [CEO C3] แท่นสุ่ม = StandardRoom เท่านั้น
     rollOfferByUser[player.UserId] = offer
     local token = (rollAnimToken[player.UserId] or 0) + 1
     rollAnimToken[player.UserId] = token
@@ -479,7 +479,7 @@ function PlotService.DoRoll4(player)
                 local delays = {0.05, 0.05, 0.05, 0.06, 0.06, 0.07, 0.08, 0.09, 0.1, 0.12, 0.14, 0.16, 0.19, 0.22, 0.26, 0.31, 0.37, 0.55 + i*0.13}   -- +~1.5 วิ (สปินนานขึ้น)
                 for _, dl in ipairs(delays) do
                     if rollAnimToken[player.UserId] ~= token then return end
-                    showRoomOnPad(pad, nil, RoomModelDefs.RandomId(), false)
+                    showRoomOnPad(pad, nil, RoomModelDefs.RandomId({ pool = "pull" }), false)
                     task.wait(dl)
                 end
                 if rollAnimToken[player.UserId] ~= token then return end
@@ -525,7 +525,7 @@ function PlotService.DoRoll(player, forceNew)
     local rlv = math.clamp((rollProfile and rollProfile.RollerLevel) or 1, 1, #Config.RollerLevels)
     local luck = Config.RollerLevels[rlv].luck
     local grade = rollGradeWithPity(rollProfile, luck)   -- 🎯 pity นับรวมกับ DoRoll4 (ตัวนับเดียว)
-    local modelId = RoomModelDefs.RandomId()
+    local modelId = RoomModelDefs.RandomId({ pool = "pull" })   -- [CEO C3] ห้องโซนได้จากคราฟเท่านั้น
     pendingRoll[player.UserId] = grade
     pendingRollModel[player.UserId] = modelId
     fireRollResult(player, grade, modelId)
@@ -1718,13 +1718,41 @@ end
 -- CEO ใส่/แก้/เพิ่มโมเดลห้องในโฟลเดอร์นั้นแล้วเกมใช้ตามเอง: clone ทับ/เพิ่มเข้า RS.RoomModels ก่อนระบบไหนใช้ (เรียกบรรทัดแรกของ Init)
 -- ต้นฉบับใน Workspace ไม่ย้าย/ไม่ซ่อน/ไม่ลบ · ห้องที่มีแค่ใน RS คงไว้เป็น fallback (ผู้เล่นที่เซฟ id นั้นไว้ไม่พัง)
 -- ห้องใหม่ที่ RoomModelDefs ไม่มีแถว → RoomModelDefs.Register ให้ entry ค่าเริ่มต้น แล้วเข้า pool สุ่มเท่ากับห้องอื่น
+-- 🏨 Blueprint Craft M1 (2026-10-02): เพลสเปลี่ยนชื่อ "Standard Room" → "Pull Room" · เพิ่มห้องโซน 90 ตัวจาก "Craft Room".<zone>.<Room|VIP Room>
+--   ห้องโซน clone แล้วตั้งชื่อ = modelId ของ RoomModelDefs (อ่านตาม path ชื่อในแถว src ไม่พึ่งลำดับ GetChildren) · หาไม่เจอ = warn R4 (แบบนั้นไม่มีโมเดล)
+local function syncCraftRooms(hr, seen)
+    local cr = hr and hr:FindFirstChild("Craft Room")
+    if not cr then warn("[RoomSync] ไม่พบ Workspace.\"Hotel Room\".\"Craft Room\" — ไม่มีห้องโซน") return 0 end
+    local n, missing = 0, {}
+    for _, d in ipairs(RoomModelDefs.List) do
+        if d.pool == "craft" and d.src then
+            local z = cr:FindFirstChild(d.zone)
+            local f = z and z:FindFirstChild(d.srcFolder)
+            local m = f and f:FindFirstChild(d.src)
+            local copy = m and m:IsA("Model") and m:Clone()
+            if copy then
+                copy.Name = d.id
+                local old = RoomModelsFolder:FindFirstChild(d.id)
+                if old then old:Destroy() end
+                copy.Parent = RoomModelsFolder
+                seen[d.id] = true
+                n += 1
+            else
+                table.insert(missing, d.id .. "=" .. tostring(d.src))
+            end
+        end
+    end
+    if #missing > 0 then warn("[RoomSync] R4 หาโมเดลห้องโซนไม่เจอ " .. #missing .. " ตัว: " .. table.concat(missing, ", ")) end
+    return n
+end
+
 local function syncRoomModels()
     local hr = workspace:FindFirstChild("Hotel Room")
-    local src = hr and hr:FindFirstChild("Standard Room")
+    local src = hr and (hr:FindFirstChild("Pull Room") or hr:FindFirstChild("Standard Room"))
     if not RoomModelsFolder then warn("[RoomSync] ไม่มี ReplicatedStorage.RoomModels — ข้าม sync") return end
-    if not src then warn("[RoomSync] ไม่พบ Workspace.\"Hotel Room\".\"Standard Room\" — ใช้ RS.RoomModels เดิมทั้งหมด") return end
     local n, replaced, added, seen, newDefs = 0, 0, 0, {}, {}
-    for _, m in ipairs(src:GetChildren()) do
+    if not src then warn("[RoomSync] ไม่พบ Workspace.\"Hotel Room\".\"Pull Room\" — ใช้ห้อง pull ใน RS.RoomModels เดิม") end
+    for _, m in ipairs(src and src:GetChildren() or {}) do
         if m:IsA("Model") and not seen[m.Name] then
             local copy = m:Clone()
             if copy then
@@ -1738,16 +1766,17 @@ local function syncRoomModels()
                 warn("[RoomSync] clone ไม่ได้ (Archivable=false?): " .. m.Name .. " — ใช้ตัวใน RS เดิม")
             end
         elseif m:IsA("Model") then
-            warn("[RoomSync] ชื่อห้องซ้ำใน Standard Room ใช้ตัวแรกตัวเดียว: " .. m.Name)
+            warn("[RoomSync] ชื่อห้องซ้ำใน Pull Room ใช้ตัวแรกตัวเดียว: " .. m.Name)
         end
     end
+    local craftN = syncCraftRooms(hr, seen)
     local fallback = {}
     for _, m in ipairs(RoomModelsFolder:GetChildren()) do
         if not seen[m.Name] then table.insert(fallback, m.Name) end
     end
     if #fallback > 0 then warn("[RoomSync] ห้องที่มีแค่ใน RS.RoomModels (คงไว้เป็น fallback): " .. table.concat(fallback, ", ")) end
     if #newDefs > 0 then warn("[RoomSync] ห้องใหม่ไม่มีแถวใน RoomModelDefs → ใช้ entry ค่าเริ่มต้น (สุ่มเท่ากัน): " .. table.concat(newDefs, ", ")) end
-    print(("[RoomSync] from Workspace: %d rooms (replaced %d, added %d, fallback %d)"):format(n, replaced, added, #fallback))
+    print(("[RoomSync] from Workspace: %d pull rooms (replaced %d, added %d) + %d craft rooms, fallback %d"):format(n, replaced, added, craftN, #fallback))
 end
 
 function PlotService.Init()
