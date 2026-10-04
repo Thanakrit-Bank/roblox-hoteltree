@@ -3,12 +3,15 @@
 สรุปงานที่คุยกันทั้งหมด สำหรับส่งต่อให้ Claude Code ทำงานต่อ
 (อ่านคู่กับ `CLAUDE.md` ที่มีรายละเอียด path/config/quirks)
 
-**อัปเดตล่าสุด: 2026-08-20** — รอบใหญ่ (08-18→08-20): **ยกเครื่องการเดินลูกค้า (เข้า-ออกห้องผ่านประตูจริง ไม่มีวาร์ป) + งบลูกค้า/offline income ตาม occupancy จริง + ชุดโมเดลห้องใหม่ 7 แบบ + ถือไอเทมเป็นโมเดลจริง**
+**อัปเดตเอกสารล่าสุด: 2026-10-04** — ปรับส่วนห้อง/เกรดให้ตรงโค้ด (`StandardRoom1..7` · 8 เกรด F→SS · ห้องโซน 90 ตัว รวม VIP) — ดู §3 "รอบ 2026-09-29→10-02" และ §4
+> ⚠️ งานระหว่าง 08-20 → 10-02 ส่วนอื่น (ร้านค้า, วัตถุดิบ drop v3, RateLimit, UILifecycle, เครื่องมือ BagIdea Office ฯลฯ) **ยังไม่ได้สรุปลงไฟล์นี้** — ดู `git log` ไปก่อน
+
+**รอบใหญ่ก่อนหน้า: 2026-08-20** — รอบใหญ่ (08-18→08-20): **ยกเครื่องการเดินลูกค้า (เข้า-ออกห้องผ่านประตูจริง ไม่มีวาร์ป) + งบลูกค้า/offline income ตาม occupancy จริง + ชุดโมเดลห้องใหม่ 7 แบบ + ถือไอเทมเป็นโมเดลจริง**
 > 📈 **occupancy L5: 25.5% → 42%** (in-room 28.7% → 48.1%) โดยไม่เพิ่ม NPC · ค้างนิ่ง 0% · **ตกจากจุดจอดลิฟต์ 0** (แก้ 08-20: แท่นวาปเคยอยู่ใน `TreeSolid`) · เหลือตกประปรายจากขอบทางเดิน
 
 **รอบก่อนหน้า: 2026-08-15** — ระบบลูกค้า 7 ชนิด + จับคู่ห้อง/เจรจา, แก้ pile-up ลิฟต์, ป้ายลูกค้า 2 บรรทัด, แถบสถานะห้อง, UI ย้ายขวา+กด B, แก้ hotbar x0, 🌐 แปล UI เป็นอังกฤษ
 > รายละเอียดระบบใหม่ทั้งหมดอยู่ใน **memory files** (`guest-types-matching-2026`, `elevator-system`, `room-status-bar-2026`, `join-sync-race-fix`, `safezone-plot-box`, `ui-language-english-2026`, `test-values-to-revert`) — HANDOFF นี้เก็บสรุป + TODO
-> 🟢 **L1-L5 ทำงานครบ** (ชั้นบน=ลิฟต์, ชั้นล่าง=เดิน) · ⚠️ **มีค่าเทสค้าง** (SSS inject/DbgLoad = IsStudio-guard · dev cheat เงิน = ไม่มี guard → ลบก่อนปล่อย)
+> 🟢 **L1-L5 ทำงานครบ** (ชั้นบน=ลิฟต์, ชั้นล่าง=เดิน) · ⚠️ **มีค่าเทสค้าง** (SS inject (เดิม SSS)/DbgLoad = IsStudio-guard · dev cheat เงิน = ไม่มี guard → ลบก่อนปล่อย)
 
 ---
 
@@ -81,7 +84,18 @@
 
 ## 3) สถานะปัจจุบัน (เสร็จแล้ว ✅)
 
-### 🆕 รอบ 2026-08-18→20 (session ล่าสุด) — ดูรายละเอียดใน memory files
+### 🆕 รอบ 2026-09-29→10-02 — ห้อง/เกรด/Blueprint Craft M1 (สรุปจากโค้ด + git log เมื่อ 2026-10-04)
+| งาน | วันที่ | สรุป |
+|---|---|---|
+| **เปลี่ยนชื่อห้องสุ่ม → `StandardRoom1..7`** | 09-29 | แทน `ห้องพักธรรมดา-1..7` · migration profile **v2** ย้ายคีย์คลัง/ห้องที่วาง/ช่องพก · ต้นฉบับในเพลส = `Workspace."Hotel Room"."Pull Room"` (เดิมชื่อ `"Standard Room"` — โค้ดยังรองรับชื่อเก่า) |
+| **ตัดเกรด SSS เหลือ 8 เกรด F→SS** | 10-01 | `RoomDefs.Grades` 8 แถว (SS income 14,000 · price 3.5M) · migration **v3** แปลงของเกรด 9 → 8 (ไม่มีของหาย) · `GuestDefs` maxGrade = 8 · Celebrity `minGrade=7` + `fallback="direct"` `stdMinGrade=7` |
+| **Blueprint Craft M1 — โมดูลข้อมูล** | 10-02 | `RecipeDefs` (ค่าคราฟต่อ Core · VIP 3% · Recycle 30%) · `CoreTierDefs` (Core F..SS 8 ระดับ → ช่วงเกรด) · `BlueprintDefs` (9 โซน · ดรอป 0.5%) · `RoomDesignDefs` (45 แบบ) · `MaterialDefs` เพิ่ม Core 8 ระดับ |
+| **ห้องโซน 90 ตัว (45 แบบ × ธรรมดา/VIP)** | 10-02 | `RoomModelDefs` เติมจาก `RoomDesignDefs` · id `<Zone>_<Tree>` / `_vip` · `pool="craft"` · `PlotService.syncRoomModels` clone จาก `"Craft Room".<zone>` เข้า `RS.RoomModels` |
+| **แท่นสุ่ม/คราฟเดิมได้แต่ห้อง pull** | 10-02 | `RoomModelDefs.RandomId({ pool = "pull" })` ทุกจุด (CEO C3) |
+| **migration v4 — รื้อคราฟ → Blueprint** | 10-02 | 🔴 **ล้างห้องทั้งหมดของผู้เล่น** (`RoomItems`, `Plot.Slots`, คีย์ `room:`) · TreeLevel/UnlockedSlots คงเดิม · ตั้ง `Learned`/`Blueprints`/`CraftStats` · Duckdilion→Duckdelion |
+| ⚠️ **ยังไม่เสร็จ** | — | `RecipeDefs`/`CoreTierDefs`/`BlueprintDefs` **ยังไม่มี service ไหน require** ⇒ ผู้เล่นยังได้ห้องโซน/VIP ไม่ได้ (ดู §4) |
+
+### 🆕 รอบ 2026-08-18→20 — ดูรายละเอียดใน memory files
 | งาน | วันที่ | สรุป |
 |---|---|---|
 | **offline income ตาม occupancy จริง** | 08-15 | `estimatedOfflineRate` = fullRate × occupancy(จาก GuestBudget) × avgPayMult · เลิกคิดเรตเต็ม 100% ที่ overpay |
@@ -192,7 +206,8 @@
 
 ### 🔥 รายการปัจจุบัน (2026-08-20) — อ่านก่อน
 - 🔴 **ลบ dev cheat เงินก่อนปล่อยจริง** — `ServerScriptService.DevCash_TEMP` + `StarterPlayerScripts.DevCashClient` + `Remotes.DevCashGrant` + `TextChatService.DevMoneyCommand` (พิมพ์ /money, **ไม่มี guard IsStudio = ใช้ได้ในเกมจริง!**) · + SSS inject (DataService.Load) + DbgLoad (GuestService) = IsStudio-guard ปลอดภัย แต่ควรลบด้วย — ดู memory `test-values-to-revert`
-- 🔴 **ยังไม่มีห้อง VIP ในชุดโมเดลใหม่** — `padIsVip` เช็ค `ModelId` ลงท้าย `_vip` · ผลตอนนี้: **Celebrity ไม่ spawn เลย** · VIP/Premium ต้องเจรจาทุกครั้ง (สำเร็จ 11-59%) · แก้ = ตั้งชื่อโมเดล VIP ให้ลงท้าย `_vip` หรือย้ายไปเช็คจากฟิลด์ใน `RoomModelDefs`
+- 🔴 **ต่อระบบคราฟ Blueprint เข้า service (M1 ส่วนที่เหลือ)** — โมเดลห้อง VIP **มีครบแล้ว** (ห้องโซน 45 ตัว id ลงท้าย `_vip` · `padIsVip` จับได้) แต่ `RecipeDefs`/`CoreTierDefs`/`BlueprintDefs` ยังไม่ถูก require ที่ไหน และทุกจุดสุ่มยังส่ง `pool="pull"` ⇒ **ผู้เล่นยังได้ห้องโซน/VIP ไม่ได้** · ผลตอนนี้: VIP/Premium ยังต้องเจรจาทุกครั้ง (สำเร็จ 11-53%) · Celebrity เข้าห้องธรรมดาเกรด S/SS ได้แล้ว (`fallback="direct"`) — *อัปเดต 2026-10-04 (เดิม: "ยังไม่มีห้อง VIP / Celebrity ไม่ spawn")*
+- 🟡 **ปรับ HUD/UI ให้เข้าใจว่า migration v4 ล้างห้องผู้เล่น** — ผู้เล่นเดิมจะเข้ามาเจอโรงแรมว่าง (ต้นไม้/ช่องยังอยู่) · ควรมีข้อความแจ้งหรือของชดเชยก่อนปล่อยจริง (ถ้า CEO ต้องการ)
 - 🟡 **L3 occupancy ต่ำสุด (40%)** — เส้นโค้ง in-room เป็นรูป U (L1 .48 / L3 .40 / L5 .48) เพราะห้อง 33 ห้องกระจายทั่วต้นแต่ยังไม่มีลิฟต์ช่วยเท่า L4/L5 · ทางแก้ = เพิ่มจุดจอดลิฟต์ที่ L3 หรือดัน `GuestStayByTree[3]`
 - 🟡 **ขาออกยังกินเวลา ~29 วิ** ที่ไม่สร้างมูลค่า (ตัวเลือกเดิม "fade ที่ฐานต้นไม้" — ผู้ใช้ข้ามไปแล้ว 08-19 · เปิดใหม่ได้ถ้าต้องการ)
 - 🟡 **ลูกค้ายังตกประปราย ~10-14 ครั้ง/42วิ ที่ L5 (ยอมรับไว้ก่อน)** — ลองแก้ 2 ทางแล้วถอดออกทั้งคู่ (fall guard / ราวกันตก — ดู §3) · **การตกครึ่งหนึ่งเป็นขาลงหลังจ่ายเงินแล้ว = ไม่กระทบรายได้** ⇒ ผลกระทบจริงต่ำ · ทางที่ยังไม่ได้ลอง: ลด WalkSpeed ขาขึ้น (16) ซึ่งแลกกับ transit ช้าลง · **อย่าเสนอ fall guard / ราวกั้น ซ้ำโดยไม่มีข้อมูลใหม่**
@@ -359,8 +374,9 @@ guest ปลดล็อกเมื่อ rep >= minReputation
 ตัวอย่างที่ทดสอบ: 3 ห้อง (เกรด 8,1,1) = rep 132; ต้น L5 ว่าง = rep 1200;
 2 ห้อง (เกรด 2,4) + ต้น L2 = rep 100 เป๊ะ (ยืนยัน 2026-07-23)
 
-**หมุดอ้างอิงเวลาจูน (หลัง TierFactor 0.5): โรงแรมเต็มสูบ = 66 ห้อง SSS tier9 + ต้น L5**
-`RoomRep(9,9)=810 × 66 + 1200 = rep 54,660 ≈ 9.1 ขั้น` (เดิม TierFactor 0.25 = 33,276)
+**หมุดอ้างอิงเวลาจูน (ปัจจุบัน — หลังตัด SSS 2026-10-01): โรงแรมเต็มสูบ = 66 ห้อง SS (เกรด 8) tier10 + ต้น L5**
+`RoomRep(8,10)=2×8²×5.5=704 × 66 + 1200 = rep 47,664 ≈ 8.9 ขั้น` (ตรงกับคอมเมนต์ใน `Config.luau`)
+> ค่าเดิม (ก่อน 10-01, ใช้กับตารางด้านล่าง): 66 ห้อง SSS tier9 → `RoomRep(9,9)=810 × 66 + 1200 = rep 54,660 ≈ 9.1 ขั้น` (TierFactor 0.25 = 33,276)
 
 ตารางเส้นโค้งจริง (วัดจากเกมที่รันอยู่ 2026-07-23):
 
