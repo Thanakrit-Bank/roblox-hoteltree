@@ -16,7 +16,7 @@
 
 const path = require("path");
 // /plugins/reload ล้าง require.cache ของ index.js ไฟล์เดียว — ล้าง lib/* เองก่อน require
-const LIBS = ["./lib/config", "./lib/facts", "./lib/git", "./lib/loop", "./lib/steps", "./lib/mirror", "./lib/cards", "./lib/snapshot", "./lib/evidence", "./lib/act", "./lib/receipts"];
+const LIBS = ["./lib/config", "./lib/facts", "./lib/git", "./lib/refsig", "./lib/loop", "./lib/steps", "./lib/mirror", "./lib/cards", "./lib/snapshot", "./lib/evidence", "./lib/act", "./lib/receipts"];
 for (const f of LIBS) { try { delete require.cache[require.resolve(f)]; } catch { /* ยังไม่เคยโหลด */ } }
 
 const { loadConfig } = require("./lib/config");

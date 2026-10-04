@@ -1,7 +1,12 @@
 "use strict";
 // 📸 snapshot() — อ่านทุกแหล่งขนานกัน แล้วคำนวณเลน 6 ขั้น + การ์ด (สเปก M1 §2, §5.1)
 //
-// ไม่ cache: ทุกครั้งที่เปิดจอ/รีเฟรช/กดปุ่ม คำนวณใหม่สด · แหล่งละ SOURCE_TIMEOUT_MS
+// คำนวณใหม่ทุกครั้งที่เปิดจอ/รีเฟรช/กดปุ่ม · แหล่งละ SOURCE_TIMEOUT_MS
+// M2-11 cache 2 อย่างเท่านั้น และทั้งคู่ตรวจสดทุกครั้งว่ายังใช้ได้:
+//   - ผล ship-board remotes ↔ ลายเซ็น refs ของทุก repo + ไฟล์ของ ship-board (lib/refsig.js)
+//     เซ็นไม่ได้แม้ repo เดียว = ไม่ใช้ cache · อายุเกิน REMOTES_CACHE_MAX_MS = อ่านใหม่ · ผลที่ไม่ ok ไม่เก็บ
+//   - sha ของไฟล์ปลั๊กอิน (เลน plugins mirror) ↔ size+mtime+ctime ของไฟล์นั้น
+//   ship-board git (ไฟล์ค้าง/HEAD) · ledger · history · lag · stale · evidence · log · artifact ไม่ cache
 // ไม่เขียนอะไรเลยในไฟล์นี้ (T-12) — มีแต่อ่าน fs + git allowlist + loopback แบบอ่าน
 // ห้ามอ่าน atText จากปลั๊กอินไหน (T-14) ใช้ epoch ms อย่างเดียว
 
@@ -10,8 +15,9 @@ const path = require("path");
 const F = require("./facts");
 const S = require("./steps");
 const { isIgnored } = require("./config");
-const { computeMirror } = require("./mirror");
+const { computeMirror, hashPluginFiles } = require("./mirror");
 const { buildCards } = require("./cards");
+const { repoSig, extraSig } = require("./refsig");
 
 // opts: { cfg, loop, git, evidence (createEvidence), workspace, now, bootAt }
 function createSnapshot(opts) {
@@ -25,7 +31,58 @@ function createSnapshot(opts) {
   async function src(name, fn) {
     let r;
     try { r = await fn(); } catch (e) { r = { ok: false, reason: String((e && e.message) || e) }; }
-    return { name, ok: !!(r && r.ok), reason: r && r.ok ? null : (r && r.reason) || "error", json: r && r.json, checkedAt: now() };
+    const out = { name, ok: !!(r && r.ok), reason: r && r.ok ? null : (r && r.reason) || "error", json: r && r.json, checkedAt: now() };
+    if (r && r.cached) out.cached = r.cached;
+    return out;
+  }
+
+  // ---------------------------------------------------------------- cache ของ ship-board remotes (M2-11)
+  const sbDir = path.join(cfg.pluginsDir || path.join(cfg.appRoot || "", "plugins"), "ship-board");
+  const sbFiles = [path.join(sbDir, "data", "config.json"), path.join(sbDir, "index.js"), path.join(sbDir, "plugin.json")];
+  const remotesCache = { sigs: null, extra: null, json: null, at: 0 };
+  const remotesStats = { hit: 0, partial: 0, full: 0 };
+  function sigsNow() {
+    const sigs = {};
+    for (const r of Object.keys(cfg.repos)) { const s = repoSig(cfg.repos[r].path); if (!s) return null; sigs[r] = s; }
+    return sigs;
+  }
+  const clone = (j) => JSON.parse(JSON.stringify(j));
+  async function remotesSource() {
+    const maxAge = Number(T.REMOTES_CACHE_MAX_MS);
+    const useCache = o.remotesCache !== false && Number.isFinite(maxAge) && maxAge > 0;
+    // เซ็นก่อนยิง — ref ที่ขยับระหว่างรอคำตอบจะทำให้ลายเซ็นรอบหน้าไม่ตรง แล้วอ่านใหม่เอง
+    const sigs = useCache ? sigsNow() : null;
+    const extra = sigs ? extraSig(sbFiles) : null;
+    const c = remotesCache;
+    const t = now();
+    const fresh = !!(sigs && c.json && c.extra === extra && t >= c.at && t - c.at <= maxAge);
+    if (fresh) {
+      const changed = Object.keys(sigs).filter((r) => c.sigs[r] !== sigs[r]);
+      if (!changed.length) { remotesStats.hit++; return { ok: true, json: clone(c.json), cached: "hit" }; }
+      // บาง repo ขยับ → อ่านเฉพาะ repo นั้นจาก ship-board (remotes repo=<name>) แล้วแทนที่แถวเดิม
+      const json = clone(c.json);
+      let okAll = Array.isArray(json.repos);
+      for (const r of changed) {
+        if (!okAll) break;
+        const one = await o.loop.source("ship-board", "remotes", `repo=${r}`);
+        const rows = one.ok && Array.isArray(one.json.repos) ? one.json.repos : null;
+        const row = rows && rows.length === 1 && rows[0] && rows[0].name === r ? rows[0] : null;
+        const i = row ? json.repos.findIndex((x) => x && x.name === r) : -1;
+        if (!row || i < 0) okAll = false; else json.repos[i] = row;
+      }
+      if (okAll) {
+        json.pendingRepos = json.repos.filter((x) => x && x.ok && x.ship && x.ship.pending).length;
+        json.pending = json.pendingRepos > 0;
+        c.sigs = sigs; c.json = clone(json); c.at = t;
+        remotesStats.partial++;
+        return { ok: true, json, cached: `partial:${changed.join(",")}` };
+      }
+    }
+    const r = await o.loop.source("ship-board", "remotes", "");
+    remotesStats.full++;
+    if (r.ok && sigs) { c.sigs = sigs; c.extra = extra; c.json = clone(r.json); c.at = t; }
+    else { c.json = null; }
+    return r;
   }
 
   async function gather() {
@@ -34,7 +91,7 @@ function createSnapshot(opts) {
     const jobs = {
       ledgerStatus: src("decision-ledger status", () => o.loop.source("decision-ledger", "status", "")),
       ledgerList: src("decision-ledger list", () => o.loop.source("decision-ledger", "list", "")),
-      remotes: src("ship-board remotes", () => o.loop.source("ship-board", "remotes", "")),
+      remotes: src("ship-board remotes", remotesSource),
       lag: src("ship-board lag", () => o.loop.source("ship-board", "lag", "")),
       stale: src("stale-guard status", () => o.loop.source("stale-guard", "status", "")),
     };
@@ -44,6 +101,11 @@ function createSnapshot(opts) {
     const vals = await Promise.all(keys.map((k) => jobs[k]));
     const out = {};
     keys.forEach((k, i) => { out[k] = vals[i]; });
+    // cache ห้ามบัง ship-board ที่ล่มจริง: คำสั่งอื่นของ ship-board รอบเดียวกันล้ม → remotes ล้มด้วยเหตุผลนั้น
+    if (out.remotes.cached) {
+      const sbDown = keys.find((k) => (k === "lag" || k.startsWith("git:")) && !out[k].ok);
+      if (sbDown) { remotesCache.json = null; out.remotes = { name: out.remotes.name, ok: false, reason: out[sbDown].reason, json: null, checkedAt: out.remotes.checkedAt }; }
+    }
     const ev = o.evidence.readRows();
     out.evidence = { name: "owner-desk evidence", ok: ev.ok, reason: ev.ok ? null : ev.reason, rows: ev.ok ? ev.rows : [], checkedAt: now() };
     return out;
@@ -232,7 +294,7 @@ function createSnapshot(opts) {
   }
 
   // ---------------------------------------------------------------- เลน daemon
-  async function daemonLane(srcs) {
+  async function daemonLane(srcs, pre) {
     const repo = cfg.daemonRepo || "app";
     const gsrc = srcs[`git:${repo}`];
     let committed;
@@ -250,7 +312,7 @@ function createSnapshot(opts) {
     // 6 Daemon restarted
     const facts = { restartNeeded: null, daemonCommit: null, drift: null };
     let restarted;
-    const lg = await o.git.git(cfg.repos[repo].path, ["log", "-1", "--format=%H%x1f%cI", "--", "daemon/"]);
+    const lg = await (pre && pre.daemonLog ? pre.daemonLog : o.git.git(cfg.repos[repo].path, ["log", "-1", "--format=%H%x1f%cI", "--", "daemon/"]));
     const lgAt = now();
     const info = lg.ok ? o.git.parseLog(lg.stdout) : null;
     if (lg.down || !info) restarted = S.down("Restarted", lg.down ? `git-${lg.reason}` : "git-log-unparseable", lgAt, "git");
@@ -281,9 +343,12 @@ function createSnapshot(opts) {
   }
 
   // ---------------------------------------------------------------- เลน plugins
-  async function pluginsLane(srcs) {
+  const hashCache = new Map();
+  function mirrorOpts() { return { git: o.git, repoPath: cfg.repos[cfg.mirror.repo].path, pluginsDir: cfg.pluginsDir, mirror: cfg.mirror, cache: o.hashCache === false ? null : hashCache }; }
+
+  async function pluginsLane(srcs, pre) {
     const repo = cfg.mirror.repo;
-    const mir = await computeMirror({ git: o.git, repoPath: cfg.repos[repo].path, pluginsDir: cfg.pluginsDir, mirror: cfg.mirror });
+    const mir = await computeMirror({ ...mirrorOpts(), prehashed: pre && pre.hashes });
     const mAt = now();
     let committed;
     if (!mir.ok) committed = S.down("Committed", mir.reason, mAt, "mirror (git)");
@@ -332,15 +397,20 @@ function createSnapshot(opts) {
   // ---------------------------------------------------------------- entry
   async function snapshot() {
     const startedAt = now();
-    const srcs = await gather();
+    // M2-11: ยิงแหล่งสดออกไปก่อน แล้วเริ่ม git ที่ไม่ขึ้นกับแหล่งสด (hash-object ของ mirror, log -- daemon/)
+    // child process วิ่งต่อได้แม้ event loop ถูก ship-board (execFileSync) บล็อก — ls-tree ยังรันที่เดิมในเลน plugins
+    const gathering = gather();
+    const pre = {
+      hashes: hashPluginFiles(mirrorOpts()),
+      daemonLog: o.git.git(cfg.repos[cfg.daemonRepo || "app"].path, ["log", "-1", "--format=%H%x1f%cI", "--", "daemon/"]),
+    };
+    const srcs = await gathering;
+    // เลนไม่แชร์สถานะที่เขียนกัน → รอ git ของแต่ละเลนขนานกันได้ ลำดับใน lanes คงเดิม
+    const places = Object.keys(cfg.places);
+    const [placeRes, d, pl] = await Promise.all([Promise.all(places.map((p) => placeLane(srcs, p))), daemonLane(srcs, pre), pluginsLane(srcs, pre)]);
     const lanes = [];
     const placeFacts = {};
-    for (const p of Object.keys(cfg.places)) {
-      const r = await placeLane(srcs, p);
-      lanes.push(r.lane); placeFacts[p] = r.facts;
-    }
-    const d = await daemonLane(srcs);
-    const pl = await pluginsLane(srcs);
+    places.forEach((p, i) => { lanes.push(placeRes[i].lane); placeFacts[p] = placeRes[i].facts; });
     lanes.push(d.lane, pl.lane);
     const at = now();
     for (const lane of lanes) for (const s of lane.steps) {
@@ -349,11 +419,11 @@ function createSnapshot(opts) {
     }
     const cards = buildCards({ cfg, srcs, lanes, placeFacts, daemon: d, plugins: pl, receiptsDir: cfg.receiptsDir, now: at });
     const sources = {};
-    for (const k of Object.keys(srcs)) sources[k] = { name: srcs[k].name, ok: srcs[k].ok, reason: srcs[k].reason, checkedAt: srcs[k].checkedAt, stale: S.isStale(srcs[k].checkedAt, at, T.LIVE_STALE_MS) };
+    for (const k of Object.keys(srcs)) sources[k] = { name: srcs[k].name, ok: srcs[k].ok, reason: srcs[k].reason, checkedAt: srcs[k].checkedAt, stale: S.isStale(srcs[k].checkedAt, at, T.LIVE_STALE_MS), ...(srcs[k].cached ? { cached: srcs[k].cached } : {}) };
     return { ok: true, startedAt, checkedAt: at, bootAt: o.bootAt, timings: T, lanes, ...cards, sources, _ledger: srcs.ledgerList.ok ? srcs.ledgerList.json.records : null };
   }
 
-  return { snapshot, gather };
+  return { snapshot, gather, _remotesCache: remotesCache, _remotesStats: remotesStats, _hashCache: hashCache };
 }
 
 module.exports = { createSnapshot };
