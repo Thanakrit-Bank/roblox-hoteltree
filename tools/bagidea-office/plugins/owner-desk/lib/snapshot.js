@@ -63,11 +63,20 @@ function createSnapshot(opts) {
     return list.find((r) => r && r.name === repo) || null;
   }
 
-  // อ่าน log ทั้งไฟล์แล้วหาบรรทัด (ตรวจซ้ำสดของขั้น Published)
+  // อ่าน log ทั้งไฟล์แล้วหาบรรทัด (ตรวจซ้ำสดของขั้น Published) — อ่านใหม่เฉพาะเมื่อ size/mtime เปลี่ยน
+  const logCheckCache = new Map();
   function recheckLogLine(file, line) {
     try {
+      const st = fs.statSync(file);
+      const sig = `${st.size}:${st.mtimeMs}`;
+      const key = `${file}\n${line}`;
+      const hit = logCheckCache.get(key);
+      if (hit && hit.sig === sig) return hit.result;
       const text = fs.readFileSync(file, "utf8");
-      return text.split(/\r?\n/).includes(line) ? "ok" : "line-gone";
+      const result = text.split(/\r?\n/).includes(line) ? "ok" : "line-gone";
+      logCheckCache.clear();
+      logCheckCache.set(key, { sig, result });
+      return result;
     } catch (e) { return e && e.code === "ENOENT" ? "file-gone" : `read-error:${e && e.code}`; }
   }
 
@@ -189,12 +198,16 @@ function createSnapshot(opts) {
     if (!ev.ok) return S.down("Committed", ev.reason, ev.checkedAt, "owner-desk evidence");
     const dirty = dirtyCount(gsrc.json, repo);
     const binds = ev.rows.filter((r) => r.kind === "committed" && r.repo === repo && String(r.place) === place).sort((a, b) => a.receivedAt - b.receivedAt);
-    const wanted = binds.filter((r) => (facts.lastPub && r.covers.publishedId === facts.lastPub.evId) || (facts.lastSave && r.covers.saveRunId === facts.lastSave.id));
+    // มีเซฟหลัง publish ล่าสุด → ผูกด้วย publishedId ไม่พอ (เซฟ Studio ไม่ทำให้ git dirty) ต้องเป็น saveRunId ของเซฟล่าสุด
+    const savedAfterPub = !!(facts.lastPub && facts.lastSave && facts.lastSave.savedAt > facts.lastPub.lineAt);
+    const wanted = binds.filter((r) => (!savedAfterPub && facts.lastPub && r.covers.publishedId === facts.lastPub.evId) || (facts.lastSave && r.covers.saveRunId === facts.lastSave.id));
     const b = F.latest(wanted);
     const st = S.step("Committed", "done", { checkedAt: gsrc.checkedAt, repo, dirty: dirty.count, dirtyFiles: dirty.files });
     if (!b) {
       st.state = "missing";
-      st.label = binds.length ? "commit ที่ผูกไว้เป็นของ publish/เซฟเก่า" : "ยังไม่ผูก commit กับเซฟ/publish";
+      const pubOnly = savedAfterPub && binds.some((r) => r.covers.publishedId === facts.lastPub.evId);
+      st.label = pubOnly ? "commit ผูกกับ publish แต่มีเซฟใหม่หลังนั้น — ผูกด้วย saveRunId ล่าสุด"
+        : binds.length ? "commit ที่ผูกไว้เป็นของ publish/เซฟเก่า" : "ยังไม่ผูก commit กับเซฟ/publish";
       if (dirty.count) st.notes.push(`ไฟล์ค้าง ${dirty.count}`);
       return st;
     }

@@ -1,7 +1,7 @@
 {
   "id": "owner-desk",
   "name": "🧑‍💼 Owner Desk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "จอเดียวของเจ้าของ: คอลัมน์ 'ต้องใช้มือคุณ' (เรื่องรอ CEO / รอ publish / รอ push / รอ restart-reload) + แถบ 6 ขั้นต่อเลน (Saved → Played → Published → Committed → Pushed → Restarted) จากหลักฐานจริงเท่านั้น ไม่อ่านข้อความรายงาน",
   "panel": "panel.html",
   "window": { "w": 1280, "h": 820, "resizable": true },

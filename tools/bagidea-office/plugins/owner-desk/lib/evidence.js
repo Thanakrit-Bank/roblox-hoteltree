@@ -24,6 +24,8 @@ const unavailable = (source, detail) => out(503, { ok: false, code: "verify-sour
 const isStr = (v) => typeof v === "string" && v.trim() !== "";
 const isInt = (v) => Number.isInteger(v) && v >= 0;
 const isMs = (v) => Number.isInteger(v) && v > 0;
+// by/session ถูกต่อเข้า args ของ ship-board ที่ตัดคำด้วยช่องว่าง — ห้ามมีช่องว่าง/= (กัน "by=x at=…" ประทับเวลาย้อนหลัง)
+const isId = (v) => typeof v === "string" && /^[A-Za-z0-9._-]{1,40}$/.test(v);
 
 // path ปลายทางต้องอยู่ใต้ root (เทียบหลัง resolve / realpath แล้ว) — case-insensitive บน Windows
 function under(root, p) {
@@ -95,8 +97,8 @@ function createEvidence(opts) {
       if (Object.prototype.hasOwnProperty.call(b, k)) return out(400, { ok: false, code: "server-stamps-time", field: k, msg: `do not send ${k}= — the server stamps receivedAt itself` });
     }
     if (!KINDS.includes(b.kind)) return bad("kind", `kind must be one of ${KINDS.join("|")}`);
-    if (!isStr(b.by)) return bad("by");
-    if (!isStr(b.session)) return bad("session");
+    if (!isId(b.by)) return bad("by", "by must match [A-Za-z0-9._-]{1,40}");
+    if (!isId(b.session)) return bad("session", "session must match [A-Za-z0-9._-]{1,40}");
     if (b.card != null && typeof b.card !== "string") return bad("card");
     if (b.kind === "committed") {
       if (!isStr(b.repo)) return bad("repo");
