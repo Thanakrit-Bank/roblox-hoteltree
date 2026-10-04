@@ -1,0 +1,44 @@
+{
+  "_note": "ค่าเริ่มต้นของ Owner Desk (สเปก M1 §2.2) — ปลั๊กอินไม่เขียนไฟล์นี้เอง ถ้าจะเปลี่ยนให้คัดลอกเป็น data/config.json แล้วแก้ที่นั่น",
+  "places": {
+    "136109169657302": { "label": "HotelSuite", "project": "HotelSuite", "repo": "hoteltree" }
+  },
+  "repos": {
+    "hoteltree": {
+      "path": "E:/Roblox-Project/roblox-hoteltree",
+      "shipTarget": "origin",
+      "branch": "main",
+      "ignore": ["AGENTS.md", ".codex/", "out/", "node_modules/", "package-lock.json"]
+    },
+    "app": {
+      "path": null,
+      "shipTarget": "fork",
+      "branch": "main",
+      "ignore": ["AGENTS.md", ".codex/", "out/", "node_modules/", "package-lock.json"]
+    }
+  },
+  "mirror": {
+    "repo": "hoteltree",
+    "prefix": "tools/bagidea-office/plugins",
+    "excludeDirs": ["data", "backup", "node_modules"],
+    "excludeFiles": ["*.bak*", "*.tmp"]
+  },
+  "daemonRepo": "app",
+  "logDir": null,
+  "receiptsDir": null,
+  "timings": {
+    "SOURCE_TIMEOUT_MS": 8000,
+    "GIT_TIMEOUT_MS": 5000,
+    "REFRESH_MS": 60000,
+    "LIVE_STALE_MS": 90000,
+    "DRIFT_STALE_FACTOR": 2,
+    "BEHIND_NOTE_MS": 86400000,
+    "PLAYED_MAX_AGE_MS": 1800000,
+    "PUBLISH_MAX_AGE_MS": 900000,
+    "FUTURE_SKEW_MS": 120000,
+    "HISTORY_LIMIT": 500,
+    "RECEIPT_SWEEP_MS": 300000,
+    "CONFIRM_WINDOW_MS": 5000
+  },
+  "limits": { "BODY_MAX_BYTES": 16384, "LOG_TAIL_BYTES": 4194304 }
+}

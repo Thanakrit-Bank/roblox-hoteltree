@@ -1,0 +1,338 @@
+[
+  {
+    "id": "dl-001",
+    "project": "HotelSuite",
+    "title": "VIP option A (เพิ่มห้อง VIP จริงให้เซเลบ)",
+    "status": "closed-no-repropose",
+    "proposedBy": "oribe-souta",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-24",
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:84" },
+      { "type": "file", "ref": "out/hotelsuite_guest_audit_FINAL_shino_20260926.md:89" }
+    ],
+    "notes": "ปิดถาวร คง option B (2-line GuestDefs stopgap) ไม่ต้องถามซ้ำ",
+    "supersedes": []
+  },
+  {
+    "id": "dl-002",
+    "project": "HotelSuite",
+    "title": "นับโปรไฟล์เก่า Cash≥100B เป็นความผิดปกติที่ต้องแก้",
+    "status": "closed-no-repropose",
+    "proposedBy": "meguro-rin",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-24",
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:70" },
+      { "type": "file", "ref": "memory/main.md:84" }
+    ],
+    "notes": "ปล่อยไว้ตามเดิม ไม่ clamp ไม่ migrate",
+    "supersedes": []
+  },
+  {
+    "id": "dl-003",
+    "project": "HotelSuite",
+    "title": "หมวกพนักงานต้อนรับ (receptionist hat) ต้องเปลี่ยนให้ตรงบทบาท",
+    "status": "closed-no-repropose",
+    "proposedBy": "meguro-rin",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-24",
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:70" },
+      { "type": "file", "ref": "memory/main.md:84" }
+    ],
+    "notes": "คงหมวก normal เดิมไว้ ปิดถาวร",
+    "supersedes": []
+  },
+  {
+    "id": "dl-004a",
+    "project": "HotelSuite",
+    "title": "เลือกค่า Config.StartingCash จริงในเกม (1,000 / 500 / 3,000)",
+    "status": "closed-no-repropose",
+    "proposedBy": "meguro-rin",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-24",
+    "evidence": [
+      { "type": "file", "ref": "out/hotelsuite_startingcash_spec_rin_20260920.md" },
+      { "type": "file", "ref": "memory/main.md:69" }
+    ],
+    "notes": "เสนอ 20 ก.ย. ให้ CEO เลือก 1 ใน 3 ค่า — ยุติรวมเป็นข้อเดียวกับ dl-004 ตอน 24 ก.ย.",
+    "supersedes": []
+  },
+  {
+    "id": "dl-004",
+    "project": "HotelSuite",
+    "title": "Config.StartingCash (ค่าเดโม/ค่าจริง) ห้ามเสนอแก้อีกทุกมุม",
+    "status": "closed-no-repropose",
+    "proposedBy": "meguro-rin",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-24",
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:47" },
+      { "type": "file", "ref": "out/hotelsuite_guest_audit_FINAL_shino_20260926.md:89" }
+    ],
+    "notes": "รวมทั้งค่าเดโม 100B (17-18 ก.ย.) และค่าจริง 1,000/500/3,000 (20 ก.ย., dl-004a) เป็นข้อปิดเดียว 24 ก.ย.",
+    "supersedes": ["dl-004a"]
+  },
+  {
+    "id": "dl-005",
+    "project": "HotelSuite",
+    "title": "DevCash_TEMP /money whitelist — ถอดหรือปล่อยไว้ในเกมจริง",
+    "status": "pending-ceo",
+    "proposedBy": "oribe-souta",
+    "decidedBy": null,
+    "decidedAt": null,
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:69" }
+    ],
+    "notes": "ใช้ได้เฉพาะ 2 UserId whitelist + เจ้าของเกม — ยังไม่มีคำตอบว่าถอดหรือปล่อย",
+    "supersedes": []
+  },
+  {
+    "id": "dl-006",
+    "project": "HotelSuite",
+    "title": "Audit ข้อ #15: WaitForChild ไม่มี timeout (client + server/AntGait/carpet)",
+    "status": "closed-no-repropose",
+    "proposedBy": "meguro-rin",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-21",
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:81" },
+      { "type": "card", "ref": "wmuaa5g9e19" }
+    ],
+    "notes": "client ใบ wmuaa5g9e19 + server/AntGait/carpet ใบ ceo4 ปิดหมดตั้งแต่ 21 ก.ย. ยืนยันซ้ำ 23 ก.ย.",
+    "supersedes": []
+  },
+  {
+    "id": "dl-007",
+    "project": "HotelSuite",
+    "title": "PALETTES ทาง 1 บรรทัด — GuestService:287 hd = getRandomRealDescription()",
+    "status": "closed-no-repropose",
+    "proposedBy": "meguro-rin",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-21",
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:81" }
+    ],
+    "notes": "22 ก.ย. Rin พบว่าโค้ดแก้แล้วอยู่ก่อนอ่าน แต่ยืนยัน cloud ไม่ได้ 100% เพราะไม่มี Open Cloud key (ดู dl-008) — 23 ก.ย. ตรวจซ้ำแล้วปิดหมด",
+    "supersedes": []
+  },
+  {
+    "id": "dl-008",
+    "project": "Office/HotelSuite",
+    "title": "Open Cloud API key สำหรับ HotelSuite",
+    "status": "pending-ceo",
+    "proposedBy": "meguro-rin",
+    "decidedBy": null,
+    "decidedAt": null,
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:82" }
+    ],
+    "notes": "ต้อง CEO สร้างเองจาก Creator Dashboard บัญชี CEO — ทีมทำแทนไม่ได้ ทำได้แค่เตรียมคู่มือ 1 หน้า",
+    "supersedes": []
+  },
+  {
+    "id": "dl-009",
+    "project": "HotelSuite",
+    "title": "Publish HotelSuite_BagIdea v3142 ขึ้น universe 10469471668",
+    "status": "approved",
+    "proposedBy": "oribe-souta",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-23",
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:83" }
+    ],
+    "notes": "publish ขึ้นแล้วจริง v3142",
+    "supersedes": []
+  },
+  {
+    "id": "dl-010",
+    "project": "HotelSuite",
+    "title": "เปิด Playability เป็น Public (universe 10469471668)",
+    "status": "pending-ceo",
+    "proposedBy": "meguro-rin",
+    "decidedBy": null,
+    "decidedAt": null,
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:83" }
+    ],
+    "notes": "สิทธิ์ CEO เท่านั้น (Creator Dashboard → Configure → Playability) — ต้องเคลียร์ dl-011 ก่อน",
+    "supersedes": []
+  },
+  {
+    "id": "dl-011",
+    "project": "HotelSuite",
+    "title": "เคลียร์ DataService.Load:73-83 ที่แจกห้องเทส 66 ชิ้นตอน IsStudio ก่อนเปิด Playability",
+    "status": "pending-ceo",
+    "proposedBy": "meguro-rin",
+    "decidedBy": null,
+    "decidedAt": null,
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:83" }
+    ],
+    "notes": "บล็อกอยู่หน้า dl-010 — ต้องทำก่อนเปิด Public",
+    "supersedes": []
+  },
+  {
+    "id": "dl-012",
+    "project": "Office/Daemon",
+    "title": "Push commit ค้าง (Hook Watchdog / installer wire-hooks / plugin self-register hooks) ขึ้น remote",
+    "status": "pending-ceo",
+    "proposedBy": "oribe-souta",
+    "decidedBy": null,
+    "decidedAt": null,
+    "evidence": [
+      { "type": "commit", "ref": "app@507e458" },
+      { "type": "commit", "ref": "app@d42e602" }
+    ],
+    "notes": "main ahead 21 behind 2 เทียบ origin/main (เช็คสด 26 ก.ย.) — นโยบาย 24 ก.ย. ห้ามเปิด PR ไป upstream bagidea/bagidea-office เว้น CEO สั่งเอง (dl-013), งานเก็บบน fork Thanakrit-Bank/bagidea-office",
+    "supersedes": []
+  },
+  {
+    "id": "dl-013",
+    "project": "Office/Daemon",
+    "title": "ห้ามเปิด PR ไป upstream bagidea/bagidea-office เว้น CEO สั่งเอง",
+    "status": "approved",
+    "proposedBy": "CEO",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-24",
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:87" },
+      { "type": "file", "ref": "memory/main.md:88" }
+    ],
+    "notes": "งานของทีมเก็บไว้บนฟอร์ก Thanakrit-Bank/bagidea-office เท่านั้น",
+    "supersedes": []
+  },
+  {
+    "id": "dl-014",
+    "project": "Backup Sweep",
+    "title": "ลบถาวร 21 รายการใน _trash/backup-sweep/2026-09-24",
+    "status": "approved",
+    "proposedBy": "oribe-souta",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-24",
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:84" },
+      { "type": "file", "ref": "out/backup-sweep-purge-souta-20260924.md" }
+    ],
+    "notes": "ทำเสร็จแล้ว — 3 CRC-verified zip + manifest เก็บไว้ก่อนลบตาม skill zip-ก่อน-ลบ",
+    "supersedes": []
+  },
+  {
+    "id": "dl-015",
+    "project": "HotelSuite",
+    "title": "GuestService audit #1.1: payVip ทั้งคอลัมน์เป็นค่าตาย (ไม่ใช่ข้อเสนอ VIP option A)",
+    "status": "pending-ceo",
+    "proposedBy": "meguro-rin",
+    "decidedBy": null,
+    "decidedAt": null,
+    "evidence": [
+      { "type": "file", "ref": "out/hotelsuite_guest_audit_FINAL_shino_20260926.md:25" }
+    ],
+    "notes": "RoomModelDefs:7-14 + GuestService:54-57,1192-1194 — เสนอแค่ลบ/คอมเมนต์ payVip ให้ตรงความจริง ไม่เกี่ยวกับ dl-001 ที่ปิดแล้ว",
+    "supersedes": []
+  },
+  {
+    "id": "dl-016",
+    "project": "HotelSuite",
+    "title": "GuestService audit #1.2: checkout เขียน profile.Cash ตรง ข้าม EconomyService.AddCash",
+    "status": "pending-ceo",
+    "proposedBy": "meguro-rin",
+    "decidedBy": null,
+    "decidedAt": null,
+    "evidence": [
+      { "type": "file", "ref": "out/hotelsuite_guest_audit_FINAL_shino_20260926.md:26" }
+    ],
+    "notes": "GuestService:1199 vs EconomyService.AddCash:26-32 — ข้ามด่านกัน NaN/inf/ติดลบ",
+    "supersedes": []
+  },
+  {
+    "id": "dl-017",
+    "project": "HotelSuite",
+    "title": "GuestService audit #1.3: checkout ยิง IncomePerSec=0 ทับ HUD กระพริบ",
+    "status": "pending-ceo",
+    "proposedBy": "meguro-rin",
+    "decidedBy": null,
+    "decidedAt": null,
+    "evidence": [
+      { "type": "file", "ref": "out/hotelsuite_guest_audit_FINAL_shino_20260926.md:27" }
+    ],
+    "notes": "GuestService:1200 + HUDController:53-55 — โรงแรมเต็ม 66 ห้องกระพริบแทบตลอด",
+    "supersedes": []
+  },
+  {
+    "id": "dl-018",
+    "project": "HotelSuite",
+    "title": "GuestService audit #1.4: remote DbgLoad ถูกสร้างในเกมจริงนอก guard",
+    "status": "pending-ceo",
+    "proposedBy": "meguro-rin",
+    "decidedBy": null,
+    "decidedAt": null,
+    "evidence": [
+      { "type": "file", "ref": "out/hotelsuite_guest_audit_FINAL_shino_20260926.md:28" }
+    ],
+    "notes": "GuestService:1358-1359 นอก guard / :1361 guard อยู่ใน handler — เสนอครอบด้วย RunService:IsStudio()",
+    "supersedes": []
+  },
+  {
+    "id": "dl-019",
+    "project": "HotelSuite",
+    "title": "Drop v3: ตัดลานดรอปต่อแปลง เหลือลานกลางลานเดียว + 15 ชื่อชิ้นส่วนไอเทม + amount weight 45/30/15/7.5/2.5",
+    "status": "approved",
+    "proposedBy": "meguro-rin",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-26",
+    "evidence": [
+      { "type": "file", "ref": "out/hotelsuite_drop_v3_report_souta_20260926.md" },
+      { "type": "chat", "ref": "notes.md:199" }
+    ],
+    "notes": "Souta สร้างเสร็จ เซฟผ่าน Save Guard 11:31:16 — ยังไม่ proven 3 ข้อ: ชื่อดรอป 5 ชนิดพร้อมกัน / เก็บเข้า Inventory จริง / คราฟ F จริง",
+    "supersedes": []
+  },
+  {
+    "id": "dl-020",
+    "project": "HotelSuite",
+    "title": "Hotel place anchor: แก้ 14 Dummy ชื่อซ้ำ + ใส่ constraint ที่ขาดทั้งเพลส",
+    "status": "approved",
+    "proposedBy": "oribe-souta",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-21",
+    "evidence": [
+      { "type": "file", "ref": "out/anchor_fix_souta_20260921.md" },
+      { "type": "file", "ref": "out/anchor_audit_souta_20260921.md" }
+    ],
+    "notes": "sweep เสร็จและเซฟแล้ว 21 ก.ย. — แผ่นทดสอบของ CEO เองยังไม่ anchor ณ ตอน audit",
+    "supersedes": []
+  },
+  {
+    "id": "dl-021",
+    "project": "Office/Daemon",
+    "title": "Hook Integrity Watchdog M2 / PR #57 ปิดไม่ merge เก็บงานไว้บน fork",
+    "status": "approved",
+    "proposedBy": "oribe-souta",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-24",
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:87" },
+      { "type": "commit", "ref": "app@507e458" }
+    ],
+    "notes": "fork Thanakrit-Bank/bagidea-office = 507e458 (test suite 401/400 pass ตอนปิด PR)",
+    "supersedes": []
+  },
+  {
+    "id": "dl-022",
+    "project": "Decision Ledger Panel",
+    "title": "อนุมัติโปรเจกต์ Decision Ledger Panel + staffing M0/M1/UX",
+    "status": "approved",
+    "proposedBy": "zoukei-kaede+meguro-rin",
+    "decidedBy": "CEO",
+    "decidedAt": "2026-09-26",
+    "evidence": [
+      { "type": "file", "ref": "memory/main.md:91" },
+      { "type": "chat", "ref": "notes.md:200" },
+      { "type": "card", "ref": "wmuibl5ve8" }
+    ],
+    "notes": "Rin=M0 spec/seed (wmuibl5ve8) · Souta=M1 build (wmuiblc7q9, waiting) · Kaede=UX comment only (wmuiblgsla, waiting) · plugin id decision-ledger",
+    "supersedes": []
+  }
+]

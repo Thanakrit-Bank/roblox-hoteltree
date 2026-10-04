@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Owner Desk</title>
+<style>
+  :root { --bg:#14161a; --card:#1e2127; --line:#2c3038; --fg:#e6e8eb; --dim:#8b919c; --green:#3fb168; --orange:#e3a13b; --red:#e25555; --grey:#5b616b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 "Segoe UI","Leelawadee UI",sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; }
+  header .meta { color:var(--dim); font-size:12px; margin-left:auto; }
+  button { background:#2b6cdf; color:#fff; border:0; border-radius:6px; padding:6px 12px; cursor:pointer; font:inherit; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--fg); }
+  button.danger { background:#a23a3a; }
+  button.confirm { background:var(--orange); color:#111; }
+  button:disabled { background:#3a3e46; color:var(--dim); cursor:not-allowed; }
+  main { display:grid; grid-template-columns: 420px 1fr; gap:14px; padding:14px; }
+  h2 { font-size:14px; margin:0 0 8px; color:var(--dim); text-transform:uppercase; letter-spacing:.04em; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:10px; }
+  .card .t { font-weight:600; }
+  .card .sub { color:var(--dim); font-size:12px; }
+  .card.unavail { background:repeating-linear-gradient(135deg,#23262c 0 8px,#1b1d22 8px 16px); border-style:dashed; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:10px; font-size:11px; margin-right:4px; background:#2a2e35; }
+  .tag.orange { background:#4a3714; color:#ffd28a; } .tag.red { background:#4d1f1f; color:#ffb1b1; } .tag.green { background:#173d26; color:#a6f0c0; }
+  .ev a { color:#8ab4ff; margin-right:8px; font-size:12px; }
+  .ev .bad { color:var(--red); font-size:12px; }
+  .actions { margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .msg { font-size:12px; margin-top:6px; }
+  .msg.err { color:var(--red); } .msg.ok { color:var(--green); }
+  table { width:100%; border-collapse:separate; border-spacing:4px; }
+  th { text-align:left; color:var(--dim); font-weight:500; font-size:12px; }
+  td.step { border-radius:6px; padding:6px 8px; font-size:12px; vertical-align:top; min-width:120px; }
+  td.lane { font-weight:600; width:180px; }
+  .s-green { background:#173d26; } .s-orange { background:#4a3714; } .s-red { background:#4d1f1f; } .s-grey { background:#262a30; color:var(--dim); }
+  .s-hatched { background:repeating-linear-gradient(135deg,#2a2d33 0 6px,#202227 6px 12px); color:var(--dim); }
+  .s-na { background:transparent; color:#4a4f57; }
+  .stale { outline:1px dashed var(--orange); }
+  .empty { color:var(--green); padding:10px; }
+  .banner { padding:8px 12px; border-radius:6px; background:#4d1f1f; margin:0 14px; display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🧑‍💼 Owner Desk</h1>
+  <button class="ghost" id="refresh">รีเฟรช</button>
+  <span class="meta" id="meta">กำลังโหลด…</span>
+</header>
+<div class="banner" id="banner"></div>
+<main>
+  <section>
+    <h2>ต้องใช้มือคุณ</h2>
+    <div id="cards"></div>
+  </section>
+  <section>
+    <h2>ค้างในท่อ</h2>
+    <table id="lanes"></table>
+  </section>
+</main>
+<script>
+"use strict";
+const BASE = "/plugin/owner-desk";
+const CONFIRM_WINDOW_MS = 5000;
+const STEP_TITLES = ["Saved", "Played", "Published", "Committed", "Pushed", "Restarted"];
+let snap = null;
+let timings = { REFRESH_MS: 60000, LIVE_STALE_MS: 90000 };
+
+// เวลาทุกช่องมาจาก epoch ms แล้วแปลงเป็นเวลาไทยที่นี่ (ห้ามใช้ข้อความเวลาของปลั๊กอินอื่น)
+function th(ms) {
+  if (typeof ms !== "number" || !isFinite(ms)) return "—";
+  return new Date(ms).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function staleNow(checkedAt) { return typeof checkedAt === "number" && Date.now() - checkedAt > timings.LIVE_STALE_MS; }
+
+// ---- ปุ่มยืนยันซ้ำ: ครั้งแรกไม่ยิงอะไร แค่เปลี่ยนข้อความ 5 วินาที
+/*<confirm-gate>*/
+function createConfirmGate(windowMs, now) {
+  const armed = new Map();
+  return {
+    // คืน true = ให้ยิงได้ · false = เพิ่งติดอาวุธ (ห้ามยิง)
+    press(key) {
+      const t = now();
+      const at = armed.get(key);
+      if (at != null && t - at <= windowMs) { armed.delete(key); return true; }
+      armed.set(key, t); return false;
+    },
+    armed(key) { const at = armed.get(key); return at != null && now() - at <= windowMs; },
+  };
+}
+/*</confirm-gate>*/
+const gate = createConfirmGate(CONFIRM_WINDOW_MS, () => Date.now());
+
+async function load() {
+  try {
+    const r = await fetch(`${BASE}/snapshot`, { cache: "no-store" });
+    snap = await r.json();
+    if (snap.timings) timings = snap.timings;
+    document.getElementById("banner").style.display = "none";
+  } catch (e) {
+    const b = document.getElementById("banner");
+    b.textContent = `โหลด snapshot ไม่ได้: ${e && e.message} — ข้อมูลบนจออาจเก่า`;
+    b.style.display = "block";
+  }
+  render();
+}
+
+function render() {
+  if (!snap) return;
+  const old = staleNow(snap.checkedAt);
+  document.getElementById("meta").innerHTML = `ตรวจล่าสุด ${esc(th(snap.checkedAt))}` + (old ? ` <span class="tag orange">ข้อมูลเก่า</span>` : "") + ` · daemon boot ${esc(th(snap.bootAt))}`;
+  renderCards(old);
+  renderLanes();
+}
+
+function evLinks(evs) {
+  return (evs || []).map((e) => `<a href="#" data-type="${esc(e.type)}" data-ref="${esc(e.ref)}">${esc(e.type)}:${esc(e.ref)}</a>`).join("");
+}
+
+function renderCards(old) {
+  const box = document.getElementById("cards");
+  const cards = snap.cards || [];
+  let html = "";
+  const ledgerDown = cards.some((c) => c.type === "unavailable" && c.for === "A");
+  if (snap.noPending && !ledgerDown && !old && !cards.some((c) => c.type !== "A")) html += `<div class="empty">ไม่มีเรื่องค้างให้ตัดสิน</div>`;
+  for (const c of cards) {
+    if (c.type === "unavailable") { html += `<div class="card unavail"><div class="t">${esc(c.title)}</div><div class="sub">การ์ดที่อาศัยแหล่งนี้ตรวจไม่ได้ — ไม่ได้แปลว่าไม่มีอะไรค้าง</div></div>`; continue; }
+    const k = esc(c.key);
+    const disabled = c.actionable === false || old;
+    const why = old ? "ข้อมูลเก่า — รีเฟรชก่อน" : c.disabledReason || "";
+    const verified = `<div class="sub" title="ตรวจเมื่อ ${esc(th(snap.checkedAt))}">ยืนยันล่าสุด ${esc(th(c.evidenceAt))}</div>`;
+    if (c.type === "A") {
+      const when = c.proposedAt != null ? `เสนอเมื่อ ${esc(th(c.proposedAt))} (ค้าง ${Math.floor((Date.now() - c.proposedAt) / 86400000)} วัน)` : "ไม่ทราบวันเสนอ";
+      html += `<div class="card" data-key="${k}"><div class="t">${esc(c.id)} · ${esc(c.title)}</div>
+        <div class="sub">${esc(c.project)} · เสนอโดย ${esc(c.proposedBy)} · ${when}${c.orphanText ? ` <span class="tag orange">${esc(c.orphanText)}</span>` : ""}</div>
+        ${c.notes ? `<div class="sub">${esc(c.notes)}</div>` : ""}<div class="ev">${evLinks(c.evidence)}</div>${verified}
+        <div class="actions"><button data-act="approve" data-id="${esc(c.id)}" ${disabled ? "disabled" : ""}>อนุมัติ</button>
+        <button class="danger" data-act="close" data-id="${esc(c.id)}" ${disabled ? "disabled" : ""}>ปิดถาวร</button></div><div class="msg"></div></div>`;
+      continue;
+    }
+    let body = "";
+    if (c.type === "B") {
+      const pt = c.played === "pass" ? "green" : c.played === "fail" || c.played === "broken" ? "red" : "orange";
+      body = `<div class="t">รอ publish · place ${esc(c.place)}</div><div class="sub">เซฟค้าง ${esc(c.pendingText)} ครั้ง · ล่าสุด ${esc(c.saveRunId)}</div>
+        <div class="sub">${esc(c.savedLine)}</div><div><span class="tag ${pt}">Played: ${esc(c.playedText)}${c.playedCounts ? ` ${c.playedCounts.passed}/${c.playedCounts.total}` : ""}</span>
+        ${c.played !== "pass" ? `<span class="tag ${pt}">ยังไม่ได้เทสเซฟนี้</span>` : ""}</div>
+        ${c.olderApproval ? `<div class="sub">อนุมัติเมื่อ ${esc(c.olderApproval.decidedAtMs ? th(c.olderApproval.decidedAtMs) : c.olderApproval.decidedAt)} ครอบคลุมถึง ${esc(c.olderApproval.saveRunId)} แต่มีเซฟใหม่ ${c.olderApproval.newerSaves} ครั้งหลังจากนั้น</div>` : ""}`;
+    } else if (c.type === "C") {
+      body = `<div class="t">รอ push · ${esc(c.repo)} → ${esc(c.target)}</div><div class="sub">ahead ${esc(c.ahead)} · HEAD ${esc(String(c.head).slice(0, 7))} ${esc(c.subject)}</div>
+        <div class="sub">fetch ล่าสุด ${esc(th(c.repoLastFetchAt))}${c.behindMayBeOld ? ` <span class="tag orange">ค่า behind อาจเก่า</span>` : ""}</div>`;
+    } else {
+      body = c.sub === "D1"
+        ? `<div class="t">รอ restart daemon</div><div class="sub">boot ${esc(th(c.bootAt))} · commit daemon/ ${esc(String(c.daemonCommit).slice(0, 7))} ${esc(th(c.daemonCommitAt))} · drift ${esc(c.drift)}</div>`
+        : `<div class="t">รอ reload ปลั๊กอิน</div><div class="sub">${(c.plugins || []).map((p) => esc(`${p.id} (${p.state})`)).join(", ")}</div>`;
+    }
+    const label = c.type === "B" ? "อนุมัติ publish" : c.type === "C" ? "อนุมัติ push" : c.sub === "D1" ? "อนุมัติ restart" : "อนุมัติ reload";
+    html += `<div class="card" data-key="${k}">${body}${verified}
+      ${c.approval ? `<div><span class="tag green">${esc(c.approval.text)}</span> ${esc(c.approval.id)}</div>` : ""}
+      <div class="actions"><button data-act="card" data-key="${k}" data-etag="${esc(c.etag)}" data-confirm="${c.needsConfirm ? 1 : 0}" ${disabled ? "disabled" : ""}>${label}</button>
+      ${why ? `<span class="sub">${esc(why)}</span>` : ""}</div><div class="msg"></div></div>`;
+  }
+  box.innerHTML = html || `<div class="sub">—</div>`;
+}
+
+function renderLanes() {
+  const t = document.getElementById("lanes");
+  let html = `<tr><th></th>${STEP_TITLES.map((s, i) => `<th>${i === 5 ? "Restarted / Reloaded" : s}</th>`).join("")}</tr>`;
+  for (const lane of snap.lanes || []) {
+    html += `<tr><td class="lane">${esc(lane.title)}</td>`;
+    for (const s of lane.steps) {
+      const cls = s.state === "n/a" ? "s-na" : `s-${s.tone}`;
+      const stale = s.state !== "n/a" && (s.stale || staleNow(s.checkedAt));
+      const tip = `ตรวจเมื่อ ${th(s.checkedAt)}${s.reason ? ` · ${s.reason}` : ""}`;
+      html += `<td class="step ${cls} ${stale ? "stale" : ""}" title="${esc(tip)}"><b>${esc(s.state)}</b>${stale ? ` <span class="tag orange">ข้อมูลเก่า</span>` : ""}
+        <div>${esc(s.label)}</div>${(s.notes || []).map((n) => `<div class="sub">${esc(n)}</div>`).join("")}
+        ${s.evidenceAt ? `<div class="sub">ยืนยันล่าสุด ${esc(th(s.evidenceAt))}</div>` : ""}</td>`;
+    }
+    html += `</tr>`;
+  }
+  t.innerHTML = html;
+}
+
+async function act(body, el) {
+  const msg = el.closest(".card").querySelector(".msg");
+  msg.className = "msg"; msg.textContent = "กำลังส่ง…";
+  let r, j;
+  try {
+    r = await fetch(`${BASE}/act`, { method: "POST", headers: { "content-type": "application/json", "x-bagidea-ui": "1" }, body: JSON.stringify(body) });
+    j = await r.json();
+  } catch (e) { msg.className = "msg err"; msg.textContent = `ส่งไม่ได้: ${e && e.message}`; return; }
+  // HTTP จริงของ /act + body.ok — สำเร็จต้องครบทั้งสองอย่าง
+  if (r.ok && j.ok === true) { msg.className = "msg ok"; msg.textContent = j.text || "บันทึกแล้ว"; }
+  else { msg.className = "msg err"; msg.textContent = `${j.code || r.status}: ${j.msg || ""}`; }
+  if (j.code === "already-decided" || j.code === "card-gone" || j.code === "card-changed" || (r.ok && j.ok)) setTimeout(load, 900);
+}
+
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest("a[data-type]");
+  if (a) {
+    ev.preventDefault();
+    fetch(`/plugin/decision-ledger/open?type=${encodeURIComponent(a.dataset.type)}&ref=${encodeURIComponent(a.dataset.ref)}`).then((r) => r.json()).then((j) => {
+      if (j.url) window.open(j.url, "_blank");
+      else if (!j.ok) { a.insertAdjacentHTML("afterend", `<span class="bad">${esc(j.msg || "เปิดไม่ได้")}</span>`); }
+    });
+    return;
+  }
+  const b = ev.target.closest("button[data-act]");
+  if (!b || b.disabled) return;
+  if (b.dataset.act === "approve") return act({ type: "A", id: b.dataset.id, action: "approve" }, b);
+  if (b.dataset.act === "close") {
+    const key = `close:${b.dataset.id}`;
+    if (!gate.press(key)) { b.className = "confirm"; b.textContent = "ยืนยันปิดถาวร? (ย้อนไม่ได้)"; setTimeout(() => { if (!gate.armed(key)) { b.className = "danger"; b.textContent = "ปิดถาวร"; } }, CONFIRM_WINDOW_MS + 50); return; }
+    return act({ type: "A", id: b.dataset.id, action: "close", confirm: true }, b);
+  }
+  if (b.dataset.act === "card") {
+    const needs = b.dataset.confirm === "1";
+    if (needs && !gate.press(`card:${b.dataset.key}`)) {
+      const old = b.textContent; b.className = "confirm"; b.textContent = "ยังไม่มีผลเล่นเทสผ่านบนเซฟล่าสุด — อนุมัติ publish ต่อไป?";
+      setTimeout(() => { if (!gate.armed(`card:${b.dataset.key}`)) { b.className = ""; b.textContent = old; } }, CONFIRM_WINDOW_MS + 50);
+      return;
+    }
+    return act({ key: b.dataset.key, etag: b.dataset.etag, confirm: needs ? true : undefined }, b);
+  }
+});
+
+document.getElementById("refresh").onclick = load;
+// พาเนลฟัง ws ของออฟฟิศ: หลักฐานใหม่/เซฟใหม่/กดปุ่ม → โหลดใหม่ทันที
+try {
+  const ws = new WebSocket(`ws://${location.host}`);
+  ws.onmessage = (m) => { try { const e = JSON.parse(m.data); if ((e.type === "plugin.event" && e.plugin === "owner-desk") || e.type === "owner-desk.evidence" || e.type === "studio-save-guard.saved") load(); } catch {} };
+} catch { /* ไม่มี ws ก็ยังมีรอบ REFRESH_MS */ }
+load();
+setInterval(load, timings.REFRESH_MS || 60000);
+setInterval(render, 5000);   // ป้าย "ข้อมูลเก่า" ขึ้นเองแม้โหลดใหม่ล้ม
+</script>
+</body>
+</html>

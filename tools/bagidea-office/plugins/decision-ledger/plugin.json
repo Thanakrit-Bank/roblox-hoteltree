@@ -1,0 +1,18 @@
+{
+  "id": "decision-ledger",
+  "name": "📒 Decision Ledger",
+  "version": "1.2.0",
+  "description": "สมุดการตัดสินใจเล่มเดียวของออฟฟิศ — รอ CEO / อนุมัติแล้ว / ปิดถาวรห้ามเสนอซ้ำ ทุกรายการมีหลักฐานคลิกได้",
+  "panel": "panel.html",
+  "window": { "w": 1180, "h": 760, "resizable": true },
+  "commands": [
+    { "name": "list", "args": "[status=pending-ceo|approved|closed-no-repropose] [project=<name>]", "desc": "รายการทั้งสมุด เรียง pending-ceo → approved → closed-no-repropose (แต่ละกลุ่ม decidedAt ใหม่สุดก่อน)" },
+    { "name": "add", "args": "project=<name> title=<one line> proposedBy=<agent> evidence=file:memory/main.md:84|card:wmu… [notes=<text>]", "desc": "เสนอเรื่องใหม่ (status=pending-ceo, proposedAt = epoch ms ที่เซิร์ฟเวอร์ประทับ — ค่าที่ผู้เรียกส่งมาถูกเมิน). evidence บังคับอย่างน้อย 1 ชิ้นตามสเปก §2 — ไม่ส่งมาจะไม่ insert และตอบ ok:false (route จริงได้ HTTP 400). ถ้า title ซ้ำกับเรื่องที่ปิดถาวรแล้ว (trim+ไม่สนตัวพิมพ์) จะไม่ insert และตอบ ok:false msg:'already closed, do not repropose' พร้อม id เดิม — ยิง POST /plugin/decision-ledger/add จะได้ HTTP 409 ของจริง" },
+    { "name": "decide", "args": "id=<dl-0xx> status=approved|closed-no-repropose by=<who> [evidence=…]", "desc": "ตัดสินเรื่องที่ยัง pending-ceo — ตั้ง decidedBy/decidedAt (+ decidedAtMs epoch ms ที่เซิร์ฟเวอร์ประทับเอง ไม่รับ at=) และ 'ต่อท้าย' evidence ที่ส่งมา. เรื่องที่ตัดสินแล้วตอบ ok:false (ไม่มีคำสั่งย้อนกลับเป็น pending-ceo)" },
+    { "name": "close", "args": "id=<dl-0xx> by=<who> note=<text>", "desc": "ปิดถาวร = decide(status=closed-no-repropose) + ต่อ note เข้ากับ notes เดิมด้วย ' · ' (ไม่ทับของเดิม)" },
+    { "name": "status", "args": "", "desc": "นับจำนวนต่อสถานะ + รายการ pending-ceo ทั้งหมด (id/project/title) ในคำตอบเดียว" },
+    { "name": "open", "args": "type=file|chat|commit|card ref=<ref>", "desc": "คลี่ evidence ref: file/chat → path จริงใต้ workspace/ แล้วเปิดด้วย OS opener, commit → URL github, card → กระดานงานกรองด้วย id นั้น (route เดียวกันคือ GET /plugin/decision-ledger/open?type=&ref=)" }
+  ],
+  "needsKeys": [],
+  "enabled": true
+}

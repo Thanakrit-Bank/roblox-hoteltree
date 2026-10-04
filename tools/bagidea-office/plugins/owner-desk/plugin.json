@@ -1,0 +1,16 @@
+{
+  "id": "owner-desk",
+  "name": "🧑‍💼 Owner Desk",
+  "version": "0.1.0",
+  "description": "จอเดียวของเจ้าของ: คอลัมน์ 'ต้องใช้มือคุณ' (เรื่องรอ CEO / รอ publish / รอ push / รอ restart-reload) + แถบ 6 ขั้นต่อเลน (Saved → Played → Published → Committed → Pushed → Restarted) จากหลักฐานจริงเท่านั้น ไม่อ่านข้อความรายงาน",
+  "panel": "panel.html",
+  "window": { "w": 1280, "h": 820, "resizable": true },
+  "routes": ["evidence", "act", "snapshot"],
+  "commands": [
+    { "name": "evidence", "args": "{kind:played|published|committed|baseline, by, session, place|repo, …} (ส่งเป็น args อ็อบเจ็กต์หรือคีย์ระดับบนสุด)", "desc": "ส่งหลักฐานเข้า Owner Desk — server ประทับ receivedAt เอง ห้ามส่ง at/receivedAt/savedAt/publishedAt/time/timestamp. ผลจริงอยู่ที่ httpStatus: 201 รับ · 400 รูปทรงผิด · 409 ซ้ำ/ไม่ใหม่กว่า · 413 ใหญ่เกิน 16 KB · 422 หลักฐานไม่ผ่าน (เช่น บรรทัด Published ไม่อยู่ใน log จริง) · 503 แหล่งที่ใช้ตรวจล่ม. route จริงที่ได้รหัส HTTP: POST /plugin/owner-desk/evidence" },
+    { "name": "snapshot", "args": "", "desc": "เลน 6 ขั้น + การ์ด 'ต้องใช้มือคุณ' คำนวณสดทุกครั้ง (อ่านอย่างเดียว ไม่เรียก state-sync-board) — route เดียวกันคือ GET /plugin/owner-desk/snapshot" },
+    { "name": "status", "args": "", "desc": "สรุปหนึ่งก้อน: จำนวนการ์ด A/B/C/D/ตรวจไม่ได้ และสถานะแต่ละขั้นของทุกเลน (อ่านอย่างเดียว)" }
+  ],
+  "needsKeys": [],
+  "enabled": true
+}

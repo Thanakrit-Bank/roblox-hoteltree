@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>📒 Decision Ledger</title>
+<style>
+  :root { --bg:#0c1322; --fg:#dbe7ff; --dim:#8ea3c8; --accent:#5ec8ff; --ok:#5ee6a8; --warn:#ffcf70; --bad:#ff7a7a; --card:#121c30; --line:#22304d; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg); padding: 14px 16px 18px;
+    font-family: system-ui, "Segoe UI", "Leelawadee UI", Tahoma, "Noto Sans Thai", "Noto Sans CJK", sans-serif;
+    font-size: 14px; line-height: 1.5; display: flex; flex-direction: column; gap: 11px; height: 100%;
+  }
+  h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  .row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .grow { flex: 1 1 auto; }
+  .note, .meta { color: var(--dim); font-size: 12px; }
+  button { background:#172138; color: var(--fg); border:1px solid var(--line); border-radius:9px; padding:6px 12px; font:inherit; cursor:pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  select, input { background:#0e1730; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px 9px; font:inherit; }
+  select:focus, input:focus { outline:none; border-color:var(--accent); }
+
+  .cols { display: grid; grid-template-columns: repeat(3, minmax(240px, 1fr)); gap: 12px; flex: 1 1 auto; min-height: 0; }
+  .col { background: var(--card); border:1px solid var(--line); border-radius:12px; padding:11px 12px; display:flex; flex-direction:column; min-height:0; }
+  .col > h2 { font-size:12.5px; margin:0 0 9px; letter-spacing:.05em; text-transform:uppercase; color:var(--dim); font-weight:600; display:flex; gap:8px; align-items:center; }
+  .col.pending > h2 { color: var(--warn); }
+  .col.approved > h2 { color: var(--ok); }
+  .col.closed > h2 { color: var(--bad); }
+  .col > h2 .n { margin-left:auto; font-size:13px; color:var(--fg); }
+  .stack { overflow:auto; display:flex; flex-direction:column; gap:8px; padding-right:3px; }
+  .stack::-webkit-scrollbar { width:8px; }
+  .stack::-webkit-scrollbar-thumb { background:#22304d; border-radius:8px; }
+
+  .rec { border:1px solid var(--line); border-radius:10px; padding:8px 10px; background:#0e1730; }
+  .col.closed .rec { border-color: rgba(255,122,122,.28); }
+  .rec .t { font-size:13.5px; font-weight:600; }
+  .rec .sub { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:5px; }
+  .chip { border-radius:999px; padding:1px 8px; font-size:11px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
+  .chip.proj { color:var(--accent); border-color:rgba(94,200,255,.4); cursor:pointer; }
+  .id { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; font-size:11px; color:var(--dim); }
+  .rec .nt { color:var(--dim); font-size:12px; margin-top:5px; white-space:pre-wrap; }
+  .ev { display:flex; gap:5px; flex-wrap:wrap; margin-top:6px; }
+  .ev a { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; font-size:11px; color:var(--accent);
+          text-decoration:none; border:1px solid rgba(94,200,255,.3); border-radius:6px; padding:1px 6px; cursor:pointer; word-break:break-all; }
+  .ev a:hover { background:rgba(94,200,255,.12); text-decoration:underline; }
+  .ev a.dead { color:var(--dim); border-color:var(--line); cursor:default; }
+  .empty { color:var(--dim); font-size:12px; padding:6px 2px; }
+
+  .bar { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:9px 11px; }
+  .msg { font-size:12.5px; min-height:17px; }
+  .msg.bad { color:var(--bad); } .msg.ok { color:var(--ok); }
+</style>
+</head>
+<body>
+  <div class="row">
+    <h1>📒 Decision Ledger</h1>
+    <span class="note" id="counts"></span>
+    <span class="grow"></span>
+    <label class="note" for="fProject">โปรเจกต์</label>
+    <select id="fProject"><option value="">ทั้งหมด</option></select>
+    <button id="refresh">อ่านใหม่</button>
+  </div>
+
+  <div class="cols">
+    <div class="col pending"><h2>Pending CEO <span class="n" id="nPending">0</span></h2><div class="stack" id="cPending"></div></div>
+    <div class="col approved"><h2>Approved <span class="n" id="nApproved">0</span></h2><div class="stack" id="cApproved"></div></div>
+    <div class="col closed"><h2>Closed — ห้ามเสนอซ้ำ <span class="n" id="nClosed">0</span></h2><div class="stack" id="cClosed"></div></div>
+  </div>
+
+  <div class="bar">
+    <div class="row">
+      <input id="aProject" placeholder="project" style="width:150px" />
+      <input id="aTitle" placeholder="title (หนึ่งบรรทัด)" class="grow" style="min-width:160px" />
+      <input id="aBy" placeholder="proposedBy" style="width:130px" />
+      <input id="aEv" placeholder="evidence (บังคับ) เช่น file:memory/main.md:84|card:wmu…" style="width:250px" />
+      <button id="bAdd">＋ เสนอเรื่องใหม่</button>
+    </div>
+    <div class="msg" id="msg" style="margin-top:7px"></div>
+  </div>
+
+<script>
+const ID = "decision-ledger";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+let filterProject = "";
+
+async function cmd(name, args) {
+  const r = await fetch(`/plugin/${ID}/cmd`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cmd: name, args: args || {} }) });
+  return r.json();
+}
+
+function say(text, cls) { const m = $("#msg"); m.className = "msg" + (cls ? " " + cls : ""); m.textContent = text || ""; }
+
+// หลักฐานต้องคลิกได้ทุกชิ้น (test-plan #20): file/chat ยิง route open,
+// commit/card เป็นลิงก์ตรง — ชนิดที่คลี่ไม่ออกโชว์เป็น hash เฉยๆ ตามสเปก §5
+function evidenceHtml(ev) {
+  if (!ev || !ev.length) return `<div class="ev"><a class="dead" title="ยังไม่มีหลักฐาน">— ไม่มีหลักฐาน</a></div>`;
+  const bits = ev.map((e) => {
+    const label = `${e.type}:${e.ref}`;
+    if (e.type === "commit") {
+      const m = /^(?:([\w.-]+)@)?([0-9a-f]{6,40})$/i.exec(String(e.ref || ""));
+      const repos = { app: "https://github.com/bagidea/bagidea-office", "bagidea-office": "https://github.com/bagidea/bagidea-office" };
+      const base = m && repos[(m[1] || "").toLowerCase()];
+      if (base) return `<a href="${base}/commit/${m[2]}" target="_blank" rel="noreferrer" title="เปิด commit บน GitHub">${esc(label)}</a>`;
+      return `<a class="dead" title="ไม่รู้ว่า repo ไหน — โชว์ hash เฉยๆ">${esc(label)}</a>`;
+    }
+    if (e.type === "card") return `<a href="/tasks?id=${encodeURIComponent(e.ref)}" target="_blank" rel="noreferrer" title="เปิดกระดานงานที่การ์ดนี้">${esc(label)}</a>`;
+    const href = `/plugin/${ID}/open?type=${encodeURIComponent(e.type)}&ref=${encodeURIComponent(e.ref)}`;
+    return `<a data-open="${esc(href)}" title="เปิดไฟล์ในเครื่อง">${esc(label)}</a>`;
+  });
+  return `<div class="ev">${bits.join("")}</div>`;
+}
+
+function recHtml(r) {
+  const who = r.status === "pending-ceo"
+    ? `เสนอโดย ${esc(r.proposedBy || "?")}`
+    : `${esc(r.decidedBy || "?")} · ${esc(r.decidedAt || "?")}`;
+  return `<div class="rec">
+    <div class="t">${esc(r.title)}</div>
+    <div class="sub">
+      <span class="chip proj" data-proj="${esc(r.project)}">${esc(r.project)}</span>
+      <span class="id">${esc(r.id)}</span>
+      <span class="chip">${who}</span>
+      ${(r.supersedes && r.supersedes.length) ? `<span class="chip">แทน ${esc(r.supersedes.join(", "))}</span>` : ""}
+    </div>
+    ${r.notes ? `<div class="nt">${esc(r.notes)}</div>` : ""}
+    ${evidenceHtml(r.evidence)}
+  </div>`;
+}
+
+function fillProjects(list) {
+  const sel = $("#fProject");
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">ทั้งหมด</option>` + list.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("");
+  sel.value = list.includes(cur) ? cur : (list.includes(filterProject) ? filterProject : "");
+  filterProject = sel.value;
+}
+
+async function refresh() {
+  const args = filterProject ? { project: filterProject } : {};
+  const res = await cmd("list", args);
+  if (!res || !res.ok) return say((res && res.msg) || "อ่านสมุดไม่ได้", "bad");
+  fillProjects(res.projects || []);
+  const groups = { "pending-ceo": [], approved: [], "closed-no-repropose": [] };
+  for (const r of res.records) (groups[r.status] || groups["pending-ceo"]).push(r);
+  const put = (sel, key, nsel) => {
+    const rows = groups[key];
+    $(nsel).textContent = rows.length;
+    $(sel).innerHTML = rows.length ? rows.map(recHtml).join("") : `<div class="empty">ว่าง</div>`;
+  };
+  put("#cPending", "pending-ceo", "#nPending");
+  put("#cApproved", "approved", "#nApproved");
+  put("#cClosed", "closed-no-repropose", "#nClosed");
+  const st = await cmd("status", {});
+  if (st && st.ok) $("#counts").textContent = `${st.total} รายการ · รอ CEO ${st.counts["pending-ceo"]} · อนุมัติ ${st.counts.approved} · ปิดถาวร ${st.counts["closed-no-repropose"]}`;
+}
+
+document.addEventListener("click", async (e) => {
+  const a = e.target.closest("a[data-open]");
+  if (a) {
+    e.preventDefault();
+    const r = await fetch(a.dataset.open).then((x) => x.json()).catch(() => null);
+    if (!r || !r.ok) say((r && r.msg) || "เปิดหลักฐานไม่ได้", "bad");
+    else say(`เปิด ${r.rel || r.path || r.url}`, "ok");
+    return;
+  }
+  const chip = e.target.closest(".chip.proj");
+  if (chip) { filterProject = chip.dataset.proj; $("#fProject").value = filterProject; refresh(); }
+});
+
+$("#fProject").onchange = (e) => { filterProject = e.target.value; refresh(); };
+$("#refresh").onclick = () => refresh();
+
+// add จากพาเนล: 409 ต้องโผล่ให้เห็นพร้อม id เดิม ไม่ใช่เงียบหาย (test-plan #23)
+$("#bAdd").onclick = async () => {
+  const body = { project: $("#aProject").value.trim(), title: $("#aTitle").value.trim(),
+    proposedBy: $("#aBy").value.trim(), evidence: $("#aEv").value.trim() };
+  if (!body.project || !body.title) return say("ต้องมี project และ title", "bad");
+  // สเปก §2: ทุกรายการต้องมีหลักฐานอย่างน้อย 1 ชิ้น — บอกตั้งแต่ก่อนยิง
+  // (เครื่องยนต์ปฏิเสธด้วย HTTP 400 อยู่แล้ว อันนี้แค่ตอบไวกว่า)
+  if (!body.evidence) return say("⛔ ต้องมี evidence อย่างน้อย 1 ชิ้น (สเปก §2) — เช่น file:memory/main.md:84 หรือ card:wmu…", "bad");
+  const r = await fetch(`/plugin/${ID}/add`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+    .then(async (x) => ({ code: x.status, body: await x.json().catch(() => ({})) }))
+    .catch(() => null);
+  if (!r) return say("ยิงคำสั่งไม่ได้", "bad");
+  if (r.code === 409) return say(`⛔ HTTP 409 — ${r.body.msg} (เรื่องนี้ปิดไปแล้วในชื่อ ${r.body.id}: "${r.body.title || ""}")`, "bad");
+  if (!r.body.ok) return say(`⛔ ${r.body.msg || "เพิ่มไม่สำเร็จ"}`, "bad");
+  $("#aTitle").value = ""; $("#aEv").value = "";
+  say(`เพิ่ม ${r.body.id} แล้ว`, "ok");
+  refresh();
+};
+
+try {
+  const ws = new WebSocket("ws://127.0.0.1:8787/ws");
+  ws.onmessage = (m) => {
+    let e; try { e = JSON.parse(m.data); } catch { return; }
+    if (e && e.type === "plugin.event" && e.plugin === ID) refresh();
+  };
+} catch { /* ไม่มี ws ก็ยังกดอ่านใหม่ได้ */ }
+
+refresh();
+</script>
+</body>
+</html>
