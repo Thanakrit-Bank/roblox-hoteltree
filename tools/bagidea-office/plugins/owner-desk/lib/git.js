@@ -49,13 +49,15 @@ function createGit(opts) {
   const timeoutMs = Number(o.timeoutMs) || 5000;
   let calls = 0;
 
-  function git(cwd, args) {
+  // extraMs (M2-11): git ที่เริ่มพร้อม gather รอ event loop ที่ ship-board บล็อกอยู่ด้วย จึงได้เพดานเพิ่ม
+  function git(cwd, args, extraMs) {
     checkArgs(args);
+    const tmo = timeoutMs + (Number(extraMs) > 0 ? Number(extraMs) : 0);
     calls++;
     return new Promise((resolve) => {
       if (!cwd) return resolve({ ok: false, down: true, reason: "no-cwd" });
       try {
-        run("git", ["-C", String(cwd), ...args], { timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" }, (err, stdout, stderr) => {
+        run("git", ["-C", String(cwd), ...args], { timeout: tmo, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" }, (err, stdout, stderr) => {
           if (!err) return resolve({ ok: true, stdout: String(stdout || "") });
           if (err.killed || err.signal || err.code === "ETIMEDOUT") return resolve({ ok: false, down: true, reason: "timeout" });
           if (typeof err.code === "number") {

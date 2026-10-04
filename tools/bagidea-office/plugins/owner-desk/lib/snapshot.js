@@ -401,8 +401,8 @@ function createSnapshot(opts) {
     // child process วิ่งต่อได้แม้ event loop ถูก ship-board (execFileSync) บล็อก — ls-tree ยังรันที่เดิมในเลน plugins
     const gathering = gather();
     const pre = {
-      hashes: hashPluginFiles(mirrorOpts()),
-      daemonLog: o.git.git(cfg.repos[cfg.daemonRepo || "app"].path, ["log", "-1", "--format=%H%x1f%cI", "--", "daemon/"]),
+      hashes: hashPluginFiles({ ...mirrorOpts(), extraMs: T.SOURCE_TIMEOUT_MS }),
+      daemonLog: o.git.git(cfg.repos[cfg.daemonRepo || "app"].path, ["log", "-1", "--format=%H%x1f%cI", "--", "daemon/"], T.SOURCE_TIMEOUT_MS),
     };
     const srcs = await gathering;
     // เลนไม่แชร์สถานะที่เขียนกัน → รอ git ของแต่ละเลนขนานกันได้ ลำดับใน lanes คงเดิม

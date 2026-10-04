@@ -60,7 +60,7 @@ async function hashPluginFiles(opts) {
   // hash-object ทีละก้อน (argv ของ Windows ยาวได้จำกัด) — ก้อนรันขนานกัน
   const chunks = [];
   for (let i = 0; i < todo.length; i += 100) chunks.push(todo.slice(i, i + 100));
-  const results = await Promise.all(chunks.map((chunk) => git.git(repoPath, ["hash-object", "--no-filters", "--", ...chunk.map((f) => f.full)])));
+  const results = await Promise.all(chunks.map((chunk) => git.git(repoPath, ["hash-object", "--no-filters", "--", ...chunk.map((f) => f.full)], opts.extraMs)));
   for (let c = 0; c < chunks.length; c++) {
     const r = results[c];
     const chunk = chunks[c];
