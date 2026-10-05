@@ -1,12 +1,12 @@
 -- BlueprintDefs — ใบ Blueprint โซน (Blueprint Craft · PLAN_FINAL_v2 §3.4 [CEO C2])
 -- ข้อมูลล้วน: client/server อ่านชุดเดียวกัน · ไม่ require โมดูลอื่น
--- 9 ใบโซนเท่านั้น ไม่มีใบไอเทม bp_item_* (แท็บ Items = "Coming soon" [CEO C9])
+-- 9 ใบโซนเท่านั้น ไม่มีใบไอเทม (แท็บ Items = "Coming soon" [CEO C9])
 -- id ใช้ slug ASCII คงที่ — เปลี่ยนชื่อโซน = แก้ key ใน ZoneKey บรรทัดเดียว เซฟผู้เล่นไม่ต้อง migrate
 
 local BlueprintDefs = {}
 
 -- ชื่อโซนจริง (MaterialDefs.Zones / TreeByModel[*].zone) → slug คงที่
--- จุดเดียวที่ผูกกับ string ชื่อโซน · ไม่มีคีย์ "Graden Zone" (การ์ดเปลี่ยนชื่อรันก่อน M1)
+-- จุดเดียวที่ผูกกับ string ชื่อโซน · ชื่อโซนสะกดตามการ์ดเปลี่ยนชื่อ (รันก่อน M1)
 BlueprintDefs.ZoneKey = {
 	["Sweet Zone"]    = "Sweet",
 	["Bone Zone"]     = "Bone",

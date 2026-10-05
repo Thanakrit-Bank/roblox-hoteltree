@@ -19,6 +19,7 @@ local ToolService    = require(Services.ToolService)
 local GuestService   = require(Services.GuestService)
 local CloudService   = require(Services.CloudService)
 local ShopService    = require(Services.ShopService)
+local OreService = require(Services.OreService)
 
 DataService.Init()
 EconomyService.Init()
@@ -30,6 +31,8 @@ ToolService.Init()
 GuestService.Init()
 CloudService.Init()
 ShopService.Init()
+local okOre, errOre = pcall(OreService.Init)
+if not okOre then warn("[OreService] Init failed:", errOre) end
 
 -- เรียก fn แบบกันพัง: service ตัวใดตัวหนึ่ง error จะไม่ตัด service ถัดไป (โปรไฟล์โหลดมาแล้ว)
 local function safe(label, fn, ...)

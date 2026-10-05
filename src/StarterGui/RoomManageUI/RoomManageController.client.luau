@@ -23,6 +23,8 @@ local UILifeM = waitFor(Modules, "UILifecycle")   -- 🔁 ตัวช่วย�
 local Remotes = waitFor(RS, "Remotes")
 local RequestUpgrade = waitFor(Remotes, "RequestUpgrade")
 local RequestSell = waitFor(Remotes, "RequestSell")
+-- 🗑 PlotService สร้าง remote นี้ตอนรัน — ไม่ใส่ใน guard บังคับข้างล่าง ถ้าไม่มาแค่ซ่อนปุ่ม Discard แผงยังใช้ได้
+local RequestDiscardPlacedRoom = waitFor(Remotes, "RequestDiscardPlacedRoom")
 local SyncData = waitFor(Remotes, "SyncData")
 if not (ConfigM and RoomDefsM and RoomModelDefsM and EconomyM and NumberFormatM
     and RequestUpgrade and RequestSell and SyncData) then
@@ -36,6 +38,12 @@ local Economy = require(EconomyM)
 local NumberFormat = require(NumberFormatM)
 local UILifecycle = UILifeM and require(UILifeM)
 
+-- 🚫 ห้องจากกาชา (pool="pull") ขายไม่ได้ ทิ้งได้อย่างเดียว · หา def ไม่เจอ = ถือว่า pull (fail-closed เหมือน server)
+local function isPullRoom(modelId)
+    local d = modelId and RoomModelDefs.Get(modelId)
+    return d == nil or d.pool == "pull"
+end
+
 local player = Players.LocalPlayer
 local gui = script.Parent
 
@@ -44,6 +52,8 @@ local openPad = nil
 local attrConns = {}
 local sellConfirm = false
 local sellResetToken = 0
+local discardConfirm = false
+local discardResetToken = 0
 
 -- ===== window (auto height) =====
 local window = Instance.new("Frame")
@@ -80,7 +90,9 @@ end
 
 local upgradeBtn = makeButton("Upgrade", 50, Color3.fromRGB(64,132,220), 48)
 local sellBtn = makeButton("Sell", 51, Color3.fromRGB(196,86,72), 44)
-local closeBtn = makeButton("Close", 52, Color3.fromRGB(70,74,86), 32)
+local discardBtn = makeButton("Discard", 52, Color3.fromRGB(120,60,60), 40)
+discardBtn.Visible = RequestDiscardPlacedRoom ~= nil
+local closeBtn = makeButton("Close", 53, Color3.fromRGB(70,74,86), 32)
 closeBtn.Text = "Close"
 
 local function disconnectAttrs()
@@ -88,7 +100,7 @@ local function disconnectAttrs()
     table.clear(attrConns)
 end
 local function close()
-    disconnectAttrs(); openPad=nil; sellConfirm=false; window.Visible=false
+    disconnectAttrs(); openPad=nil; sellConfirm=false; discardConfirm=false; window.Visible=false
 end
 
 local function render()
@@ -116,19 +128,32 @@ local function render()
         upgradeBtn.BackgroundColor3 = (currentCash>=cost) and Color3.fromRGB(64,132,220) or Color3.fromRGB(90,96,110)
     end
 
-    -- sell
-    local value = Economy.SellValue(def, tier, Config.SellRefundRate)
-    if sellConfirm then
-        sellBtn.Text=string.format("Press again to confirm  +$%s", NumberFormat.Abbreviate(value)); sellBtn.BackgroundColor3=Color3.fromRGB(225,70,60)
+    -- sell (ห้อง pull = ปุ่มเทา กดไม่ได้)
+    if isPullRoom(modelId) then
+        sellConfirm=false
+        sellBtn.Text="Can't be sold — discard only"; sellBtn.BackgroundColor3=Color3.fromRGB(80,84,96); sellBtn.AutoButtonColor=false; sellBtn.Active=false
     else
-        sellBtn.Text=string.format("Sell  +$%s", NumberFormat.Abbreviate(value)); sellBtn.BackgroundColor3=Color3.fromRGB(196,86,72)
+        sellBtn.AutoButtonColor=true; sellBtn.Active=true
+        local value = Economy.SellValue(def, tier, Config.SellRefundRate)
+        if sellConfirm then
+            sellBtn.Text=string.format("Press again to confirm  +$%s", NumberFormat.Abbreviate(value)); sellBtn.BackgroundColor3=Color3.fromRGB(225,70,60)
+        else
+            sellBtn.Text=string.format("Sell  +$%s", NumberFormat.Abbreviate(value)); sellBtn.BackgroundColor3=Color3.fromRGB(196,86,72)
+        end
+    end
+
+    -- discard (ไม่ได้เงิน — ไม่โชว์ราคา)
+    if discardConfirm then
+        discardBtn.Text="Press again to discard"; discardBtn.BackgroundColor3=Color3.fromRGB(200,50,50)
+    else
+        discardBtn.Text="Discard"; discardBtn.BackgroundColor3=Color3.fromRGB(120,60,60)
     end
 
 end
 
 local function open(pad)
-    disconnectAttrs(); openPad=pad; sellConfirm=false; window.Visible=true; render()
-    for _, attr in ipairs({"Tier"}) do
+    disconnectAttrs(); openPad=pad; sellConfirm=false; discardConfirm=false; window.Visible=true; render()
+    for _, attr in ipairs({"Tier", "ModelId"}) do
         table.insert(attrConns, pad:GetAttributeChangedSignal(attr):Connect(render))
     end
     table.insert(attrConns, pad:GetAttributeChangedSignal("Grade"):Connect(function()
@@ -151,11 +176,21 @@ upgradeBtn.MouseButton1Click:Connect(function()
 end)
 sellBtn.MouseButton1Click:Connect(function()
     if not openPad then return end
+    if isPullRoom(openPad:GetAttribute("ModelId")) then return end
     if not sellConfirm then
-        sellConfirm=true; sellResetToken+=1; local t=sellResetToken; render()
+        sellConfirm=true; discardConfirm=false; sellResetToken+=1; local t=sellResetToken; render()
         task.delay(3,function() if t==sellResetToken and sellConfirm then sellConfirm=false; render() end end)
     else
         sellConfirm=false; RequestSell:FireServer(openPad:GetAttribute("SlotId"))
+    end
+end)
+discardBtn.MouseButton1Click:Connect(function()
+    if not openPad or not RequestDiscardPlacedRoom then return end
+    if not discardConfirm then
+        discardConfirm=true; sellConfirm=false; discardResetToken+=1; local t=discardResetToken; render()
+        task.delay(3,function() if t==discardResetToken and discardConfirm then discardConfirm=false; render() end end)
+    else
+        discardConfirm=false; RequestDiscardPlacedRoom:FireServer(openPad:GetAttribute("SlotId"))
     end
 end)
 closeBtn.MouseButton1Click:Connect(close)

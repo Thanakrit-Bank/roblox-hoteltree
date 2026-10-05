@@ -3,7 +3,7 @@ local MaterialDefs = {}
 
 -- 🍬 craft v3 (2026-09-26 · CEO): "ต้นยัง 5 ชนิด แต่ของดรอปแตกเป็นชิ้นส่วนของต้น" ⇒ วัตถุดิบ 15 ชนิด
 --   id   = ชื่อชิ้นส่วนของโมเดลต้นตรงๆ (key คลังผู้เล่น / คีย์สูตรคราฟ / ชื่อไอคอน — ห้ามเปลี่ยนโดยไม่แก้ 3 จุดพร้อมกัน
---          MaterialDefs.List · RoomCraftDefs.cost · MaterialService.LEGACY_IDS)
+--          MaterialDefs.List · MaterialService.LEGACY_IDS)
 --   tree = ชื่อโมเดลต้นที่ชิ้นนี้หลุดออกมา (workspace."Drop material".Sweet Zone.<tree>) — ต้นยังเกิดแค่ 5 ชนิดเหมือนเดิม
 --   icon = id (MaterialService สร้าง ReplicatedStorage.MaterialModels[id] ตอน Init จากชิ้นชื่อเดียวกัน)
 --   model/itemDrop/group/flatOnly = คุณสมบัติของ "ต้น" — เติมให้อัตโนมัติจาก MaterialDefs.Trees ตอนโหลด (อย่ากรอกซ้ำในแถวไอเทม)
@@ -72,7 +72,7 @@ MaterialDefs.Trees = {
     { zone = "Glass Zone", model = "BaseDrop_BlueGlassDrop", itemDrop = "ItemDrop_BlueGlassDrop", primary = "BlueGlassDropBerry", group = "ground", flatOnly = false },
 }
 
--- 🍬 วัตถุดิบ 15 ชนิด = ชิ้นส่วนของต้นทั้ง 5 (ลำดับในลิสต์ = ลำดับที่ใช้กระจายต้นทุนใน RoomCraftDefs และลำดับที่โชว์ในคลัง)
+-- 🍬 วัตถุดิบ 15 ชนิด = ชิ้นส่วนของต้นทั้ง 5 (ลำดับในลิสต์ = ลำดับที่โชว์ในคลัง)
 MaterialDefs.List = {
     -- ต้น MacaronMushroom
     { id = "MacaronPink",       name = "Macaron Pink",       tree = "BaseDrop_MacaronMushroom",  color = Color3.fromRGB(255, 172, 222) },
@@ -95,7 +95,7 @@ MaterialDefs.List = {
     { id = "OrangeCake",        name = "Orange Cake",        tree = "BaseDrop_OrangeCakeTree",   color = Color3.fromRGB(255, 140,  40) },
     { id = "OrangeBushes",      name = "Orange Bushes",      tree = "BaseDrop_OrangeCakeTree",   color = Color3.fromRGB(250, 190,  90) },
     -- 🍬🍬 Base Drop เฟส 2 (2026-09-28 · CEO อนุมัติ dl-027) ชิ้นลูกของ 40 ต้นใหม่ = 122 id · สเปก out/hotelsuite_basedrop_newzones_defs_rin_20260928.md ข้อ 2
-    --     15 id ข้างบน (คลังผู้เล่น + RoomCraftDefs.cost) ไม่ถูกแตะแม้ตัวเดียว · ไม่มี id ใหม่ชนกับ 15 id เดิม (ตรวจแล้ว)
+    --     15 id ข้างบน (คลังผู้เล่น) ไม่ถูกแตะแม้ตัวเดียว · ไม่มี id ใหม่ชนกับ 15 id เดิม (ตรวจแล้ว)
     --     color เป็น placeholder เดาจากชื่อ (Rin 4.4) · RubberRingTree / PurpleStingyMushroom มีลูก 4 ชิ้น (TreePieces นับจากจำนวนแถวจริง)
     -- 🌳 Bone Zone
     { id = "SkullFlowerCluster", name = "Skull Flower Cluster", tree = "BaseDrop_SkullFlowerTrio", color = Color3.fromRGB(230, 225, 210) },

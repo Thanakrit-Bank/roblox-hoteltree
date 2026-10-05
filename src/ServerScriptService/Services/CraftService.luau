@@ -4,19 +4,27 @@ local RS = game:GetService("ReplicatedStorage")
 
 local Config        = require(RS.Modules.Config)
 local RoomDefs      = require(RS.Modules.RoomDefs)
-local RoomCraftDefs = require(RS.Modules.RoomCraftDefs)
 local RoomModelDefs = require(RS.Modules.RoomModelDefs)
 local DataService   = require(script.Parent.DataService)
 local ToolService   = require(script.Parent.ToolService)  -- อัปเดต hotbar เมื่อคลังเปลี่ยน (ToolService require แค่ DataService — ไม่ circular)
 local RateLimit     = require(RS.Modules.RateLimit)       -- 🛡️ คูลดาวน์กลาง (เดิมมีตาราง lastAction ของตัวเอง)
 
+-- 🏨 Blueprint Craft M5 (2026-10-03 · PLAN_FINAL_v2 §5.1/§5.4): คราฟห้องโซนจากสูตร (ของ ×10 + Core 1 + เงิน)
+local RecipeDefs     = require(RS.Modules.RecipeDefs)
+local CoreTierDefs   = require(RS.Modules.CoreTierDefs)
+local RoomDesignDefs = require(RS.Modules.RoomDesignDefs)
+local BlueprintDefs  = require(RS.Modules.BlueprintDefs)
+local CraftRoll      = require(script.Parent.CraftRoll)   -- ตัวทอย pure (ไม่มีเลขโอกาสในไฟล์นี้)
+
 local Notify        = RS.Remotes.Notify
 local SyncInventory = RS.Remotes.SyncInventory
 local SyncRoomItems = RS.Remotes.SyncRoomItems
-local RequestCraft  = RS.Remotes.RequestCraft
 local RequestRecycleRoom = RS.Remotes.RequestRecycleRoom
 local RequestDiscardItem  = RS.Remotes.RequestDiscardItem
-local RECYCLE_RATE = Config.RecycleRate   -- ⚙️ จูนที่ Modules.Config จุดเดียว — คุมทั้งจำนวนวัตถุดิบที่คืนและ % ในข้อความ
+local RequestCraftRoom = RS.Remotes:FindFirstChild("RequestCraftRoom")   -- ไม่มี → สร้างตอน Init (§5.4)
+local CraftResult      = RS.Remotes:FindFirstChild("CraftResult")
+-- M7: อัตรา Recycle อ่าน RecipeDefs.Recycle.rate (§3.8) จุดเดียว
+local MaterialDefs   -- lazy require — ชื่อวัตถุดิบในข้อความ Recycle
 local ACTION_COOLDOWN = 0.3    -- วินาทีขั้นต่ำระหว่างคำขอ craft/recycle/discard ต่อผู้เล่น (กันยิงรัว)
 local CRAFT_EXTRA_DIST = 8     -- เผื่อจากระยะ CraftPrompt (lag/ขอบโต๊ะ) — server เช็คระยะถึง "โต๊ะที่ prompt เกาะ" จริง
 local PlotService              -- lazy require (กัน circular)
@@ -42,83 +50,180 @@ end
 
 local CraftService = {}
 
--- คราฟต์ด้วยเกรดที่เลือกจากสูตร ส่วนธีม/แบบ (modelId) สุ่มให้ตอนคราฟต์สำเร็จ (เหมือนสุ่มจากแท่น)
-function CraftService.RequestCraft(player, grade)
-    if throttled(player) then return end
-    local g = tonumber(grade); if not g then return end
-    local recipe = RoomCraftDefs.Get(g); if not recipe then return end
-    local def = RoomDefs.Get(g); if not def then return end
-    local profile = DataService.Get(player); if not profile then return end
-    if not nearOwnCraftTable(player) then
-        Notify:FireClient(player, "Go to the craft table on your own plot"); return
-    end
+-- ──────────── RequestCraftRoom(player, reqId, designId, coreTier) — §5.1 ────────────
+-- เช็คครบก่อนหัก · ทอยก่อนเขียน · ไม่มี yield ทั้ง handler · code ไม่ OK ⇒ โปรไฟล์ไม่เปลี่ยน (รวม Cash)
+local craftRng = Random.new()
+local busy, lastReq = {}, {}   -- [player] — ล้างตอน PlayerRemoving (Init)
+local CORE_ID = {}             -- [tier] = "Core_F"… จาก CoreTierDefs.Tiers (ไม่เขียนมือ)
+for _, t in ipairs(CoreTierDefs.Tiers) do CORE_ID[t.tier] = t.id end
 
-    for matId, amount in pairs(recipe.cost) do
-        if (profile.Inventory[matId] or 0) < amount then
-            Notify:FireClient(player, "Not enough materials for " .. def.name); return
-        end
+-- R4: โมเดลห้องต้องมีใน RS.RoomModels (หลัง syncRoomModels) ไม่งั้นวางไม่ได้
+local function modelReady(modelId)
+    local rm = RS:FindFirstChild("RoomModels")
+    return rm ~= nil and rm:FindFirstChild(modelId) ~= nil
+end
+
+local function sendResult(player, res)
+    if CraftResult then CraftResult:FireClient(player, res) end
+end
+
+-- คืน code, extra — ทุกทางออกที่ไม่ใช่ "OK" เกิดก่อนบล็อกเขียน (ข้อ 11) เสมอ
+local function craftRoom(player, reqId, designId, coreTier)
+    if throttled(player) then return "THROTTLED" end                                         -- 1
+    if type(reqId) ~= "number" or reqId ~= reqId or reqId == lastReq[player] then          -- 2
+        return "DUPLICATE"
     end
-    -- 💰 ต้นทุนเงินสดต่อครั้ง (RoomCraftDefs.cash) — เช็คให้ครบทั้งเงินและวัตถุดิบก่อน แล้วค่อยหักทั้งคู่ (ห้ามหักครึ่งๆ)
-    --    สูตรที่ยังไม่มีคอลัมน์ cash → 0 = พฤติกรรมเดิมเป๊ะ
-    local cashCost = recipe.cash or 0
-    if cashCost > 0 and (profile.Cash or 0) < cashCost then
-        Notify:FireClient(player, "Not enough money for " .. def.name); return
+    local design = type(designId) == "string" and RoomDesignDefs.ById[designId] or nil     -- 3
+    if not design or type(coreTier) ~= "number" or coreTier ~= math.floor(coreTier)
+        or coreTier < 1 or coreTier > CoreTierDefs.MaxGrade then
+        return "BAD_ARGS"
     end
-    for matId, amount in pairs(recipe.cost) do
-        profile.Inventory[matId] -= amount
-        if profile.Inventory[matId] <= 0 then profile.Inventory[matId] = nil end
+    local profile = DataService.Get(player); if not profile then return "NOT_READY" end    -- 4
+    if not nearOwnCraftTable(player) then return "TOO_FAR" end                            -- 5
+    local zoneKey = BlueprintDefs.ZoneKey[design.zone]                                     -- 6
+    if not (zoneKey and profile.Learned and profile.Learned["bp_zone_" .. zoneKey] == true) then
+        return "NOT_LEARNED"
     end
-    if cashCost > 0 then
-        profile.Cash -= cashCost
-        EconomyService = EconomyService or require(script.Parent.EconomyService)
-        EconomyService.PushSync(player)   -- ส่งยอดเงินใหม่ให้ client (เส้นทางเดียวกับ PlotService ตอนซื้อ/ขาย)
+    local recipe = RecipeDefs.Get(designId)                                                 -- 7 (R1/R2/R7 + R9 + R4)
+    local models = RoomModelDefs.ByDesign[designId]
+    local coreId = CORE_ID[coreTier]
+    local cash = RecipeDefs.CashFor(designId, coreTier)
+    if not (recipe and RecipeDefs.IsEnabled(designId) and CoreTierDefs.CraftEnabled
+        and models and models.normal and models.vip and modelReady(models.normal) and modelReady(models.vip)
+        and coreId and type(cash) == "number" and cash > 0) then
+        return "DISABLED"
     end
-    local modelId = RoomModelDefs.RandomId({ pool = "pull" })   -- [CEO C3] คราฟเดิมได้แต่ StandardRoom
-    local itemKey = g.."_"..modelId
+    local missing = {}                                                                      -- 8
+    for matId, qty in pairs(recipe.pieces) do
+        local have = profile.Inventory[matId] or 0
+        if have < qty then missing[matId] = qty - have end
+    end
+    if next(missing) then return "MISSING_ITEMS", { missing = missing } end
+    if (profile.Inventory[coreId] or 0) < recipe.core then return "NO_CORE" end             -- 9
+    if (profile.Cash or 0) < cash then return "NOT_ENOUGH_CASH", { need = cash } end       -- 9b
+
+    local grade = CraftRoll.grade(craftRng, coreTier)                                       -- 10 ทอยก่อนหักของ
+    if not grade then return "DISABLED" end
+    local vip = CraftRoll.vip(craftRng)
+    local itemKey = grade .. "_" .. (vip and models.vip or models.normal)
+
+    profile.Cash -= cash                                                                    -- 11 บล็อกเดียว ไม่มี yield
+    for matId, qty in pairs(recipe.pieces) do
+        local left = profile.Inventory[matId] - qty
+        profile.Inventory[matId] = left > 0 and left or nil
+    end
+    local coreLeft = profile.Inventory[coreId] - recipe.core
+    profile.Inventory[coreId] = coreLeft > 0 and coreLeft or nil
     profile.RoomItems[itemKey] = (profile.RoomItems[itemKey] or 0) + 1
+    profile.CraftStats = profile.CraftStats or { Rooms = 0, Vip = 0, Recycled = 0 }
+    profile.CraftStats.Rooms = (profile.CraftStats.Rooms or 0) + 1
+    if vip then profile.CraftStats.Vip = (profile.CraftStats.Vip or 0) + 1 end
+    lastReq[player] = reqId                                                                 -- 12
+    return "OK", { itemKey = itemKey, grade = grade, vip = vip, paid = cash, profile = profile, design = designId }
+end
 
+function CraftService.RequestCraftRoom(player, reqId, designId, coreTier)
+    if busy[player] then                                                                    -- 0
+        sendResult(player, { reqId = reqId, ok = false, code = "BUSY" })
+        return "BUSY"
+    end
+    busy[player] = true
+    local okCall, code, extra = pcall(craftRoom, player, reqId, designId, coreTier)
+    busy[player] = nil   -- ปลดทุกทางออก (รวม error)
+    if not okCall then
+        warn("[Craft] RequestCraftRoom error: " .. tostring(code))
+        code, extra = "DISABLED", nil
+    end
+    extra = extra or {}
+    if code ~= "OK" then
+        sendResult(player, { reqId = reqId, ok = false, code = code, need = extra.need, missing = extra.missing })
+        return code
+    end
+    local profile = extra.profile                                                           -- 13
+    EconomyService = EconomyService or require(script.Parent.EconomyService)
+    EconomyService.PushSync(player)
     SyncInventory:FireClient(player, profile.Inventory)
     SyncRoomItems:FireClient(player, profile.RoomItems)
     ToolService.Refresh(player)
-    Notify:FireClient(player, string.format("Crafted %s! Open Inventory to place it", def.name))
+    sendResult(player, { reqId = reqId, ok = true, code = "OK", itemKey = extra.itemKey, grade = extra.grade, vip = extra.vip, paid = extra.paid })
+    print(("[Craft] %s %s core%d→%d vip=%s paid=%d %s"):format(                           -- 14
+        tostring(player.UserId), extra.design, coreTier, extra.grade, tostring(extra.vip), extra.paid, extra.itemKey))
+    return code
+end
+
+-- ──────────── RequestRecycleRoom(player, itemKey) — §3.8 (M7) ────────────
+-- ห้องในคลัง (RoomItems) → วัตถุดิบสุ่ม k = floor(rate × N) ชิ้นจากสูตรของแบบนั้น · ไม่คืน Core/เงิน [CEO C8]
+-- ไม่มีสูตร / StandardRoom (pool "pull") → NOT_RECYCLABLE ห้องไม่หาย [CEO W4] · ทอยก่อนเขียน · ไม่มี yield
+local recycleRng = Random.new()
+local busyRecycle = {}   -- [player] — ล้างตอน PlayerRemoving (Init)
+
+local function recycleRoom(player, itemKey)
+    if throttled(player) then return "THROTTLED" end
+    if typeof(itemKey) ~= "string" then return "BAD_ARGS" end
+    local profile = DataService.Get(player); if not profile then return "NOT_READY" end
+    if (profile.RoomItems[itemKey] or 0) <= 0 then return "BAD_ARGS" end   -- ไม่มีห้องนี้ในคลัง
+    local modelId = itemKey:match("^%d+_(.+)$")
+    local rmDef = modelId and RoomModelDefs.Get(modelId)                    -- VIP ชี้ design เดียวกับแบบปกติ
+    local recipe = rmDef and rmDef.pool ~= "pull" and rmDef.design and RecipeDefs.Get(rmDef.design) or nil
+    if not (recipe and recipe.total and recipe.total > 0) then return "NOT_RECYCLABLE" end
+    local cap = require(script.Parent.ShopService).StackCap(profile)
+
+    local back, k = CraftRoll.recycle(recycleRng, recipe)                   -- ทอยก่อนเขียน
+
+    local left = profile.RoomItems[itemKey] - 1                              -- บล็อกเดียว ไม่มี yield: เอาห้องออกก่อน
+    profile.RoomItems[itemKey] = left > 0 and left or nil
+    local got, lost = {}, 0
+    for matId, n in pairs(back) do                                           -- แล้วจ่ายของ (clamp cap เดิม · เกิน = หาย)
+        local cur = profile.Inventory[matId] or 0
+        local new = math.min(cur + n, math.max(cap, cur))
+        lost += cur + n - new
+        if new > cur then got[matId] = new - cur end
+        profile.Inventory[matId] = new > 0 and new or nil
+    end
+    if type(profile.CraftStats) == "table" and profile.CraftStats.Recycled ~= nil then
+        profile.CraftStats.Recycled += 1
+    end
+    return "OK", { profile = profile, refund = got, k = k, lost = lost, name = rmDef.displayName or modelId }
 end
 
 function CraftService.RequestRecycleRoom(player, itemKey)
-    if throttled(player) then return end
-    if typeof(itemKey) ~= "string" then return end
-    local gradeStr = itemKey:match("^(%d+)_")
-    local g = gradeStr and tonumber(gradeStr)
-    if not g then return end
-    local def = RoomDefs.Get(g)
-    local recipe = RoomCraftDefs.Get(g)
-    local profile = DataService.Get(player); if not profile then return end
-    -- ไม่มีชิ้นนี้ในกระเป๋า → บอกผู้เล่นด้วย (เดิมเงียบสนิท ยิง remote แล้วเหมือนไม่มีอะไรเกิดขึ้น)
-    -- ใช้ข้อความเดียวกับตอนวางห้อง (PlotService.RequestPlaceRoom) ให้สอดคล้องกัน
-    if (profile.RoomItems[itemKey] or 0) <= 0 then
-        Notify:FireClient(player, "You don't have this room item"); return
+    if busyRecycle[player] then
+        sendResult(player, { reqId = nil, ok = false, code = "BUSY" })
+        return "BUSY"
     end
-    if not recipe then
-        Notify:FireClient(player, "This grade can't be recycled (roll-only)"); return
+    busyRecycle[player] = true
+    local okCall, code, extra = pcall(recycleRoom, player, itemKey)
+    busyRecycle[player] = nil   -- ปลดทุกทางออก (รวม error)
+    if not okCall then
+        warn("[Recycle] RequestRecycleRoom error: " .. tostring(code))
+        code, extra = "NOT_RECYCLABLE", nil
     end
-    profile.RoomItems[itemKey] -= 1
-    if profile.RoomItems[itemKey] <= 0 then profile.RoomItems[itemKey] = nil end
-    -- 🎒 คืนไม่เกินเพดานกระเป๋า (กติกาเดียวกับตอนเก็บ) — ส่วนที่ล้นหายไป แจ้งผู้เล่น
-    local cap = require(script.Parent.ShopService).StackCap(profile)
-    local lost = 0
-    for matId, amt in pairs(recipe.cost) do
-        local back = math.floor(amt * RECYCLE_RATE)
-        if back > 0 then
-            local cur = profile.Inventory[matId] or 0
-            local new = math.min(cur + back, math.max(cap, cur))
-            lost += cur + back - new
-            profile.Inventory[matId] = new
+    if code ~= "OK" then
+        sendResult(player, { reqId = nil, ok = false, code = code })
+        if code == "NOT_RECYCLABLE" then
+            Notify:FireClient(player, "This room can't be recycled (roll-only rooms can only be discarded)")
+        elseif code == "BAD_ARGS" and typeof(itemKey) == "string" then
+            Notify:FireClient(player, "You don't have this room item")   -- ข้อความเดียวกับ PlotService.RequestPlaceRoom
         end
+        return code
     end
+    local profile = extra.profile
     SyncInventory:FireClient(player, profile.Inventory)
     SyncRoomItems:FireClient(player, profile.RoomItems)
     ToolService.Refresh(player)
-    Notify:FireClient(player, string.format("Recycled %s — %d%% materials returned", def and def.name or "Room", math.floor(RECYCLE_RATE * 100))
-        .. (lost > 0 and string.format(" (%d lost: bag full)", lost) or ""))
+    sendResult(player, { reqId = nil, ok = true, code = "OK", refund = extra.refund })
+    MaterialDefs = MaterialDefs or require(RS.Modules.MaterialDefs)
+    local parts = {}
+    for matId, n in pairs(extra.refund) do
+        local m = MaterialDefs.ById and MaterialDefs.ById[matId]
+        table.insert(parts, n .. " " .. (m and m.name or matId))
+    end
+    table.sort(parts)
+    Notify:FireClient(player, string.format("Recycled %s — %d%% materials returned", extra.name, math.floor(RecipeDefs.Recycle.rate * 100 + 0.5))
+        .. (#parts > 0 and (": " .. table.concat(parts, ", ")) or "")
+        .. (extra.lost > 0 and string.format(" (%d lost: bag full)", extra.lost) or ""))
+    print(("[Recycle] %s %s k=%d lost=%d"):format(tostring(player.UserId), itemKey, extra.k, extra.lost))
+    return code
 end
 
 function CraftService.RequestDiscardItem(player, cat, id, amount)
@@ -141,18 +246,64 @@ function CraftService.RequestDiscardItem(player, cat, id, amount)
         SyncRoomItems:FireClient(player, profile.RoomItems)
         ToolService.Refresh(player)
         Notify:FireClient(player, "Discarded room item")
+    elseif cat == "blueprint" then   -- M4 หั่น 4: ทิ้งใบ · ตรวจ/หักใน DataService.DiscardBlueprint · ไม่มีใบ/bpId มั่ว = ไม่ทำอะไร
+        local ok = DataService.DiscardBlueprint(profile, id, n)
+        if not ok then return end
+        local r = RS.Remotes:FindFirstChild("SyncCraftBook")
+        if r then r:FireClient(player, DataService.CraftBook(profile)) end
+        Notify:FireClient(player, "Discarded blueprint")
     end
 end
 
+-- ──────────── RequestUseBlueprint(player, bpId) — §5.2 / B.4.1 (M4) ────────────
+-- เช็ค/หักทั้งหมดอยู่ใน DataService.UseBlueprint (ไม่ yield) · ที่นี่: rate limit + ชนิด arg + ส่งผล + Sync เฉพาะตอนสำเร็จ
+local function syncCraftBook(player, data)
+    local r = RS.Remotes:FindFirstChild("SyncCraftBook")
+    if r and data then r:FireClient(player, DataService.CraftBook(data)) end
+end
+
+function CraftService.RequestUseBlueprint(player, bpId)
+    local code = nil
+    if throttled(player) then code = "THROTTLED"                                            -- 1
+    elseif typeof(bpId) ~= "string" then code = "BAD_ARGS"                                  -- 2 (ById เช็คต่อใน DataService)
+    end
+    local data = not code and DataService.Get(player) or nil
+    if not code and not data then code = "NOT_READY" end
+    if not code then
+        local ok, c = DataService.UseBlueprint(data, bpId)                                  -- 2-5
+        code = ok and "OK" or (c or "BAD_ARGS")
+    end
+    if code ~= "OK" then
+        sendResult(player, { reqId = nil, ok = false, code = code }); return code
+    end
+    syncCraftBook(player, data)                                                             -- 6
+    ToolService.Refresh(player)
+    sendResult(player, { reqId = nil, ok = true, code = "OK" })
+    Notify:FireClient(player, "Blueprint learned! New room designs unlocked")
+    print(("[BPUse] %s %s"):format(tostring(player.UserId), bpId))
+    return code
+end
+
 function CraftService.OnPlayerReady(player, profile)
+    syncCraftBook(player, DataService.Get(player))   -- §5.4 SyncCraftBook ตอนโหลดโปรไฟล์เสร็จ (M4)
 end
 
 function CraftService.Init()
     local stray = workspace:FindFirstChild("CraftStation")
     if stray then stray:Destroy() end
-    RequestCraft.OnServerEvent:Connect(function(p, grade) CraftService.RequestCraft(p, grade) end)
     RequestRecycleRoom.OnServerEvent:Connect(function(p, itemKey) CraftService.RequestRecycleRoom(p, itemKey) end)
     RequestDiscardItem.OnServerEvent:Connect(function(p, cat, id, amt) CraftService.RequestDiscardItem(p, cat, id, amt) end)
+    -- 🏨 M5: remote ใหม่ server สร้างเองถ้าไม่มี (§5.4)
+    for _, name in ipairs({ "RequestCraftRoom", "CraftResult", "RequestUseBlueprint", "SyncCraftBook" }) do   -- M4: +2 ตัวท้าย
+        if not RS.Remotes:FindFirstChild(name) then
+            local r = Instance.new("RemoteEvent"); r.Name = name; r.Parent = RS.Remotes
+        end
+    end
+    RequestCraftRoom = RS.Remotes.RequestCraftRoom
+    CraftResult = RS.Remotes.CraftResult
+    RequestCraftRoom.OnServerEvent:Connect(function(p, reqId, designId, coreTier) CraftService.RequestCraftRoom(p, reqId, designId, coreTier) end)
+    RS.Remotes.RequestUseBlueprint.OnServerEvent:Connect(function(p, bpId) CraftService.RequestUseBlueprint(p, bpId) end)   -- M4 §5.2
+    game:GetService("Players").PlayerRemoving:Connect(function(p) busy[p] = nil; lastReq[p] = nil; busyRecycle[p] = nil end)
     -- ไม่ต้องล้างตารางเองแล้ว — Modules.RateLimit ล้าง entry ตอน PlayerRemoving ให้ทั้งเกมที่เดียว
 end
 

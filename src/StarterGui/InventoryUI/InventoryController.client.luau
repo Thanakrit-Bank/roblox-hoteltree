@@ -19,11 +19,11 @@ local MaterialDefsM = waitFor(Modules, "MaterialDefs")
 local RoomDefsM = waitFor(Modules, "RoomDefs")
 local RoomModelDefsM = waitFor(Modules, "RoomModelDefs")
 local RoomIconM = waitFor(Modules, "RoomIconBuilder")
-local RoomCraftDefsM = waitFor(Modules, "RoomCraftDefs")
 local NumberFormatM = waitFor(Modules, "NumberFormat")
 local ShopDefsM = waitFor(Modules, "ShopDefs")
 local UILifeM = waitFor(Modules, "UILifecycle")   -- 🔁 ตัวช่วยปิด UI ตอนตาย/เกิดใหม่ (ไม่มีก็ยังเปิดกระเป๋าได้)
-if not (RemotesM and MaterialDefsM and RoomDefsM and RoomModelDefsM and RoomIconM and RoomCraftDefsM
+local BlueprintDefsM = waitFor(Modules, "BlueprintDefs")   -- 📜 ชื่อใบ Blueprint (ไม่มีก็ยังเปิดกระเป๋าได้)
+if not (RemotesM and MaterialDefsM and RoomDefsM and RoomModelDefsM and RoomIconM
     and NumberFormatM and ShopDefsM) then
     warn("[InventoryController] โมดูลที่จำเป็นไม่ครบ — หยุดทำงาน (กระเป๋าจะไม่เปิด)")
     return
@@ -42,14 +42,19 @@ if not (SyncInventory and SyncShop and SyncRoomItems and RequestPlaceRoom and Re
     warn("[InventoryController] remote ที่จำเป็นไม่ครบ — หยุดทำงาน (กระเป๋าจะไม่เปิด)")
     return
 end
+local SyncCraftBook = Remotes.get("SyncCraftBook")   -- 📜 ใบ Blueprint (M4) — ไม่บังคับ
+if not SyncCraftBook then warn("[InventoryController] ไม่พบ SyncCraftBook — ใบ Blueprint จะไม่แสดง") end
+local RequestUseBlueprint = Remotes.get("RequestUseBlueprint")   -- 📜 ปุ่ม Use ของใบ (M4 4b-2) — ไม่บังคับ: ไม่มี = ไม่โชว์ปุ่ม
 local MaterialDefs = require(MaterialDefsM)
 local RoomDefs = require(RoomDefsM)
 local RoomModelDefs = require(RoomModelDefsM)
 local RoomIconBuilder = require(RoomIconM)
-local RoomCraftDefs = require(RoomCraftDefsM)
 local NumberFormat = require(NumberFormatM)
 local ShopDefs = require(ShopDefsM)
 local UILifecycle = UILifeM and require(UILifeM)
+local BlueprintDefs = BlueprintDefsM and require(BlueprintDefsM)
+local RecipeDefs = nil   -- ♻️ M7: preview/ตัดสินปุ่ม Recycle — ไม่บังคับ (ไม่มีหรือ require พัง = nil · ปุ่มยังเปิดได้แต่ไม่โชว์ ~k)
+do local m = Modules:FindFirstChild("RecipeDefs"); if m then local ok, r = pcall(require, m); if ok and type(r) == "table" then RecipeDefs = r end end end
 
 local player = Players.LocalPlayer
 local gui = script.Parent
@@ -60,6 +65,7 @@ if not invDragBegin then
 end
 
 local mats, roomItems = {}, {}
+local blueprints = {}   -- 📜 bpId → จำนวนใบ (SyncCraftBook.blueprints)
 local currentTab = "materials"
 local selectedGrade = nil
 local enabledPrompts = {}
@@ -72,7 +78,7 @@ local COL = {
 local ICON = {
     ["material:Wood"]="🪵", ["material:Stone"]="🪨", ["material:Iron"]="🔩",
 }
-local function iconFor(key) if ICON[key] then return ICON[key] elseif key:match("^room:") then return "🏠" elseif key:match("^shop:") then return "🧰" else return "📦" end end
+local function iconFor(key) if ICON[key] then return ICON[key] elseif key:match("^room:") then return "🏠" elseif key:match("^blueprint:") then return "📜" elseif key:match("^shop:") then return "🧰" else return "📦" end end
 
 local function detailFor(key)
     local cat, id = key:match("^(%a+):(.+)$")
@@ -93,6 +99,10 @@ local function detailFor(key)
         local mdef = RoomModelDefs.Get(modelId)
         local themeLine = mdef and (mdef.theme.." • "..mdef.roomType) or "?"
         return { title=d.name, color=d.color, room=g, lines={ themeLine, "Income +$"..NumberFormat.Abbreviate(d.income).."/s", "Value $"..NumberFormat.Abbreviate(d.price), "Owned: "..(roomItems[id] or 0).." rooms" } }
+    elseif cat=="blueprint" then
+        -- 📜 ใบ Blueprint (M4): ข้อมูลจาก BlueprintDefs.ById (id/zone/name) · ไม่มีโมดูลหรือ id ไม่รู้จัก = nil เหมือน branch อื่น
+        local d = BlueprintDefs and BlueprintDefs.ById and BlueprintDefs.ById[id]; if not d then return end
+        return { title=d.name, color=Color3.fromRGB(70,110,170), lines={ "Use to learn the "..d.zone.." Zone room recipe (consumed on use)", "Owned: "..(tonumber(blueprints[id]) or 0).." pcs" } }
     end
 end
 
@@ -233,11 +243,13 @@ end
 local bPlace   = mkBtn("Place",   1, COL.green,                  "Place")
 local bRecycle = mkBtn("Recycle", 2, Color3.fromRGB(70,120,200), "Recycle")
 local bDiscard = mkBtn("Discard", 3, Color3.fromRGB(180,70,70),  "Discard")
+local bUse     = mkBtn("Use",     0, COL.green,                  "Use")   -- 📜 ใบ Blueprint เท่านั้น (M4 4b-2)
 
 -- state
 local currentKey, modalOpen = nil, false
 local hoverKey, overTooltip = nil, false
 local hideTok, discardArm, discardTok = 0, false, 0
+local recycleArm, recycleTok, recycleBlocked = false, 0, true   -- ♻️ M7: recycleBlocked = ปุ่มเทา (showModal ตั้งค่า)
 local enterPlacement  -- fwd
 
 -- d: ส่งของที่ detailFor คืนมาแล้วเข้ามาได้ (จุดเรียกที่คำนวณไว้แล้วจะได้ไม่ต้องเรียกซ้ำ)
@@ -266,11 +278,28 @@ tooltip.MouseLeave:Connect(function() overTooltip=false; scheduleHideTooltip() e
 local function resetDiscard()
     discardArm=false; discardTok+=1; bDiscard.Text="Discard"; bDiscard.BackgroundColor3=Color3.fromRGB(180,70,70)
 end
+local function resetRecycle()   -- ♻️ M7: ยืนยัน 2 จังหวะแบบเดียวกับ Discard (Shino option A)
+    recycleArm=false; recycleTok+=1; bRecycle.Text="Recycle"; bRecycle.BackgroundColor3=Color3.fromRGB(70,120,200)
+end
 local function hideModal()
-    modal.Visible=false; backdrop.Visible=false; modalOpen=false; currentKey=nil; resetDiscard()
+    modal.Visible=false; backdrop.Visible=false; modalOpen=false; currentKey=nil; resetDiscard(); resetRecycle()
+end
+-- ♻️ M7: ตัดสินปุ่ม Recycle แบบเดียวกับ server (CraftService.recycleRoom) → คืน (เทา?, k|nil)
+-- modelId parse จาก itemKey เท่านั้น ห้ามเดาจากชื่อ · ไม่รู้จัก / pool "pull" / ไม่มีสูตร = เทา
+local function recycleCheck(ik)
+    local gradeStr, modelId = (ik or ""):match("^(%d+)_(.+)$")
+    local mdef = modelId and RoomModelDefs.Get(modelId)
+    if not mdef or mdef.pool == "pull" then return true, nil end
+    if RecipeDefs and RecipeDefs.Get then
+        local ok, rec = pcall(RecipeDefs.Get, mdef.design)
+        if not (ok and type(rec) == "table" and type(rec.total) == "number" and rec.total > 0) then return true, nil end
+        local rate = RecipeDefs.Recycle and tonumber(RecipeDefs.Recycle.rate)
+        return false, rate and math.floor(rec.total * rate) or nil
+    end
+    return true, nil   -- ไม่มี RecipeDefs (โหลดไม่ได้) = เทา (fail-closed)
 end
 local function showModal(key)
-    currentKey=key; modalOpen=true; resetDiscard()
+    currentKey=key; modalOpen=true; resetDiscard(); resetRecycle()
     local cat=key:match("^(%a+):")
     local d=detailFor(key)   -- เรียกครั้งเดียวจริง ๆ แล้วส่งต่อให้ fillDetail (เดิมเรียกซ้ำ 3 รอบ) · คืน nil ได้ถ้าเจอ grade ที่ไม่รู้จัก
     if d then
@@ -282,15 +311,24 @@ local function showModal(key)
         modLines.Text=""
     end
     bPlace.Visible=(cat=="room")
+    bUse.Visible=(cat=="blueprint" and RequestUseBlueprint~=nil)
     -- ต้องเช็ค d ก่อนใช้: เดิม detailFor คืน nil → Visible ถูก assign เป็น nil → error และ modal ไม่เปิดทั้งอัน
-    bRecycle.Visible=(cat=="room" and d~=nil and d.room~=nil and RoomCraftDefs.Get(d.room)~=nil)
+    -- ♻️ M7: ปุ่มเห็นทุกห้อง · เทา = ไม่ยิง (fail-closed) · ไม่แตะ bDiscard (StandardRoom ทิ้งได้)
+    local rBlocked, rK = true, nil
+    if cat=="room" then rBlocked, rK = recycleCheck(key:match("^room:(.+)$")) end
+    recycleBlocked = rBlocked
+    bRecycle.Visible=(cat=="room")
+    if cat=="room" then
+        if rBlocked then bRecycle.Text="Recycle ไม่ได้"; bRecycle.BackgroundColor3=Color3.fromRGB(90,90,90)
+        else modLines.Text = modLines.Text.."\nRecycle: "..(rK and ("ได้คืน ~"..rK.." ชิ้น · ") or "").."ไม่คืน Core/เงิน" end
+    end
     bDiscard.Visible=true
     backdrop.Visible=true; modal.Visible=true
 end
 local function refreshModal()
     if not modalOpen or not currentKey then return end
     local cat, id = currentKey:match("^(%a+):(.+)$")
-    local count=(cat=="material") and (mats[id] or 0) or (roomItems[id] or 0)
+    local count = if cat=="material" then (mats[id] or 0) elseif cat=="blueprint" then (tonumber(blueprints[id]) or 0) else (roomItems[id] or 0)
     if count>0 then showModal(currentKey) else hideModal() end
 end
 modClose.MouseButton1Click:Connect(hideModal)
@@ -311,7 +349,16 @@ bPlace.MouseButton1Click:Connect(function()
     local ik=currentKey and currentKey:match("^room:(.+)$"); hideModal(); if ik then enterPlacement(ik) end
 end)
 bRecycle.MouseButton1Click:Connect(function()
-    local ik=currentKey and currentKey:match("^room:(.+)$"); if ik then RequestRecycleRoom:FireServer(ik) end
+    local ik=currentKey and currentKey:match("^room:(.+)$"); if not ik or recycleBlocked then return end   -- ♻️ M7: เทา = ไม่ยิง
+    if not recycleArm then   -- กดครั้งแรก = Sure? (2 วิ) · ยิงเฉพาะกดซ้ำภายในเวลา
+        recycleArm=true; bRecycle.Text="Sure?"; bRecycle.BackgroundColor3=Color3.fromRGB(210,120,40)
+        recycleTok+=1; local t=recycleTok; task.delay(2, function() if recycleTok==t and recycleArm then resetRecycle() end end)
+    else
+        RequestRecycleRoom:FireServer(ik); resetRecycle()
+    end
+end)
+bUse.MouseButton1Click:Connect(function()   -- 📜 เรียนสูตรจากใบ · server ตรวจ/หักเอง แล้ว SyncCraftBook มารีเฟรช modal
+    local id=currentKey and currentKey:match("^blueprint:(.+)$"); if id and RequestUseBlueprint then RequestUseBlueprint:FireServer(id) end
 end)
 bDiscard.MouseButton1Click:Connect(function()
     if not currentKey then return end
@@ -419,6 +466,13 @@ function renderContent()
             local c = mats[def.id] or 0
             if c > 0 then any=true; makeCell(i, "material:"..def.id, def.color, def.name, c) end
         end
+        -- 📜 ใบ Blueprint (M4) ต่อท้ายวัตถุดิบ · 0 ใบ = ไม่โชว์ · bpId ที่ไม่อยู่ใน BlueprintDefs = ข้าม
+        if BlueprintDefs then
+            for i, bp in ipairs(BlueprintDefs.List) do
+                local c = tonumber(blueprints[bp.id]) or 0
+                if c > 0 then any=true; makeCell(1000+i, "blueprint:"..bp.id, Color3.fromRGB(70,110,170), bp.name, c) end
+            end
+        end
         if not any then
             local holder=Instance.new("Frame"); holder.Name="Empty"; holder.LayoutOrder=1; holder.Size=UDim2.fromOffset(320,60); holder.BackgroundTransparency=1; holder.Parent=content
             local lbl=Instance.new("TextLabel"); lbl.Size=UDim2.fromScale(1,1); lbl.BackgroundTransparency=1; lbl.Font=Enum.Font.Gotham; lbl.TextSize=14
@@ -467,7 +521,7 @@ UIS.InputChanged:Connect(function(inp)
         local dx,dy = inp.Position.X-press.sx, inp.Position.Y-press.sy
         if dx*dx+dy*dy > 64 then
             dragging=true; lpToken+=1; hideDetail()
-            if invDragBegin then invDragBegin:Fire(press.key) end
+            if invDragBegin then invDragBegin:Fire(press.key) end   -- 📜 ใบลงช่อง hotbar ได้แล้ว (M4 S4: ช่องเสมือน ไม่มี Tool · กด = RequestUseBlueprint)
         end
     end
 end)
@@ -515,6 +569,23 @@ SyncRoomItems.OnClientEvent:Connect(function(t)
         if currentKey and currentKey:match("^room:") then refreshPopup() end
     end
 end)
+-- ♻️ M7: ผล Recycle (reqId==nil · reqId มีค่า = ผลคราฟ ไม่ใช่ของเรา) — CraftResult สร้างตอน server Init จึงรอแบบมี timeout ใน thread แยก ไม่มา = ข้าม
+task.spawn(function()
+    local CraftResult = Remotes.get("CraftResult", 15); if not CraftResult then return end
+    CraftResult.OnClientEvent:Connect(function(res)
+        if type(res) ~= "table" or res.reqId ~= nil then return end
+        local msg = res.ok and "Recycle สำเร็จ" or ("Recycle ไม่สำเร็จ: "..tostring(res.code or "?"))
+        footer.Text = msg
+        if modalOpen and currentKey and currentKey:match("^room:") then modLines.Text = modLines.Text.."\n"..msg end
+    end)
+end)
+-- 📜 ใบ Blueprint (M4) — ไม่มี remote ก็ยังเปิดกระเป๋าได้ แค่ไม่โชว์ใบ
+if SyncCraftBook then SyncCraftBook.OnClientEvent:Connect(function(t)
+    if type(t) ~= "table" or type(t.blueprints) ~= "table" then return end
+    blueprints = t.blueprints
+    if panel.Visible and currentTab == "materials" then renderContent() end
+    if currentKey and currentKey:match("^blueprint:") then refreshPopup() end
+end) end
 
 setTab("materials")
 

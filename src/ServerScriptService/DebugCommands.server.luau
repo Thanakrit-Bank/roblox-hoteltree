@@ -10,9 +10,13 @@ local SSS = game:GetService("ServerScriptService")
 local MaterialDefs   = require(RS.Modules.MaterialDefs)
 local NumberFormat   = require(RS.Modules.NumberFormat)
 local DataService    = require(SSS.Services.DataService)
+local CraftService   = require(SSS.Services.CraftService)     -- /craft /recycle: instance เดียวกับที่ Main require (cache เดียวกัน ⇒ DataService.Get เห็นโปรไฟล์จริง)
 local EconomyService = require(SSS.Services.EconomyService)   -- PushSync = เส้นทางเดียวกับ CraftService ตอนหักค่าคราฟ
 local ShopService    = require(SSS.Services.ShopService)      -- StackCap = เพดานกระเป๋าต่อชนิด
 local ToolService    = require(SSS.Services.ToolService)      -- Refresh = อัปเดต hotbar เมื่อคลังเปลี่ยน
+local BlueprintDefs  = require(RS.Modules.BlueprintDefs)       -- M4 หั่น 5: /givebp หา bpId · /bpdrop ตั้ง DropChance (MaterialService อ่านสดทุกครั้ง)
+local CoreTierDefs   = require(RS.Modules.CoreTierDefs)       -- /snap: Tiers (Core_F…Core_SS) + StoneCooldown
+local OreService     = require(SSS.Services.OreService)       -- /snap: CooldownLeft อ่าน cooldown Stone ต่อผู้เล่น (อ่านอย่างเดียว)
 
 local Notify        = RS.Remotes.Notify
 local SyncInventory = RS.Remotes.SyncInventory
@@ -87,6 +91,147 @@ handlers.mats = function(player)
     say(player, table.concat(lines, "\n"))
 end
 
+-- /givebp <zone|all> [n] — เติมใบ Blueprint โซนเข้าโปรไฟล์ผู้พิมพ (M4 หั่น 5 · Studio เท่านั้นเพราะ guard L4)
+-- zone = slug ("Bone") หรือ bpId ("bp_zone_Bone") ไม่สนตัวพิมพ์ → bpId ผ่าน BlueprintDefs.ForZone/ById เท่านั้น
+-- zone ผิด = แจ้งอย่างเดียว ไม่แตะโปรไฟล์ · เพิ่มแล้วยิง SyncCraftBook แบบเดียวกับ hook ดรอปใน MaterialService
+local function bpIdFor(arg)
+    if BlueprintDefs.ById[arg] then return arg end
+    local a = arg:lower()
+    for zoneName, slug in pairs(BlueprintDefs.ZoneKey) do
+        if slug:lower() == a or zoneName:lower() == a then return BlueprintDefs.ForZone(zoneName) end
+    end
+    for id in pairs(BlueprintDefs.ById) do
+        if id:lower() == a then return id end
+    end
+    return nil
+end
+
+handlers.givebp = function(player, args)
+    local which = args[1]
+    local n = args[2] == nil and 1 or tonumber(args[2])
+    if not which then say(player, "ใช้: /givebp <zone|all> [จำนวน] · zone เช่น Bone, Sweet") return end
+    if not n or n < 1 or n % 1 ~= 0 then say(player, "❓ จำนวนต้องเป็นจำนวนเต็ม ≥1: " .. tostring(args[2])) return end
+    local ids = {}
+    if which:lower() == "all" then
+        for _, bp in ipairs(BlueprintDefs.List) do table.insert(ids, bp.id) end
+    else
+        local id = bpIdFor(which)
+        if not id then
+            local zs = {}
+            for _, bp in ipairs(BlueprintDefs.List) do table.insert(zs, bp.zone) end
+            say(player, string.format("❓ ไม่รู้จักโซน '%s' · ที่มี: %s, all", which, table.concat(zs, ", ")))
+            return
+        end
+        ids = { id }
+    end
+    local profile = DataService.Get(player)
+    if not profile then say(player, "โปรไฟล์ยังโหลดไม่เสร็จ") return end
+    local done = {}
+    for _, id in ipairs(ids) do
+        local ok, cnt = DataService.AddBlueprint(profile, id, n)
+        table.insert(done, ok and string.format("%s→%d", id, cnt) or string.format("%s ✗%s", id, tostring(cnt)))
+    end
+    local sync = RS.Remotes:FindFirstChild("SyncCraftBook")   -- สร้างตอน CraftService.Init · ไม่มีก็ข้าม (เหมือน MaterialService)
+    if sync then sync:FireClient(player, DataService.CraftBook(profile)) end
+    say(player, string.format("📜 givebp +%d · %s", n, table.concat(done, " · ")))
+end
+
+-- /bpdrop <rate> — ตั้ง BlueprintDefs.DropChance สดในเซิร์ฟเวอร์นี้ (0..1 · MaterialService อ่านสดทุกครั้งที่เก็บต้น)
+-- ไม่เขียนลงเซฟ ไม่แตะ ModuleScript · ปิด Play = กลับ 0.005 ตาม BlueprintDefs เอง · ไม่ใส่ค่า = บอกค่าปัจจุบัน
+handlers.bpdrop = function(player, args)
+    local old = BlueprintDefs.DropChance
+    if args[1] == nil then say(player, string.format("🎲 bpdrop ตอนนี้ = %s · ใช้: /bpdrop <0..1>", tostring(old))) return end
+    local r = tonumber(args[1])
+    if not r or r ~= r or r < 0 or r > 1 then say(player, "❓ rate ต้องเป็นตัวเลข 0..1: " .. tostring(args[1])) return end
+    BlueprintDefs.DropChance = r
+    say(player, string.format("🎲 bpdrop %s → %s", tostring(old), tostring(r)))
+end
+
+-- /snap [inv|rooms] — 📸 อ่านโปรไฟล์ของผู้พิมพแบบอ่านอย่างเดียว (QA rev2.3 PRE-SNAP · การ์ด wmuqtj4fx3)
+-- เหตุ: require(DataService) จาก execute_luau ได้ cache คนละตัว (Get=nil) ⇒ อ่านผ่านสคริปต์นี้ซึ่งใช้ cache ตัวเดียวกับเกม
+-- 🔒 ไม่เขียน profile/DataStore เลย: ไม่ assign ฟิลด์ใด ไม่เรียก Add*/PushSync/Refresh · ตารางที่ขาดใช้ {} ชั่วคราวในฟังก์ชัน
+--    Studio เท่านั้นเพราะ guard IsStudio บรรทัดบนสุด (เกมจริง return ก่อนถึงตรงนี้ ไม่มีคำสั่งนี้ ไม่ตอบอะไร)
+-- ไม่ใส่อะไร = สรุป Cash/กระเป๋า/Core 8 ระดับ/cooldown Stone 8 ก้อน/คราฟ · inv = Inventory ทุกชนิด · rooms = RoomItems ทุกคีย์
+local function sortedPairsText(t)
+    local keys = {}
+    for k in pairs(t) do table.insert(keys, tostring(k)) end
+    table.sort(keys)
+    local parts = {}
+    for _, k in ipairs(keys) do table.insert(parts, k .. "=" .. tostring(t[k])) end
+    return #parts > 0 and table.concat(parts, " ") or "(ว่าง)", #keys
+end
+
+handlers.snap = function(player, args)
+    local profile = DataService.Get(player)
+    if not profile then say(player, "📸 snap: โปรไฟล์ยังโหลดไม่เสร็จ") return end
+    local inv = type(profile.Inventory) == "table" and profile.Inventory or {}
+    local mode = args[1] and args[1]:lower() or ""
+
+    if mode == "inv" then
+        local text, n = sortedPairsText(inv)
+        say(player, string.format("📸 snap inv %s · kinds=%d\n%s", player.Name, n, text))
+        return
+    elseif mode == "rooms" then
+        local text, n = sortedPairsText(type(profile.RoomItems) == "table" and profile.RoomItems or {})
+        say(player, string.format("📸 snap rooms %s · kinds=%d\n%s", player.Name, n, text))
+        return
+    elseif mode ~= "" then
+        say(player, "ใช้: /snap · /snap inv · /snap rooms")
+        return
+    end
+
+    local cap = "?"
+    pcall(function() cap = tostring(ShopService.StackCap(profile)) end)
+    local core, cd = {}, {}
+    for _, t in ipairs(CoreTierDefs.Tiers) do
+        local g = string.gsub(t.id, "^Core_", "")
+        table.insert(core, g .. "=" .. tostring(inv[t.id] or 0))
+        local left = 0
+        pcall(function() left = OreService.CooldownLeft(player, t.tier) end)
+        table.insert(cd, string.format("%s=%d/%s", g, math.ceil(left), tostring(CoreTierDefs.StoneCooldown[t.tier])))
+    end
+    local invKinds, invTotal = 0, 0
+    for _, v in pairs(inv) do invKinds += 1; invTotal += (tonumber(v) or 0) end
+    local roomKinds, roomTotal = 0, 0
+    for _, v in pairs(type(profile.RoomItems) == "table" and profile.RoomItems or {}) do roomKinds += 1; roomTotal += (tonumber(v) or 0) end
+    local cs = type(profile.CraftStats) == "table" and profile.CraftStats or {}
+    local learned = {}
+    for k, v in pairs(type(profile.Learned) == "table" and profile.Learned or {}) do if v then table.insert(learned, tostring(k)) end end
+    table.sort(learned)
+    local bpText = sortedPairsText(type(profile.Blueprints) == "table" and profile.Blueprints or {})
+
+    say(player, table.concat({
+        string.format("📸 snap %s (Studio · อ่านอย่างเดียว)", player.Name),
+        string.format("Cash=%.0f CashFrac=%s Version=%s", tonumber(profile.Cash) or 0, tostring(profile.CashFrac), tostring(profile.Version)),
+        string.format("Bag: Level=%s StackCap=%s", tostring(profile.BagLevel), cap),
+        "Core: " .. table.concat(core, " "),
+        "StoneCD(เหลือ/เต็ม วิ): " .. table.concat(cd, " "),
+        string.format("Craft: Rooms=%s Vip=%s Recycled=%s", tostring(cs.Rooms), tostring(cs.Vip), tostring(cs.Recycled)),
+        "Learned: " .. (#learned > 0 and table.concat(learned, " ") or "(ว่าง)"),
+        "Blueprints: " .. bpText,
+        string.format("Inventory: kinds=%d total=%d · RoomItems: kinds=%d total=%d", invKinds, invTotal, roomKinds, roomTotal),
+    }, "\n"))
+end
+
+-- /craft <designId> <coreTier> — ยิง CraftService.RequestCraftRoom ผ่าน instance ของเกม (การ์ด wmuqw4hw3a · Studio เท่านั้นเพราะ guard L4)
+-- เหตุ: require(CraftService) จาก execute_luau ได้ DataService อีกตัวที่ datas ว่าง ⇒ NOT_READY ปลอม (Rin diag r2) · ทุกเช็ค (ระยะโต๊ะ/Learned/ของ/เงิน) ยังเป็นของ CraftService เอง
+handlers.craft = function(player, args)
+    local designId, coreTier = args[1], tonumber(args[2])
+    if not designId or not coreTier then say(player, "ใช้: /craft <designId> <coreTier>") return end
+    local code = CraftService.RequestCraftRoom(player, os.clock() * 1000, designId, coreTier)
+    print("[Debug] craft -> " .. tostring(code))
+    say(player, string.format("🔨 craft %s core%d -> %s", designId, coreTier, tostring(code)))
+end
+
+-- /recycle <itemKey> — ยิง CraftService.RequestRecycleRoom(player, itemKey) · itemKey = คีย์ RoomItems "<grade>_<modelId>" (ดูได้ด้วย /snap rooms)
+handlers.recycle = function(player, args)
+    local itemKey = args[1]
+    if not itemKey then say(player, "ใช้: /recycle <itemKey> · ดูคีย์ได้ด้วย /snap rooms") return end
+    local code = CraftService.RequestRecycleRoom(player, itemKey)
+    print("[Debug] recycle -> " .. tostring(code))
+    say(player, string.format("♻️ recycle %s -> %s", itemKey, tostring(code)))
+end
+
 -- ตัวแยกคำสั่งตัวเดียวของสคริปต์นี้ — ทั้งทางแชตและทาง DebugInvoke เข้าทางนี้เหมือนกัน
 -- คืน ok:boolean, text:string (ทาง Chatted ไม่สนค่าที่คืน — signal ทิ้งอยู่แล้ว)
 local function onChatted(player, message)
@@ -152,5 +297,5 @@ DebugCommands.Invoke.OnInvoke = function(who, command)
     return ok, text
 end
 
-print("[Debug] DebugCommands พร้อม (Studio เท่านั้น) — /setcash <n> · /givemat <id> <n> · /mats")
+print("[Debug] DebugCommands พร้อม (Studio เท่านั้น) — /setcash <n> · /givemat <id> <n> · /mats · /givebp <zone|all> [n] · /bpdrop <rate> · /snap [inv|rooms]")
 print("[Debug] ServerStorage.DebugInvoke พร้อม — Invoke(playerหรือชื่อ, \"/setcash 20\") → ok, text")

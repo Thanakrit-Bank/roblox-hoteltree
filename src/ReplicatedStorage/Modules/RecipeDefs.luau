@@ -1,6 +1,6 @@
 -- RecipeDefs — สูตรคราฟห้อง (Blueprint Craft · PLAN_FINAL_v2 §3.1 / §3.3 / §3.8 / §5.1)
 -- ข้อมูลล้วน: client/server อ่านชุดเดียวกัน · ค่าตาม CEO_DECISIONS_rev23_20261002
--- ไม่มี RecipeDefs.Items / bp_item_* [CEO C9 — แท็บ Items = "Coming soon"]
+-- ไม่มี RecipeDefs.Items / สูตรไอเทม [CEO C9 — แท็บ Items = "Coming soon"]
 
 local Modules = script.Parent
 

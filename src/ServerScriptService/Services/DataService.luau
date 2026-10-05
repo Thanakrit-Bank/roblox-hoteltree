@@ -170,6 +170,11 @@ local function loadFromStore(store, key, player)
             local key = "8_" .. m   -- 8 = SS (เกรดสูงสุดหลังตัด 1 ต.ค. 2026) · format "<grade>_<modelId>"
             if (data.RoomItems[key] or 0) < 66 then data.RoomItems[key] = 66 end
         end
+        -- เกรด 1-7 อย่างน้อยเกรดละ 1 ชิ้น (M8 เทสเอฟเฟกต์ตามเกรด) — เติมเฉพาะตอนยังไม่มี ไม่พอกทุกครั้งที่โหลด
+        for g = 1, 7 do
+            local k = g .. "_StandardRoom1"
+            if (data.RoomItems[k] or 0) < 1 then data.RoomItems[k] = 1 end
+        end
     end
 
     profile.OnSessionEnd:Connect(function()
@@ -212,6 +217,58 @@ function DataService.Init()
             DataService.Release(p)
         end
     end)
+end
+
+-- 📘 Blueprint (M4 · CEO C2/W1 · PLAN_FINAL_v2 §3.4/§5.2) — ทำงานบน profile.Data ตรงๆ ไม่ yield · ผู้เรียก (CraftService/MaterialService/Discard) ส่ง Sync เอง
+--    bpId ต้องอยู่ใน BlueprintDefs.ById (มีแต่ bp_zone_* 9 ใบ) ไม่งั้น BAD_ARGS และไม่แตะโปรไฟล์ · Blueprints เหลือ 0 = ลบคีย์ (ใบหายจากคลัง)
+local BlueprintDefs = require(RS.Modules.BlueprintDefs)
+local function validBp(data, bpId)
+    return type(data) == "table" and type(bpId) == "string" and BlueprintDefs.ById[bpId] ~= nil
+end
+function DataService.HasLearned(data, bpId)   -- เรียนสูตรนี้แล้วหรือยัง
+    return validBp(data, bpId) and type(data.Learned) == "table" and data.Learned[bpId] == true
+end
+function DataService.BlueprintCount(data, bpId)   -- ใบที่ถือแต่ยังไม่ใช้
+    if not validBp(data, bpId) or type(data.Blueprints) ~= "table" then return 0 end
+    return tonumber(data.Blueprints[bpId]) or 0
+end
+function DataService.AddBlueprint(data, bpId, n)   -- ดรอป/givebp: +n ใบ (n จำนวนเต็ม ≥1 ค่าเริ่ม 1) → ok, จำนวนใหม่ | false, code
+    n = n == nil and 1 or tonumber(n)
+    if not validBp(data, bpId) or not n or n < 1 or n % 1 ~= 0 then return false, "BAD_ARGS" end
+    if type(data.Blueprints) ~= "table" then data.Blueprints = {} end
+    data.Blueprints[bpId] = DataService.BlueprintCount(data, bpId) + n
+    return true, data.Blueprints[bpId]
+end
+function DataService.UseBlueprint(data, bpId)   -- §5.2 ข้อ 2-5: หัก 1 ใบ + Learned=true ในบล็อกเดียว · เรียนแล้ว = ALREADY_LEARNED ใบไม่หัก
+    if not validBp(data, bpId) then return false, "BAD_ARGS" end
+    local have = DataService.BlueprintCount(data, bpId)
+    if have < 1 then return false, "NO_BLUEPRINT" end
+    if DataService.HasLearned(data, bpId) then return false, "ALREADY_LEARNED" end
+    if type(data.Learned) ~= "table" then data.Learned = {} end
+    data.Blueprints[bpId] = have > 1 and have - 1 or nil
+    data.Learned[bpId] = true
+    return true, "OK"
+end
+function DataService.DiscardBlueprint(data, bpId, n)   -- ทิ้งใบ (cat "blueprint"): −n ใบ ไม่เกินที่มี · Learned ไม่แตะ
+    n = n == nil and 1 or tonumber(n)
+    if not validBp(data, bpId) or not n or n < 1 or n % 1 ~= 0 then return false, "BAD_ARGS" end
+    local have = DataService.BlueprintCount(data, bpId)
+    if have < 1 then return false, "NO_BLUEPRINT" end
+    local left = have - math.min(n, have)
+    data.Blueprints[bpId] = left > 0 and left or nil
+    return true, left
+end
+function DataService.CraftBook(data)   -- payload SyncCraftBook { learned={[bpId]=true}, blueprints={[bpId]=n} } · สำเนาใหม่ ไม่ชี้ตารางโปรไฟล์
+    local book = { learned = {}, blueprints = {} }
+    if type(data) ~= "table" then return book end
+    for id, v in pairs(type(data.Learned) == "table" and data.Learned or {}) do
+        if v == true and BlueprintDefs.ById[id] then book.learned[id] = true end
+    end
+    for id, c in pairs(type(data.Blueprints) == "table" and data.Blueprints or {}) do
+        c = tonumber(c) or 0
+        if c >= 1 and BlueprintDefs.ById[id] then book.blueprints[id] = c end
+    end
+    return book
 end
 
 -- 🧪 test seam (QA Seam-A · การ์ด ③): ให้เทสเรียก migrate + template บน store ปลอม `ProfileStore.New("QA_V4_*", Template).Mock`

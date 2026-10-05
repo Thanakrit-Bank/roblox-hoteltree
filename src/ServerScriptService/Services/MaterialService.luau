@@ -25,6 +25,8 @@ local Config       = require(RS.Modules.Config)
 local MaterialDefs = require(RS.Modules.MaterialDefs)
 local DataService  = require(script.Parent.DataService)
 local ToolService  = require(script.Parent.ToolService)  -- อัปเดต hotbar เมื่อเก็บวัตถุดิบ (ไม่ circular)
+local BlueprintDefs = require(RS.Modules.BlueprintDefs)  -- M4: ดรอปใบ Blueprint 0.5% ตอนเก็บต้น (อ่าน DropChance สดทุกครั้ง)
+local bpRng = Random.new()  -- M4: RNG แยกของการทอยใบ — ห้ามใช้ RNG สุ่มชิ้นดรอปเดิม
 
 local Notify         = RS.Remotes.Notify
 local SyncInventory  = RS.Remotes.SyncInventory
@@ -381,6 +383,24 @@ local function harvest(node, player)
         local pieceDef = MaterialDefs.Get(pieceId) or def
         burstParticle(bpos + Vector3.new(0, 2, 0), pieceDef.color)
         spawnDrop(pieceId, bpos, (bpos.Y + top.Y) / 2)   -- ผลหลุดจากกลางต้น
+    end
+
+    -- 📘 M4 Blueprint §3.4: ทอยใบโซนของต้นนี้หลัง server ยืนยันเก็บต้นสำเร็จ · bpRng แยก (ไม่แตะ math.random ของชิ้นดรอป) · DropChance อ่านสดทุกครั้ง · ไม่ yield
+    do
+        local bpTree = node:GetAttribute("TreeModel") or def.model
+        local tdef = bpTree and MaterialDefs.TreeByModel and MaterialDefs.TreeByModel[bpTree]
+        local bpId = tdef and BlueprintDefs.ForZone(tdef.zone)   -- ผ่าน ZoneKey เท่านั้น → "bp_zone_"..key
+        local data = bpId and BlueprintDefs.ById[bpId] and DataService.Get(player)
+        if data and not (DataService.HasLearned(data, bpId) and BlueprintDefs.DropIfLearned == false)
+            and bpRng:NextNumber() < (tonumber(BlueprintDefs.DropChance) or 0) then
+            local ok, cnt = DataService.AddBlueprint(data, bpId, 1)
+            if ok then
+                Notify:FireClient(player, string.format("Found %s! (x%d)", BlueprintDefs.ById[bpId].name, cnt))
+                local sync = RS.Remotes:FindFirstChild("SyncCraftBook")   -- สร้างตอน CraftService.Init · ไม่มีก็ข้าม
+                if sync then sync:FireClient(player, DataService.CraftBook(data)) end
+                print(string.format("[BPDrop] %d %s %s", player.UserId, tostring(bpTree), bpId))
+            end
+        end
     end
 
     -- respawn: สุ่ม "ตำแหน่งใหม่" ในจุดเดิม (ไม่ซ้ำที่เดิม) + ชนิดตรงประเภทจุด

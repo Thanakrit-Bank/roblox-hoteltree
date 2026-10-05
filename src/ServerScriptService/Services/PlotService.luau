@@ -36,6 +36,11 @@ local ConfirmTreeUpgrade = Remotes.ConfirmTreeUpgrade  -- client→server: ก�
 local ShowElevator = Remotes.ShowElevator            -- server→client: เปิดเมนูเลือกชั้น
 local RequestElevatorGo = Remotes.RequestElevatorGo  -- client→server: เลือกชั้นแล้ว
 local SyncInventory   = Remotes.SyncInventory
+-- [M7] ทิ้งห้องที่วางบนแปลง (Cash +0) — create-if-missing แบบ RequestRoomSync
+local RequestDiscardPlacedRoom = Remotes:FindFirstChild("RequestDiscardPlacedRoom")
+if not RequestDiscardPlacedRoom then
+    RequestDiscardPlacedRoom = Instance.new("RemoteEvent"); RequestDiscardPlacedRoom.Name = "RequestDiscardPlacedRoom"; RequestDiscardPlacedRoom.Parent = Remotes
+end
 
 local PlotService = {}
 local plotsFolder
@@ -223,45 +228,7 @@ local function buildRoomVisual(pad, slot)
     local actualHeight = actualSize.Y
     room:SetAttribute("Height", actualHeight)   -- ให้ client (แถบสถานะห้อง) วางป้ายเหนือยอดห้องถูกความสูง
 
-    -- ===== ออร่า/เอฟเฟกต์แยกระดับเกรด (สีตามเกรด, เข้ม/สว่างขึ้นตามอันดับ) =====
-    -- ห่อด้วย pcall กันไม่ให้ error ใด ๆ ในส่วนตกแต่งนี้ไปกระทบ billboard/queueBb ที่จำเป็นต่อเกมเพลย์
-    pcall(function()
-        local rank = def.grade  -- 1(F) ต่ำสุด ถึง 8(SS) สูงสุด (ตัด SSS 1 ต.ค. 2026)
-        local footDiameter = math.max(actualSize.X, actualSize.Z) + 2
-
-        local ring = Instance.new("Part")
-        ring.Name = "AuraRing"; ring.Shape = Enum.PartType.Cylinder
-        ring.Material = Enum.Material.Neon; ring.Color = def.color
-        ring.CanCollide = false; ring.CastShadow = false; ring.Anchored = true
-        local ringOpaque = math.clamp(0.72 - rank * 0.06, 0.15, 0.7)
-        ring.Transparency = ringOpaque
-        ring.Size = Vector3.new(0.5, footDiameter, footDiameter)
-        ring.CFrame = CFrame.new(pad.Position.X, pad.Position.Y + pad.Size.Y/2 + 0.3, pad.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
-        ring.Parent = room
-
-        -- เอฟเฟกต์หายใจ (pulse) เบา ๆ ตลอดเวลา ให้ดูมีชีวิตชีวา
-        TweenService:Create(ring, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-            { Transparency = math.min(ringOpaque + 0.18, 0.92) }):Play()
-
-        -- หมายเหตุ: ตัด PointLight ทิ้งแล้ว (2026-07-23) — วงแหวน Neon เรืองแสงในตัวเองอยู่แล้ว
-        -- (เกมเต็มสูบ 66 ห้อง×8 แปลง = ประหยัดไฟ 1,056 ดวง — ตัวการ FPS อันดับ 1) — ระดับห้องเดี๋ยวดูที่สีวงแหวน + ดาวในป้าย
-
-        -- อนุภาคระยิบระยับ เฉพาะเกรดสูง (B ขึ้นไป) ให้ความรู้สึกพิเศษ
-        if rank >= 5 then
-            local emitter = Instance.new("ParticleEmitter")
-            emitter.Color = ColorSequence.new(def.color)
-            emitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 0) })
-            emitter.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) })
-            emitter.Lifetime = NumberRange.new(1.2, 2)
-            emitter.Rate = 4 + (rank - 5) * 4
-            emitter.Speed = NumberRange.new(2, 3.5)
-            emitter.SpreadAngle = Vector2.new(20, 20)
-            emitter.Shape = Enum.ParticleEmitterShape.Disc
-            emitter.Acceleration = Vector3.new(0, 2, 0)
-            emitter.LightEmission = 0.6
-            emitter.Parent = ring
-        end
-    end)
+    -- m8 s6: AuraRing ย้ายไป client RoomGradeFxController
 
     -- (ป้ายห้อง "Info" เดิม (ดาว+เกรด+รายได้) ถูกลบแล้ว 2026-08-13 — ใช้แถบสถานะห้องใหม่ RoomStatusController แทน)
 end
@@ -601,7 +568,14 @@ end
 -- ---------- ขายห้อง ----------
 local function trySell(player, pad, slotId, slot)
     local profile = DataService.Get(player); if not profile then return end
+    -- [M7 CEO W4] ห้อง pool=pull (StandardRoom) หรือ modelId ไม่รู้จัก = ขายไม่ได้ ทิ้งได้อย่างเดียว (fail-closed ก่อนแตะเงิน/Slots)
+    local mdef = RoomModelDefs.Get(slot.modelId)
     local def = RoomDefs.Get(slot.grade)
+    if not mdef or mdef.pool == "pull" or not def then
+        Notify:FireClient(player, "This room can't be sold — discard only")
+        print("[Sell]", player.UserId, slotId, slot.modelId, "NOT_SELLABLE")
+        return "NOT_SELLABLE"
+    end
     local value = Economy.SellValue(def, slot.tier or 1, Config.SellRefundRate)
     profile.Cash += value
     profile.Plot.Slots[slotId] = nil
@@ -610,6 +584,7 @@ local function trySell(player, pad, slotId, slot)
     refreshPrompt(pad, nil)
     EconomyService.PushSync(player)
     Notify:FireClient(player, string.format("Sold %s +$%s", def.name, NumberFormat.Abbreviate(value)))
+    return "OK"
 end
 
 -- ---------- คำขอจากหน้าต่าง UI (ตรวจสิทธิ์เจ้าของ) ----------
@@ -629,8 +604,27 @@ function PlotService.RequestSell(player, slotId)
     local profile = DataService.Get(player); if not profile then return end
     local slot = profile.Plot.Slots[slotId]; if not slot then return end
     local pad = findPad(plot, slotId); if not pad then return end
-    trySell(player, pad, slotId, slot)
-    Reputation.Invalidate(plot)   -- ขายห้อง → ชื่อเสียงลด
+    local code = trySell(player, pad, slotId, slot)
+    if code == "OK" then Reputation.Invalidate(plot) end   -- ขายห้อง → ชื่อเสียงลด (NOT_SELLABLE = ไม่มีอะไรเปลี่ยน)
+    return code
+end
+
+-- [M7] ทิ้งห้องบนแปลง: ตรวจชุดเดียวกับ RequestSell · ใช้ได้ทุกห้อง · Cash +0
+function PlotService.RequestDiscardPlacedRoom(player, slotId)
+    if typeof(slotId) ~= "string" then return end
+    local plot = getOwnedPlot(player); if not plot then return end
+    local profile = DataService.Get(player); if not profile then return end
+    local slot = profile.Plot.Slots[slotId]; if not slot then return end
+    local pad = findPad(plot, slotId); if not pad then return end
+    profile.Plot.Slots[slotId] = nil
+    local room = pad:FindFirstChild("Room")
+    if room then room:Destroy() end
+    refreshPrompt(pad, nil)
+    EconomyService.PushSync(player)
+    Reputation.Invalidate(plot)
+    print("[Discard]", player.UserId, slotId, slot.modelId)
+    Notify:FireClient(player, "Room discarded")
+    return "OK"
 end
 
 -- ---------- ปลดล็อกช่อง ----------
@@ -1869,6 +1863,7 @@ function PlotService.Init()
     -- RequestBuyRoll.OnServerEvent:Connect(function(p) if RateLimit.check(p, "BuyRoll", RateLimit.Action) then PlotService.TryBuyRoll(p) end end)
     RequestUpgrade.OnServerEvent:Connect(function(p, slotId) if RateLimit.check(p, "Upgrade", RateLimit.Action) then PlotService.RequestUpgrade(p, slotId) end end)
     RequestSell.OnServerEvent:Connect(function(p, slotId) if RateLimit.check(p, "Sell", RateLimit.Action) then PlotService.RequestSell(p, slotId) end end)
+    RequestDiscardPlacedRoom.OnServerEvent:Connect(function(p, slotId) if RateLimit.check(p, "Discard", RateLimit.Action) then PlotService.RequestDiscardPlacedRoom(p, slotId) end end)
     RequestPlaceRoom.OnServerEvent:Connect(function(p, slotId, grade) if RateLimit.check(p, "PlaceRoom", RateLimit.Action) then PlotService.RequestPlaceRoom(p, slotId, grade) end end)
     RequestUnlockSlot.OnServerEvent:Connect(function(p, slotId) if RateLimit.check(p, "UnlockSlot", RateLimit.Action) then PlotService.RequestUnlockSlot(p, slotId) end end)
     ConfirmTreeUpgrade.OnServerEvent:Connect(function(p) if RateLimit.check(p, "TreeUpgrade", 0.5) then PlotService.UpgradeTree(p) end end)   -- rebuild ต้นทั้งต้น = คำขอที่แพงที่สุดในไฟล์

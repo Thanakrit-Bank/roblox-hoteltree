@@ -63,6 +63,10 @@ local suppress    = {}   -- key → เวลาหมดอายุ: เพิ
 local reconcile   -- fwd: เก็บกวาดช่องหลัง pendingCarry/suppress หมดอายุ (ตัวจริงอยู่หลัง autofill)
 local function requestCarry(addKey, removeKey)
     if not RequestCarryItem then return end
+    -- 📜 ใบ Blueprint ไม่มี Tool — อย่าส่ง key ใบให้ server สร้าง/ลบ Tool
+    if addKey and addKey:match("^blueprint:") then addKey = nil end
+    if removeKey and removeKey:match("^blueprint:") then removeKey = nil end
+    if not addKey and not removeKey then return end
     if addKey    then pendingCarry[addKey]    = os.clock() + 3 end
     if removeKey then suppress[removeKey]     = os.clock() + 3 ; pendingCarry[removeKey] = nil end
     RequestCarryItem:FireServer(addKey, removeKey)
@@ -84,6 +88,9 @@ local bagSlots = nil            -- ช่องที่ปลดแล้วต
 local slots, known = {}, {}
 local equippedSlot = nil
 local mats, roomItems = {}, {}
+local blueprints = {}   -- 📜 bpId → จำนวนใบ (SyncCraftBook.blueprints) · ช่องใบเป็นช่องเสมือน ไม่มี Tool (M4 S4)
+local okBPD, BlueprintDefs = pcall(require, waitFor(Modules, "BlueprintDefs")); if not okBPD then BlueprintDefs = nil end
+local SyncCraftBook, RequestUseBlueprint = nil, nil   -- 📜 ผูกท้ายไฟล์ (Remotes.get มี timeout — ไม่บล็อก hotbar)
 local slotFrames = {}
 local press, drag = nil, nil
 local equipSlot, startDrag, render, applyBagSlots
@@ -111,6 +118,7 @@ local function infoForKey(key)
     if cat=="material" then local d=MaterialDefs.Get(id); if d then return {name=d.name,color=d.color,count=mats[id] or 0} end
     elseif cat=="room" then local gradeStr=id:match("^(%d+)_"); local d=gradeStr and RoomDefs.Get(tonumber(gradeStr)); local modelId=id:match("^%d+_(.+)$"); local md=RoomModelDefs and modelId and RoomModelDefs.Get(modelId); if d then return {name=(md and md.displayName) or d.name,color=d.color,count=roomItems[id] or 0,room=true} end
     elseif cat=="shop" then local d=ShopDefs.Get(id); if d then return {name=d.name,color=d.color,count=shopItems[id] or 0} end
+    elseif cat=="blueprint" then local d=BlueprintDefs and BlueprintDefs.ById and BlueprintDefs.ById[id]; if d then return {name="📜 "..d.name,color=Color3.fromRGB(70,110,170),count=tonumber(blueprints[id]) or 0,blueprint=true} end
     elseif cat=="named" then return {name=(id=="FlyingCarpet" and "Flying Carpet" or id), color=CARPET_COLOR, count=nil} end
 end
 
@@ -233,7 +241,9 @@ function render()
         local sfi=slotFrames[i]; local key=slots[i]
         -- 🎒 ของหมดหรือ Tool ถูกลบไปแล้ว → ล้างช่องทิ้ง
         --    (infoForKey อ่านจาก "คลัง" ไม่ใช่ Tool ที่พกจริง ถ้าไม่ล้างช่องจะค้างโชว์ x0 แล้วกดไม่ขึ้น)
-        if key and not toolForKey(key) then
+        -- 📜 ช่องใบ Blueprint ไม่มี Tool — ล้างเมื่อจำนวนใบเหลือ 0 (ไม่ค้าง x0)
+        local bpId = key and key:match("^blueprint:(.+)$")
+        if key and ((bpId and (tonumber(blueprints[bpId]) or 0) <= 0) or (not bpId and not toolForKey(key))) then
             local waiting = pendingCarry[key]
             if waiting and os.clock() < waiting then
                 -- เพิ่งลากเข้าช่อง — รอ server สร้าง Tool ก่อน อย่าเพิ่งล้าง
@@ -421,6 +431,9 @@ local function updateEquippedHighlight()
 end
 function equipSlot(i)
     local key=slots[i]; if not key then return end
+    -- 📜 ช่องใบ = ใช้ใบ (server ตรวจ/หักเอง แล้ว SyncCraftBook มาอัปจำนวน)
+    local bpId = key:match("^blueprint:(.+)$")
+    if bpId then if RequestUseBlueprint then RequestUseBlueprint:FireServer(bpId) end return end
     local char=player.Character; if not char then return end
     local hum=char:FindFirstChildWhichIsA("Humanoid"); if not hum then return end
     local eq=char:FindFirstChildWhichIsA("Tool")
@@ -513,3 +526,14 @@ do
         pcall(function() RequestShopSync:FireServer() end)
     end
 end
+
+-- 📜 ใบ Blueprint ใน hotbar (M4 S4) — จำนวนจาก SyncCraftBook · ไม่มี remote = ช่องใบไม่ทำงาน (warn)
+task.spawn(function()
+    SyncCraftBook = Remotes.get("SyncCraftBook")
+    RequestUseBlueprint = Remotes.get("RequestUseBlueprint")
+    if not SyncCraftBook then warn("[HotbarController] ไม่พบ SyncCraftBook — ช่องใบ Blueprint จะไม่แสดง") return end
+    SyncCraftBook.OnClientEvent:Connect(function(t)
+        if type(t) ~= "table" or type(t.blueprints) ~= "table" then return end
+        blueprints = t.blueprints; render()
+    end)
+end)
