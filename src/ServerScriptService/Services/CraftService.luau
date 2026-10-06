@@ -294,7 +294,7 @@ function CraftService.Init()
     RequestRecycleRoom.OnServerEvent:Connect(function(p, itemKey) CraftService.RequestRecycleRoom(p, itemKey) end)
     RequestDiscardItem.OnServerEvent:Connect(function(p, cat, id, amt) CraftService.RequestDiscardItem(p, cat, id, amt) end)
     -- 🏨 M5: remote ใหม่ server สร้างเองถ้าไม่มี (§5.4)
-    for _, name in ipairs({ "RequestCraftRoom", "CraftResult", "RequestUseBlueprint", "SyncCraftBook" }) do   -- M4: +2 ตัวท้าย
+    for _, name in ipairs({ "RequestCraftRoom", "CraftResult", "RequestUseBlueprint", "SyncCraftBook", "RequestCraftBookSync" }) do   -- M4: +2 ตัวท้าย · e2e: +pull
         if not RS.Remotes:FindFirstChild(name) then
             local r = Instance.new("RemoteEvent"); r.Name = name; r.Parent = RS.Remotes
         end
@@ -303,7 +303,14 @@ function CraftService.Init()
     CraftResult = RS.Remotes.CraftResult
     RequestCraftRoom.OnServerEvent:Connect(function(p, reqId, designId, coreTier) CraftService.RequestCraftRoom(p, reqId, designId, coreTier) end)
     RS.Remotes.RequestUseBlueprint.OnServerEvent:Connect(function(p, bpId) CraftService.RequestUseBlueprint(p, bpId) end)   -- M4 §5.2
-    game:GetService("Players").PlayerRemoving:Connect(function(p) busy[p] = nil; lastReq[p] = nil; busyRecycle[p] = nil end)
+    local lastPull = {}   -- e2e: pull guard (แยกจาก throttled ของ RequestCraftRoom) — ล้างตอน PlayerRemoving ข้างล่าง
+    RS.Remotes.RequestCraftBookSync.OnServerEvent:Connect(function(p)   -- pull: client ขอ CraftBook เอง (push ตอนโหลดอาจมาก่อนตัวฟัง)
+        local now = os.clock()
+        if lastPull[p] and now - lastPull[p] < 1 then return end
+        lastPull[p] = now
+        syncCraftBook(p, DataService.Get(p))
+    end)
+    game:GetService("Players").PlayerRemoving:Connect(function(p) busy[p] = nil; lastReq[p] = nil; busyRecycle[p] = nil; lastPull[p] = nil end)
     -- ไม่ต้องล้างตารางเองแล้ว — Modules.RateLimit ล้าง entry ตอน PlayerRemoving ให้ทั้งเกมที่เดียว
 end
 

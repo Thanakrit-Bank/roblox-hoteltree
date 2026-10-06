@@ -253,6 +253,7 @@ task.spawn(function()
     while not SyncCraftBook and os.clock() - t0 < 50 do task.wait(0.25) end
     if SyncCraftBook then
         SyncCraftBook.OnClientEvent:Connect(onCraftBook)
+        local pull = Remotes.get("RequestCraftBookSync", 15); if pull then pull:FireServer() end   -- ขอซ้ำหลังผูกตัวฟังแล้ว กัน push ตอนโหลดหลุด
     else
         warn("[CraftController_m6] ไม่มี SyncCraftBook — ปุ่มโซนจะค้าง \"กำลังโหลด…\"")
     end
@@ -464,7 +465,7 @@ task.spawn(function()
 end)
 -- @@m6:E2
 -- ===== ก้อน E3: CraftPrompt ในแปลงตัวเอง ⇒ openPanel (แพทเทิร์นเดียวกับ CraftController เดิม) =====
--- ไม่ขอ sync CraftBook เอง — learned=nil ⇒ C1 โชว์ "กำลังโหลด…" จน SyncCraftBook ที่ server push มาเอง
+-- CraftBook: server push ตอนโหลด + client ขอ RequestCraftBookSync เอง 1 ครั้งหลังผูกตัวฟัง (ก้อน C2) — learned=nil ⇒ C1 โชว์ "กำลังโหลด…" จนกว่า SyncCraftBook มาถึง
 local PPS = game:GetService("ProximityPromptService")
 PPS.PromptTriggered:Connect(function(prompt)
     if prompt.Name ~= "CraftPrompt" then return end
