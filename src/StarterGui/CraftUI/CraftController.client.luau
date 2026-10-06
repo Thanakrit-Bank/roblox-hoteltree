@@ -1,4 +1,4 @@
--- CraftController_m6 · M6 UI คราฟห้องใหม่ (RequestCraftRoom) · สร้างโดย Souta 5 ต.ค. 2026
+-- CraftController · M6 UI คราฟห้องใหม่ (RequestCraftRoom) · สร้างโดย Souta 5 ต.ค. 2026
 -- ⚠️ ยัง Enabled=false — ตัวจริงยังเป็น CraftController เดิมจนถึง slice 8
 -- CraftBook มาทาง push SyncCraftBook อย่างเดียว { learned={[bp_zone_<Zone>]=true}, blueprints={...} }
 local Players = game:GetService("Players")
@@ -10,7 +10,7 @@ local WAIT = 10
 local function waitFor(parent, name)
     local inst = parent and parent:WaitForChild(name, WAIT)
     if not inst then
-        warn(("[CraftController_m6] ไม่พบ %s ภายใน %d วิ"):format(name, WAIT))
+        warn(("[CraftController] ไม่พบ %s ภายใน %d วิ"):format(name, WAIT))
     end
     return inst
 end
@@ -23,7 +23,7 @@ local RoomDesignDefsM = waitFor(Modules, "RoomDesignDefs")
 local MaterialDefsM = waitFor(Modules, "MaterialDefs")
 local NumberFormatM = waitFor(Modules, "NumberFormat")
 if not (RemotesM and RecipeDefsM and CoreTierDefsM and RoomDesignDefsM and MaterialDefsM and NumberFormatM) then
-    warn("[CraftController_m6] โมดูลที่จำเป็นไม่ครบ — หยุดทำงาน")
+    warn("[CraftController] โมดูลที่จำเป็นไม่ครบ — หยุดทำงาน")
     return
 end
 local Remotes = require(RemotesM)
@@ -53,7 +53,7 @@ task.spawn(function()
     SyncInventory = Remotes.get("SyncInventory", 15)
     SyncData = Remotes.get("SyncData", 15)
     if not (RequestCraftRoom and CraftResult and SyncCraftBook) then
-        warn("[CraftController_m6] remote คราฟห้องไม่ครบ — ปุ่มคราฟจะกดไม่ได้")
+        warn("[CraftController] remote คราฟห้องไม่ครบ — ปุ่มคราฟจะกดไม่ได้")
     end
 end)
 
@@ -255,7 +255,7 @@ task.spawn(function()
         SyncCraftBook.OnClientEvent:Connect(onCraftBook)
         local pull = Remotes.get("RequestCraftBookSync", 15); if pull then pull:FireServer() end   -- ขอซ้ำหลังผูกตัวฟังแล้ว กัน push ตอนโหลดหลุด
     else
-        warn("[CraftController_m6] ไม่มี SyncCraftBook — ปุ่มโซนจะค้าง \"กำลังโหลด…\"")
+        warn("[CraftController] ไม่มี SyncCraftBook — ปุ่มโซนจะค้าง \"กำลังโหลด…\"")
     end
 end)
 -- @@m6:C
@@ -373,9 +373,9 @@ task.spawn(function()
     local t0 = os.clock()
     while not (SyncInventory and SyncData) and os.clock() - t0 < 50 do task.wait(0.25) end
     if SyncInventory then SyncInventory.OnClientEvent:Connect(function(t) if type(t) == "table" then inv = t; refreshAll() end end)
-    else warn("[CraftController_m6] ไม่มี SyncInventory — จำนวน Core/วัตถุดิบจะเป็น 0") end
+    else warn("[CraftController] ไม่มี SyncInventory — จำนวน Core/วัตถุดิบจะเป็น 0") end
     if SyncData then SyncData.OnClientEvent:Connect(function(d) if type(d) == "table" and tonumber(d.Cash) then cash = d.Cash; refreshCraftButton() end end)
-    else warn("[CraftController_m6] ไม่มี SyncData — ปุ่มคราฟจะเทา \"เงินไม่พอ\"") end
+    else warn("[CraftController] ไม่มี SyncData — ปุ่มคราฟจะเทา \"เงินไม่พอ\"") end
 end)
 refreshCraftButton()
 -- @@m6:D
@@ -399,7 +399,7 @@ craftBtn.MouseButton1Click:Connect(function()
     local why = craftBlock()          -- เช็กซ้ำตอนกด ไม่พึ่ง Active อย่างเดียว
     if why ~= nil then refreshCraftButton(); return end
     if not RequestCraftRoom then
-        warn("[CraftController_m6] ยังไม่มี RequestCraftRoom — ยิงไม่ได้")
+        warn("[CraftController] ยังไม่มี RequestCraftRoom — ยิงไม่ได้")
         flash("ยังไม่พร้อม ลองใหม่", COL.gray, 2); return
     end
     busy = true; reqSeq += 1; pendingReq = reqSeq; busyAt = os.clock()
@@ -461,7 +461,7 @@ task.spawn(function()
     local t0 = os.clock()
     while not CraftResult and os.clock() - t0 < 50 do task.wait(0.25) end
     if CraftResult then CraftResult.OnClientEvent:Connect(onCraftResult)
-    else warn("[CraftController_m6] ไม่มี CraftResult — ผลคราฟจะไม่แสดง (ปลด busy ด้วย timeout)") end
+    else warn("[CraftController] ไม่มี CraftResult — ผลคราฟจะไม่แสดง (ปลด busy ด้วย timeout)") end
 end)
 -- @@m6:E2
 -- ===== ก้อน E3: CraftPrompt ในแปลงตัวเอง ⇒ openPanel (แพทเทิร์นเดียวกับ CraftController เดิม) =====
