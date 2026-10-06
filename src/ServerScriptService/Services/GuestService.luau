@@ -285,7 +285,8 @@ local function makeGuestModel(guestType, spawnPos)
     guestCounter += 1
     local gid = "G"..guestCounter
 
-    local hd = (guestType.class ~= "vip") and getRandomRealDescription() or nil
+    -- CEO ข้อ 11[c] (6 ต.ค.): class ไม่ใช่ vip = อวตาร์จริง 50% / PALETTES ตาม class 50% (hd=nil → CreateDescription → PALETTES[typeId])
+    local hd = (guestType.class ~= "vip" and math.random() < 0.5) and getRandomRealDescription() or nil
     local usedRealAvatar = hd ~= nil
     if not hd then hd = GuestAppearance.CreateDescription(guestType.id) end
     growAvatarPoolAsync()  -- แอบขยาย pool ต่อเนื่อง (fire-and-forget ไม่บล็อก)
@@ -379,6 +380,8 @@ local function makeGuestModel(guestType, spawnPos)
         end
     end
 
+    model:SetAttribute("GuestClass", guestType.class)
+    model:SetAttribute("UsedRealAvatar", usedRealAvatar == true)
     model.Parent=workspace
     return model, gid
 end

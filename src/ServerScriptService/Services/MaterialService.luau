@@ -177,7 +177,7 @@ local function makeNode(pos, grade, modelName, isFlat, ptCF, ptSize, plotName)
     local prompt = Instance.new("ProximityPrompt")
     prompt.Name = "HarvestPrompt"
     prompt.RequiresLineOfSight = false
-    prompt.MaxActivationDistance = 14
+    prompt.MaxActivationDistance = (harvestRadius[modelName] or 8) + 4.5   -- CEO ข้อ 10 (6 ต.ค.): r + 4.5 · r ตัวเดียวกับ Radius/ระยะห่าง (harvestRadius)
     prompt.HoldDuration = 0.3
     prompt.ActionText = "Harvest"
     prompt.ObjectText = def and def.name or "Material"
@@ -591,6 +591,21 @@ function MaterialService.Init()
             if trySpawnAt(pad.CFrame, pad.Size, dropGrade, isFlat, nil) then nodeCount += 1 end
         end
         print(("[MaterialService] ลานดรอปกลาง \"%s\" %dx%d · ตั้งเป้า %d ชิ้น · เกิด harvestable %d ชิ้น"):format(pad.Name, math.floor(pad.Size.X), math.floor(pad.Size.Z), n, nodeCount))
+        -- 🌱 CEO 6 ต.ค. รอบ 4 (G2): เตือนเมื่อโซนใดได้ harvestable 0 ชิ้นหลังจบ spawn — log อย่างเดียว ไม่เปลี่ยนพฤติกรรม (เป้าต่อโซน = n / จำนวนโซน)
+        do
+            local zoneN, zoneList = {}, {}
+            for _, m in ipairs(MaterialDefs.HarvestModels) do
+                local z = (MaterialDefs.HarvestZone and MaterialDefs.HarvestZone[m]) or "?"
+                if zoneN[z] == nil then zoneN[z] = 0; zoneList[#zoneList + 1] = z end
+            end
+            for _, node in ipairs(nodesFolder:GetChildren()) do
+                local z = (MaterialDefs.HarvestZone and MaterialDefs.HarvestZone[node:GetAttribute("TreeModel")]) or "?"
+                zoneN[z] = (zoneN[z] or 0) + 1
+            end
+            for _, z in ipairs(zoneList) do
+                if zoneN[z] == 0 then warn(("[MaterialService] โซน %s เกิด 0 ชิ้น (เป้า %d)"):format(z, math.floor(n / #zoneList + 0.5))) end
+            end
+        end
     else
         warn(("[MaterialService] ไม่พบลานดรอปกลาง Part \"%s\" ใต้ Workspace (วัตถุดิบจะไม่เกิดเลย)"):format(DROP_ZONE_NAME))
     end
