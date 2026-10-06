@@ -3,7 +3,15 @@
 คู่มือสำหรับ Claude Code เมื่อทำงานกับโปรเจกต์นี้ อ่านไฟล์นี้ก่อนเริ่มทุกครั้ง
 อ่านคู่กับ `PROJECT_HANDOFF.md` (สถานะงาน + TODO + สรุปรอบล่าสุด)
 
-**อัปเดตล่าสุด: 2026-08-20** — รอบนี้ (08-18→08-20): **ยกเครื่องการเดินลูกค้า + เศรษฐกิจ + ชุดโมเดลห้องใหม่**
+**อัปเดตล่าสุด: 2026-10-04** (ปรับเอกสารห้อง/เกรดให้ตรงโค้ด) · เนื้อหาส่วนอื่นด้านล่างยังเป็นรอบ 08-18→08-20: **ยกเครื่องการเดินลูกค้า + เศรษฐกิจ + ชุดโมเดลห้องใหม่**
+
+### 🏨 ห้อง/เกรด — สถานะปัจจุบัน (09-29 → 10-02 · ตรวจกับโค้ดแล้ว 2026-10-04)
+- **ห้องสุ่ม (pool `pull`) = `StandardRoom1..7`** — เปลี่ยนชื่อจาก `ห้องพักธรรมดา-1..7` (CEO 29 ก.ย.) · migration profile **v2** ย้ายคีย์คลัง/ห้องที่วาง/ช่องพกให้แล้ว · ต้นฉบับในเพลส = `Workspace."Hotel Room"."Pull Room"`
+- **เกรดเหลือ 8 ระดับ F→SS** — ตัด SSS (1 ต.ค.) · migration **v3** แปลงของเกรด 9 ทุกชิ้นเป็น SS (8) ไม่มีของหาย · `GuestDefs` maxGrade = 8 ทุกชนิด
+- **ห้องโซน 90 ตัว (pool `craft`) = 45 แบบ × (ห้องธรรมดา + ห้อง VIP)** จาก `RoomDesignDefs` (9 โซน) · id `<Zone>_<Tree>` / `<Zone>_<Tree>_vip` ⇒ `GuestService.padIsVip` จับ VIP ได้ · `PlotService.syncRoomModels` clone จาก `Workspace."Hotel Room"."Craft Room".<zone>.Room|"VIP Room"` เข้า `RS.RoomModels` ตอน Init
+- ⚠️ **ห้องโซน/VIP ยังได้จากในเกมไม่ได้** — แท่นสุ่ม + `RequestCraft` เดิม ส่ง `pool="pull"` เสมอ (CEO C3) · โมดูล Blueprint Craft (`RecipeDefs` `CoreTierDefs` `BlueprintDefs`) **ยังไม่มี service ไหน require** (M1 ทำแค่ data + sync โมเดล)
+- 🔴 **migration v4 (2 ต.ค.) ล้างห้องทั้งหมดของผู้เล่น** — `RoomItems` + `Plot.Slots` + คีย์ `room:` ใน Carried/SeenItems (TreeLevel/UnlockedSlots คงเดิม) · ตั้ง `Learned={bp_zone_Sweet=true}` `Blueprints={}` `CraftStats` · เปลี่ยนชื่อ Duckdilion→Duckdelion
+- **Celebrity** ตอนนี้ `fallback="direct"` `stdMinGrade=7` ⇒ เข้าห้องธรรมดาเกรด S/SS ได้ (ไม่ใช่ "VIP เท่านั้น" แล้ว) · VIP/Premium ยังเจรจา เพราะยังไม่มีห้อง VIP ในเกมจริง
 
 ### 🚶 ระบบเดินลูกค้า — เดินเข้า-ออกห้องผ่านประตูจริง (ไม่มีวาร์ปให้เห็น)
 - **ขาเข้า:** เช็คอิน → `3-walkUp` **เดินตรงไปห้องเลย** (เลิกแวะกิ่งเป็นขั้นบังคับ — เหลือเป็น fallback ตอนติด) → `3c-enter` **`MoveTo` ทะลุบานประตูเข้ากลางห้อง** → `enterRoom` fade (ไม่วาร์ปแล้ว วาร์ปเฉพาะเข้าไม่ถึง >5 studs)
@@ -21,7 +29,7 @@
 - **คู่รักเกิดเป็นคู่** (`spawnPartner=true`) 2 ตัวละคร **นับเป็น 1** ในทุกระบบ — memory `couple-pair-spawn`
 
 ### 🏠 โมเดล/UI
-- **ชุดห้องใหม่ 7 แบบ** `ห้องพักธรรมดา-1..7` แทน `candy_*` 12 ตัว (backup ที่ `ServerStorage.RoomModels_OLD_candy`) · **ประตูทุกบาน `CanCollide=false`** · ⚠️ **ยังไม่มีห้อง VIP** — memory `room-model-set-2026-08`
+- **ชุดห้องสุ่ม 7 แบบ** (08-15: `ห้องพักธรรมดา-1..7` แทน `candy_*` 12 ตัว → **เปลี่ยนชื่อเป็น `StandardRoom1..7` 09-29**) · **ประตูทุกบาน `CanCollide=false`** · ห้อง VIP มีแล้วในชุดห้องโซน (ดู §ห้อง/เกรด ด้านบน) — memory `room-model-set-2026-08`
 - **ถือไอเทม = โมเดลจริง** (weld โมเดลย่อติด Handle ล่องหน + ตัดชิ้นจิ๋ว <0.12) — memory `held-tool-real-model`
 - **`computeDoorAngle` ใช้ทิศที่ชิ้นประตูหันจริง** (ไม่ใช่เวกเตอร์ center→ประตู ที่เพี้ยนกับโมเดลไม่สมมาตร)
 - **ลบ `FACE_OVERRIDE`** (มุมโลกไม่หมุนตาม HotelFaceAngle) → ใช้ **`FACE_ROTATE`** (delta จาก auto) เท่านั้น · L2 15/15 · L3 33/33 — memory `face-override-removed-2026-08`
@@ -35,7 +43,7 @@
   - ⚠️ **`placeFolderModel` ต้องนับ `vis` ตัวเองด้วย ไม่ใช่แค่ `GetDescendants()`** — บางตัวเป็น **BasePart/UnionOperation เดี่ยว** (`ที่อัปเกรดกระเป๋า`) ถ้าวนแต่ descendants จะได้ว่าง → ไม่ align ความสูง **และไม่ถูก anchor → ตกจมใต้แท่น** (เจอจริง 2026-08-21) · การ anchor template ตอน `cloneRef` ก็ต้องเช็ค `IsA("BasePart")` ด้วย
 
 > 🟢 **สถานะ: L1-L5 ทำงานครบ · ค้างนิ่ง 0% · ตกจากจุดจอดลิฟต์ 0** (เหลือตกประปรายจากขอบทางเดิน/NPC ปีนทับกัน — ดู memory `fulltest-l1-l5-2026-08-20`) · ห้องชั้นบนใช้ลิฟต์ · ⚠️ **L2 ไม่มีลิฟต์** (ผู้ใช้เลือก "ปล่อยเดินอย่างเดียว")
-> ⚠️ **ค่าเทสค้าง:** SSS inject + DbgLoad + **`FlyingCarpet` แจกอัตโนมัติ** (IsStudio-guard ปลอดภัยทั้งหมด) · **dev cheat เงิน `/money` ไม่มี guard!** — ดู memory `test-values-to-revert` · ลบก่อนปล่อยจริง
+> ⚠️ **ค่าเทสค้าง:** SS inject (เดิม SSS) + DbgLoad + **`FlyingCarpet` แจกอัตโนมัติ** (IsStudio-guard ปลอดภัยทั้งหมด) · **dev cheat เงิน `/money` ไม่มี guard!** — ดู memory `test-values-to-revert` · ลบก่อนปล่อยจริง
 
 > ☁️ **เมฆลอยสูง 800-1100 studs (สุ่มต่อก้อน) แล้ว** — ผู้เล่นเดินพื้น/บนต้นไม้ (สูงสุด L5 = 430) ไม่ถูกดูดอีก
 > ⇒ **เทสต์ gameplay ได้เลยโดยไม่ต้องปิดเมฆ** (กลไกดูดยังอยู่ในโค้ด แต่จะทำงานเฉพาะถ้าตัวละครขึ้นไปถึงระดับเมฆ)
@@ -47,7 +55,7 @@
 เกม Roblox แนว **Tycoon**: `ต้นไม้เก่าเเก่ เเละ โรงเเรม` (ชื่อภายใน "MANAGE tree house")
 - ผู้เล่นสร้างโรงแรมบน **ต้นไม้** โดยแต่ละ plot มีต้นไม้ 1 ต้น (มี 8 plots)
 - อัปเกรดต้นไม้ได้ 5 ระดับ (Level 1-5) ยิ่งระดับสูงยิ่งมีช่องวางห้องมาก
-- วางห้องพัก (**7 โมเดล `ห้องพักธรรมดา-1..7`** — ชุด candy 12 ตัวเก่าย้ายไป backup แล้ว) แต่ละห้องมีเกรด (F→SSS) และระดับ (tier)
+- วางห้องพัก — **ห้องสุ่ม 7 โมเดล `StandardRoom1..7`** + **ห้องโซน 90 โมเดล** (45 แบบ × ธรรมดา/VIP · ได้จากคราฟ Blueprint ซึ่งยังไม่เปิด) แต่ละห้องมีเกรด (**F→SS 8 ระดับ**) และระดับ (tier 1-10)
 - ลูกค้า (NPC) เดินมาเข้าพัก จ่ายเงินตามรายได้ห้อง × ตัวคูณชนิดลูกค้า
 - **ภาษาในเกม: UI ที่แสดง = อังกฤษ** (แปลครบ 2026-08-15) · **คอมเมนต์โค้ด + ชื่อ instance (ที่โค้ดใช้ค้นหา เช่น `ลำต้น` `ใบไม้` `แท่นวาปชั้นN` `แท่นสุ่มห้อง`) = ไทย (ห้ามแตะ)** · 🔑 สร้างข้อความ UI ใหม่ = เขียนอังกฤษ
 
@@ -135,10 +143,13 @@
 - `Clouds` — folder เมฆ (สร้างโดย CloudService ตอน Init)
 
 ### ReplicatedStorage/RoomModels
-**7 โมเดล: `ห้องพักธรรมดา-1` .. `ห้องพักธรรมดา-7`** (เปลี่ยน 2026-08-15 · id ใน `RoomModelDefs` = ชื่อ instance เป๊ะ)
-- ต้นฉบับที่ผู้ใช้แก้ = `workspace["ห้องพักธรรมดาสำหรับสุ่ม"]` · ชุดเก่า candy 12 ตัว backup ที่ **`ServerStorage.RoomModels_OLD_candy`**
+**97 โมเดล = ห้องสุ่ม 7 + ห้องโซน 90** · id ใน `RoomModelDefs` = ชื่อ instance ใน `RS.RoomModels` เป๊ะ · `PlotService.syncRoomModels` (บรรทัดแรกของ Init) clone จากเพลสทับเข้าโฟลเดอร์นี้ทุกครั้ง
+- **pool `pull` — `StandardRoom1..7`** (แท่นสุ่ม + `RequestCraft` เดิม) · ต้นฉบับ = `Workspace."Hotel Room"."Pull Room"` (fallback ชื่อเก่า `"Standard Room"`) · ห้องใหม่ที่ไม่มีแถวในตาราง → `RoomModelDefs.Register` ให้ entry อัตโนมัติ
+- **pool `craft` — ห้องโซน 90 ตัว** สร้างจาก `RoomDesignDefs` (45 แบบ · 9 โซน: Sweet/Bone/Duck/Cosmic/Garden/Beach/Mushroom/Cookie/Glass) · id `<Zone>_<Tree>` + `<Zone>_<Tree>_vip` · ต้นฉบับ = `Workspace."Hotel Room"."Craft Room".<zone>.Room` / `."VIP Room"` (ฟิลด์ `src`)
+- `RoomModelDefs.RandomId({ pool = "pull" })` = สุ่มเฉพาะ pool · ทุกจุดสุ่มตอนนี้ส่ง `pull` (CEO C3: ห้องโซนได้จากคราฟเท่านั้น)
 - ชิ้นในโมเดล (โค้ดใช้ค้นหา): **`ประตู`** (หาทิศประตู + ทะลุได้) · `ห้อง` `กำแพง` `หน้าต่าง` `ระเบียง` `ไฟ` `ต้นไม้ใหญ่/เล็ก` `พุ่มไม้` `ดอกไม้` ฯลฯ
-- ⚠️ **ยังไม่มีห้อง VIP** (`padIsVip` เช็ค id ลงท้าย `_vip`) → Celebrity ไม่ spawn, VIP/Premium ต้องเจรจา
+- **ห้อง VIP** = id ลงท้าย `_vip` (`padIsVip`) — มีโมเดลครบ 45 ตัวแล้ว แต่ ⚠️ **ผู้เล่นยังได้มาไม่ได้จนกว่าคราฟ Blueprint จะต่อเข้า service** ⇒ ในเกมจริง VIP/Premium ยังต้องเจรจา
+- ชุดเก่า candy 12 ตัว backup ที่ `ServerStorage.RoomModels_OLD_candy` (ไม่ได้ใช้แล้ว)
 
 ### StarterGui (ทุก controller = LocalScript · UI แสดงเป็น**อังกฤษ**แล้ว)
 - `HUD/HUDController` — `CashPanel`(บนกลาง), `Toast`, + panel info **ฝั่งซ้าย**: `ReputationPanel`/`GuestPanel`/`QueuePanel` (anchor 0,0.5 · สลับมาจากขวา 2026-08-21)
@@ -174,17 +185,15 @@ Config.SlotsPerTreeLevel = { [1]=6, [2]=15, [3]=33, [4]=42, [5]=66 }
 -- ⚙️ ทุกค่าด้านล่างนี้ "ปรับได้อิสระ" (เกมยังอยู่ช่วงพัฒนา) — รวมถึง RoomBase/TierFactor/TreeBonus
 --    และ minReputation ใน GuestDefs ด้วย; ไม่ใช่ค่าที่ล็อกไว้
 Config.ReputationRoomBase = 2          -- rep/ห้อง = base * grade^2 * tierMult
-Config.ReputationTierFactor = 0.5      -- แต่ละ tier +50% (tier 1→9 = ×5; RoomRep(g9,t1)≈RoomRep(g4,t9))
+Config.ReputationTierFactor = 0.5      -- แต่ละ tier +50% (tier 1→10 (MaxTier) = ×5.5)
 Config.ReputationTreeBonus = { [1]=0, [2]=60, [3]=200, [4]=500, [5]=1200 }
 -- ผลของ rep = สเกล log2 ("ทุกครั้งที่ rep เท่าตัว ได้โบนัสคงที่") — ไม่ตันกลางเกม
 Config.ReputationRefScale = 100        -- rep 1 "ขั้น"; ขั้นถัดไป 300, 700, 1500, 3100, 6300...
 Config.ReputationSpawnPerDouble = 0.22 -- ทุกขั้น spawn เร็วขึ้น +22%
 Config.ReputationSpawnMax = 4.0        -- เพดานของ "ตัวคูณ" ตรงๆ (ปลายเกมจริง ≈2.84 จึงเป็นตัวกันพลาด)
-Config.ReputationCapBase = 4           -- เพดานลูกค้า/ชนิด ที่ rep 0
-Config.ReputationCapPerDouble = 0.85   -- (เดิม: cap ต่อชนิด — เลิกใช้แล้ว ดู GuestBudget* ด้านล่าง)
-Config.ReputationCapMax = 12           -- (เดิม — เลิกใช้แล้ว)
+-- (ReputationCapBase/CapPerDouble/CapMax ลบออกจาก Config แล้ว 2026-09-19 — แทนด้วย GuestBudget* ด้านล่าง)
 Config.ReputationAffinityDoublings = 10 -- กี่ขั้น repAffinity ถึงมีผลเต็ม (≈ rep 102,300)
--- 🔑 หมุดจูน: โรงแรมเต็มสูบ (66 ห้อง SSS t9 + ต้น L5) = rep 54,660 ≈ 9.1 ขั้น (หลัง TierFactor 0.5)
+-- 🔑 หมุดจูน: โรงแรมเต็มสูบ (66 ห้อง SS (เกรด 8) tier10 + ต้น L5) = 66×2×8²×5.5 + 1,200 = rep 47,664 ≈ 8.9 ขั้น (คำนวณใหม่ 1 ต.ค. หลังตัด SSS)
 
 -- 🆕 งบลูกค้าต่อแปลง (2026-08-15) — แทน cap ต่อชนิด · ดู Reputation.GuestBudget
 Config.GuestBudgetBase = 6             -- NPC รวมต่อแปลง ที่ rep 0
@@ -206,9 +215,9 @@ Config.GuestPipelineLeadByTree = { [1]=12, [2]=16, [3]=20, [4]=26, [5]=34 }  -- 
 Config.GuestPipelineLead = 15          -- fallback ถ้าระดับต้นไม้ไม่อยู่ในตาราง
 Config.GuestPipelineWaitMax = 90       -- safety: ยืนรอหน้าห้องนานสุด → ปล่อยจอง + re-queue (const PIPELINE_WAIT_MAX ใน GuestService)
 
--- การเจรจาของพนักงานต้อนรับ (VIP/Premium ไม่มีห้อง VIP → สุ่มเข้าห้องธรรมดาเกรดสูงสุด)
+-- การเจรจาของพนักงานต้อนรับ (VIP/Premium ไม่ได้ห้อง VIP → สุ่มเข้าห้องธรรมดาเกรดสูงสุด)
 Config.NegotiateBaseChance = 0.05      -- โอกาสพื้นฐาน
-Config.NegotiatePerGrade = 0.06        -- +ต่อเกรดห้องธรรมดา (เกรด1≈11% เกรด9≈59%)
+Config.NegotiatePerGrade = 0.06        -- +ต่อเกรดห้องธรรมดา (เกรด1≈11% เกรด8 (SS สูงสุด)≈53%)
 Config.NegotiateMaxChance = 0.9        -- เพดานโอกาสสำเร็จ
 
 -- Clouds (เมฆลอย)
@@ -313,12 +322,14 @@ Config.CloudReleaseCooldown = 3
 | ชนิด (name EN) | เกรด | class/fallback | pay(std/vip) | stay | rep |
 |---|---|---|---|---|---|
 | Backpacker | 1-3 | any | 0.7/1.0 | 12-20 | 0 |
-| Regular | 1-9 | any | 1.0/1.0 | 18-30 | 0 |
-| Business | 3-9 | any | 1.2/1.5 | 90-150 | 100 |
-| Couple | 2-9 | vip/direct(std≥2) | 1.5/2.0 | 60-90 | 200 |
-| VIP | 2-9 | vip/negotiate | 2.0/3.0 | 25-45 | 400 |
-| Premium | 6-9 | vip/negotiate+bonus | 3.0/4.0 | 40-70 | 1500 |
-| Celebrity | 8-9 | vip/none | -/8.0 | 40-60 | 3000 |
+| Regular | 1-8 | any | 1.0/1.0 | 18-30 | 0 |
+| Business | 3-8 | any | 1.2/1.5 | 90-150 | 100 |
+| Couple | 2-8 | vip/direct(std≥2) | 1.5/2.0 | 60-90 | 200 |
+| VIP | 2-8 | vip/negotiate | 2.0/3.0 | 25-45 | 400 |
+| Premium | 6-8 | vip/negotiate+bonus 0.25 | 3.0/4.0 | 40-70 | 1500 |
+| Celebrity | 7-8 | vip/direct(std≥7) | 4.0/8.0 | 40-60 | 3000 |
+
+> ตารางนี้ตรงกับ `GuestDefs.luau` ณ 2026-10-04 (เกรดสูงสุด = 8 หลังตัด SSS · Celebrity เปลี่ยนจาก `none` เป็น `direct`)
 
 ⚠️ ฟิลด์ `weight` **ไม่ใช้** · ความถี่จริง = `spawnInterval`+`repAffinity`+`minReputation` · เพดานจำนวน = **`GuestBudget` รวมทุกชนิดต่อแปลง** (ไม่ใช่ cap ต่อชนิดแล้ว)
 - ⏱️ **เวลาพักจริง = `stayMin..stayMax × Config.GuestStayByTree[treeLevel]`** (ต้นสูงพักนานขึ้นชดเชยเวลาเดิน)
@@ -326,8 +337,9 @@ Config.CloudReleaseCooldown = 3
 - **เจรจา** (`Config.NegotiateBaseChance=0.05` + `NegotiatePerGrade=0.06` + `negotiateBonus`, cap 0.9): สุ่มครั้งเดียวกับห้องธรรมดาเกรดสูงสุดว่าง · สำเร็จ→เข้า(เรตธรรมดา) · ไม่สำเร็จ→เสียลูกค้า
 - ป้ายบนหัว = 2 บรรทัด (`GuestBB`: `LblType`=ชนิด, `Lbl`=สถานะ · `setGuestLabel` แก้แค่บรรทัด2) · `roomLabel(pad)` = ชื่อห้อง+เกรด+Lv (ต้อง require `RoomModelDefs`)
 
-### RoomDefs.Grades — array tier 1-9
-F(1) E(2) D(3) C(4) B(5) A(6) S(7) SS(8) SSS(9), income 1→55000, weight 40→0.1
+### RoomDefs.Grades — array เกรด 1-8 (ตัด SSS 2026-10-01)
+F(1) E(2) D(3) C(4) B(5) A(6) S(7) SS(8) · income 1→14,000 · price 50→3,500,000 · weight 40→0.7 · `RoomDefs.MaxTier = 10`
+- คีย์คลังห้อง = `"<grade>_<modelId>"` เช่น `8_StandardRoom3` · profile เก่าที่มีเกรด 9 ถูก migration v3 แปลงเป็น 8 แล้ว
 
 ### CloudService (module ใหม่) — เมฆลอย
 - โคลนก้อนเมฆ (คลัสเตอร์ลูกกลม 8 puff ทรง Ball, transparency 0.5, CanCollide=false)
