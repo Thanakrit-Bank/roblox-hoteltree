@@ -227,9 +227,9 @@ MaterialDefs.List = {
     { id = "BlueGlassDropAccent", name = "Blue Glass Drop Accent", tree = "BaseDrop_BlueGlassDrop", color = Color3.fromRGB(150, 200, 245) },
     { id = "BlueGlassDropStem", name = "Blue Glass Drop Stem", tree = "BaseDrop_BlueGlassDrop", color = Color3.fromRGB(110, 170, 150) },
     { id = "BlueGlassDropBerry", name = "Blue Glass Drop Berry", tree = "BaseDrop_BlueGlassDrop", color = Color3.fromRGB(90, 160, 240) },
-    -- 💎 Core 8 ระดับ (2026-10-02 · Blueprint Craft M1 · PLAN_FINAL_v2 §3.6) — ได้จาก Stone Ore (OreService M3) ไม่ใช่จากต้น
+    -- 💎 Core 8 ระดับ (2026-10-02 · Blueprint Craft M1 · PLAN_FINAL_v2 §3.6) — ได้จาก Stone Core (OreService M3) ไม่ใช่จากต้น
     --     group = "core" · ไม่มี tree/zone ⇒ ลูปดัชนีข้างล่างไม่ใส่เข้า TreePieces/HarvestZone (ต้นสุ่มได้ Core ไม่ได้)
-    --     id = CoreTierDefs.Tiers[t].id (Core_F … Core_SS) — ห้ามใช้ชื่อเพลส "F Ore" (มีช่องว่าง)
+    --     id = CoreTierDefs.Tiers[t].id (Core_F … Core_SS) — ห้ามใช้ชื่อเพลส "F Core" (มีช่องว่าง)
     { id = "Core_F",  name = "Core F",  group = "core", color = Color3.fromRGB(170, 170, 170) },
     { id = "Core_E",  name = "Core E",  group = "core", color = Color3.fromRGB(120, 200, 120) },
     { id = "Core_D",  name = "Core D",  group = "core", color = Color3.fromRGB(90, 160, 240) },
@@ -276,7 +276,7 @@ for _, m in ipairs(MaterialDefs.List) do
     m.icon = m.id
     local t = MaterialDefs.TreeByModel[m.tree]
     if m.group == "core" then
-        -- 💎 Core: ไม่ผูกต้นโดยตั้งใจ (ได้จาก Stone Ore) — ไม่ warn ไม่เข้า TreePieces
+        -- 💎 Core: ไม่ผูกต้นโดยตั้งใจ (ได้จาก Stone Core) — ไม่ warn ไม่เข้า TreePieces
         if m.tree ~= nil or m.zone ~= nil then
             warn(("[MaterialDefs] Core %s ต้องไม่มี tree/zone — ตัดออกจาก TreePieces แล้ว"):format(m.id))
         end

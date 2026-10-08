@@ -1,4 +1,4 @@
--- CoreTierDefs — Core → เกรดห้อง + Stone Ore → Core (Blueprint Craft · PLAN_FINAL_v2 §3.2 / §3.6)
+-- CoreTierDefs — Core → เกรดห้อง + Stone Core → Core (Blueprint Craft · PLAN_FINAL_v2 §3.2 / §3.6)
 -- ข้อมูลล้วน: client/server อ่านชุดเดียวกัน · ค่าตาม CEO_DECISIONS_rev23_20261002
 -- ไม่ require โมดูลอื่น (MaxGrade = 8 คงที่ตาม rev 2.3)
 -- เลขโอกาสมีที่ตารางในไฟล์นี้ที่เดียว — โมดูลอื่นอ่านผ่าน GradeOdds / StoneOdds เท่านั้น
@@ -8,14 +8,14 @@ local CoreTierDefs = {}
 -- tier = เลขเกรดใน RoomDefs.Grades (1=F … 8=SS)
 -- src = ชื่อ Union ใน "Core Material"."Item Core" ใช้ทำไอคอน/โมเดลดรอปเท่านั้น
 CoreTierDefs.Tiers = {
-	{ tier = 1, id = "Core_F",  src = "F Ore"  },
-	{ tier = 2, id = "Core_E",  src = "E Ore"  },
-	{ tier = 3, id = "Core_D",  src = "D Ore"  },
-	{ tier = 4, id = "Core_C",  src = "C Ore"  },
-	{ tier = 5, id = "Core_B",  src = "B Ore"  },
-	{ tier = 6, id = "Core_A",  src = "A Ore"  },
-	{ tier = 7, id = "Core_S",  src = "S Ore"  },
-	{ tier = 8, id = "Core_SS", src = "SS Ore" },
+	{ tier = 1, id = "Core_F",  src = "F Core"  },
+	{ tier = 2, id = "Core_E",  src = "E Core"  },
+	{ tier = 3, id = "Core_D",  src = "D Core"  },
+	{ tier = 4, id = "Core_C",  src = "C Core"  },
+	{ tier = 5, id = "Core_B",  src = "B Core"  },
+	{ tier = 6, id = "Core_A",  src = "A Core"  },
+	{ tier = 7, id = "Core_S",  src = "S Core"  },
+	{ tier = 8, id = "Core_SS", src = "SS Core" },
 }
 CoreTierDefs.MaxGrade = 8   -- SS
 

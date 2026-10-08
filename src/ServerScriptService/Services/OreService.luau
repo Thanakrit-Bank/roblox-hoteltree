@@ -1,4 +1,4 @@
--- OreService: กด E ค้างที่ก้อน Stone Ore แล้วทอยได้ Core (M3) — slice 4 = โครง + Init (ยังไม่ต่อสาย Main)
+-- OreService: กด E ค้างที่ก้อน Stone Core แล้วทอยได้ Core (M3) — slice 4 = โครง + Init (ยังไม่ต่อสาย Main)
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Services = script.Parent
@@ -16,6 +16,8 @@ local OreService = {}
 
 local HOLD = 0.3   -- กดค้าง (วิ) เท่าต้น
 local PAD  = 4.5   -- MaxActivationDistance = รัศมี AABB + PAD (slice 5)
+local DROP_ZONE_NAME = "โซนทดสอบดรอป Item Core"   -- CEO 8 ต.ค.: clone หินลงโซนนี้ตอนรัน (ก้อนในคลัง = template)
+local NODES_FOLDER   = "OreNodes"
 
 -- ค่า prompt ชุดเดียวกับต้น (MaterialService makeNode) · Style ไม่ตั้ง · ObjectText = ชื่อก้อน
 local PROMPT = {
@@ -34,7 +36,90 @@ OreService.TIER_BY_NAME = TIER_BY_NAME
 local function findOreFolder()
 	local hm = workspace:FindFirstChild("Hotel Material")
 	local cm = hm and hm:FindFirstChild("Core Material")
-	return cm and cm:FindFirstChild("Stone Ore")
+	return cm and cm:FindFirstChild("Stone Core")
+end
+
+-- โซนทดสอบดรอป: Part → CFrame/Size · Model → GetBoundingBox · หาไม่เจอ = nil
+local function findDropZone()
+	local z = workspace:FindFirstChild(DROP_ZONE_NAME)
+	if not z then
+		for _, c in ipairs(workspace:GetChildren()) do
+			z = c:FindFirstChild(DROP_ZONE_NAME)
+			if z then break end
+		end
+	end
+	if not z then return nil end
+	if z:IsA("BasePart") then return z.CFrame, z.Size end
+	if z:IsA("Model") then return z:GetBoundingBox() end
+	return nil
+end
+
+-- world-AABB จริง (สูตรเดียวกับ MaterialService worldAABB) — ไม่พึ่ง GetBoundingBox ที่ box เอียงได้
+local function worldAABB(node)
+	local mn = Vector3.new(math.huge, math.huge, math.huge)
+	local mx = -mn
+	local parts = node:IsA("BasePart") and { node } or node:GetDescendants()
+	for _, p in ipairs(parts) do
+		if p:IsA("BasePart") then
+			local pc, ps = p.CFrame, p.Size
+			local hx = 0.5*(math.abs(pc.RightVector.X)*ps.X + math.abs(pc.UpVector.X)*ps.Y + math.abs(pc.LookVector.X)*ps.Z)
+			local hy = 0.5*(math.abs(pc.RightVector.Y)*ps.X + math.abs(pc.UpVector.Y)*ps.Y + math.abs(pc.LookVector.Y)*ps.Z)
+			local hz = 0.5*(math.abs(pc.RightVector.Z)*ps.X + math.abs(pc.UpVector.Z)*ps.Y + math.abs(pc.LookVector.Z)*ps.Z)
+			mn = Vector3.new(math.min(mn.X, pc.Position.X-hx), math.min(mn.Y, pc.Position.Y-hy), math.min(mn.Z, pc.Position.Z-hz))
+			mx = Vector3.new(math.max(mx.X, pc.Position.X+hx), math.max(mx.Y, pc.Position.Y+hy), math.max(mx.Z, pc.Position.Z+hz))
+		end
+	end
+	return mn, mx
+end
+
+-- ตำแหน่ง slot (local ของโซน) ของก้อนลำดับ i จาก n · แถวเดียวตามแกน X ที่ Z กลาง ถ้าช่องแคบกว่า ก้อนกว้างสุด + 3 → 2 แถว
+function OreService.SlotLocal(i, n, size, widest)
+	local step = size.X * 0.8 / n
+	if step >= widest + 3 then
+		return -size.X * 0.4 + (i - 0.5) * step, 0, "1x" .. n
+	end
+	local perRow = math.ceil(n / 2)
+	local row = (i <= perRow) and 0 or 1
+	local j = i - row * perRow
+	return -size.X * 0.4 + (j - 0.5) * size.X * 0.8 / perRow, (row == 0 and -1 or 1) * size.Z * 0.25, "2x" .. perRow
+end
+
+-- clone หิน 8 ก้อนจากคลังลง Workspace.OreNodes บนโซน (ลบของเดิมก่อน = Play ซ้ำไม่ซ้อน) · ก้อนคลังไม่ถูกแตะ
+local function spawnStones(library, cf, size)
+	local old = workspace:FindFirstChild(NODES_FOLDER)
+	if old then old:Destroy() end
+	local folder = Instance.new("Folder")
+	folder.Name = NODES_FOLDER
+
+	local list = {}
+	for _, m in ipairs(library:GetChildren()) do
+		local tier = TIER_BY_NAME[m.Name]
+		if tier and m:IsA("Model") then table.insert(list, { tier = tier, model = m }) end
+	end
+	table.sort(list, function(a, b) return a.tier < b.tier end)
+
+	local widest = 0
+	for _, e in ipairs(list) do
+		local mn, mx = worldAABB(e.model)
+		widest = math.max(widest, mx.X - mn.X, mx.Z - mn.Z)
+	end
+
+	for i, e in ipairs(list) do
+		local node = e.model:Clone()
+		node.Name = e.model.Name
+		for _, p in ipairs(node:GetDescendants()) do
+			if p:IsA("BasePart") then p.Anchored = true end
+		end
+		node:SetAttribute("Tier", e.tier)
+		node:SetAttribute("Src", "Stone Core")
+		local x, z = OreService.SlotLocal(i, #list, size, widest)
+		local pos = (cf * CFrame.new(x, size.Y / 2, z)).Position
+		local minv, maxv = worldAABB(node)
+		node:PivotTo(node:GetPivot() + Vector3.new(pos.X - (minv.X+maxv.X)/2, pos.Y - minv.Y, pos.Z - (minv.Z+maxv.Z)/2))
+		node.Parent = folder
+	end
+	folder.Parent = workspace
+	return folder
 end
 
 -- แผน prompt (ฟังก์ชันบริสุทธิ์ ไม่สร้าง instance): คืน {tier, model, part, dist, enabled} เรียงตาม tier
@@ -178,13 +263,18 @@ function OreService.Init()
 	if not removingConn then
 		removingConn = Players.PlayerRemoving:Connect(clearCooldowns)
 	end
-	local folder = findOreFolder()
-	if not folder then
-		warn("[OreService] ไม่เจอ Workspace.Hotel Material.Core Material.Stone Ore — ข้าม")
+	local library = findOreFolder()
+	if not library then
+		warn("[OreService] ไม่เจอ Workspace.Hotel Material.Core Material.Stone Core — ข้าม")
 		return
 	end
-	OreService.Folder = folder
-	local plan = OreService.PlanPrompts(folder)
+	local zoneCF, zoneSize = findDropZone()
+	if not zoneCF then
+		warn("[OreService] ไม่เจอโซน " .. DROP_ZONE_NAME .. " ใต้ Workspace — ข้าม spawn")
+		return
+	end
+	OreService.Folder = spawnStones(library, zoneCF, zoneSize)
+	local plan = OreService.PlanPrompts(OreService.Folder)
 	applyPrompts(plan)
 	for _, row in ipairs(plan) do
 		if row.prompt then
