@@ -454,9 +454,33 @@ local function unstuckTo(model, hrp, groundPos, why)
 end
 local function newStuck() return { tries = 0, lastJump = -math.huge } end
 -- เรียกเมื่อไม่คืบเกิน 4 วิ: คืน "jump" (R2 ทำแล้ว) / "unstuck" (ครบ N ครั้ง ให้ caller ทำ R3) / nil (ยังไม่ครบช่วงห่าง)
+-- 🧱 รอบ 7 (CEO 8 ต.ค. A.1+2): ตรวจขอบตก — ยิง ray ลงจาก 4 ทิศรอบ pos (±X, ±Z ห่าง r) · pos = ระดับ HRP (≈ เท้า+3) ⇒ ray ยาว 3+EDGE_DEPTH
+--    ทิศใดไม่เจอพื้น (CanCollide) ภายใน EDGE_DEPTH stud ใต้เท้า = "ใกล้ขอบ" · คืน (ใกล้ขอบ?, ผลรวมเวกเตอร์ทิศที่มีพื้น, rp)
+local EDGE_DIRS = { Vector3.new(1, 0, 0), Vector3.new(-1, 0, 0), Vector3.new(0, 0, 1), Vector3.new(0, 0, -1) }
+local EDGE_JUMP_R, EDGE_TRAIL_R, EDGE_SHIFT, EDGE_DEPTH = 3, 2.5, 2, 8
+local function hasFloor(pos, rp) return workspace:Raycast(pos, Vector3.new(0, -(3 + EDGE_DEPTH), 0), rp) ~= nil end
+local function edgeProbe(model, pos, r)
+    local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude
+    rp.FilterDescendantsInstances = { model }; rp.RespectCanCollide = true
+    local edge, sum = false, Vector3.zero
+    for _, d in ipairs(EDGE_DIRS) do
+        if hasFloor(pos + d * r, rp) then sum += d else edge = true end
+    end
+    return edge, sum, rp
+end
 local function stuckStep(st, model, hum, wpPos, stuckSec)
     if os.clock() - st.lastJump < JUMP_GAP then return nil end
     if st.tries < JUMP_TRIES then
+        local hE = model:FindFirstChild("HumanoidRootPart")
+        if hE and edgeProbe(model, hE.Position, EDGE_JUMP_R) then   -- 🧱 A1 รอบ 7: ใกล้ขอบตก → ไม่กระโดด ข้ามไป R3 (unstuckTo waypoint/crumb ถัดไป) ทันที
+            local ph8 = model:GetAttribute("Phase")   -- 🧱 รอบ 8 (CEO 8 ต.ค. ข้อ 1 ข): A1 เฉพาะขาออก 6-out/7-exit (คู่ได้ Phase ของตัวหลักทุกรอบลูป) · ขาอื่น = กระโดดตามรอบ 6
+            if ph8 == "6-out" or ph8 == "7-exit" then
+                telAdd(model, "EdgeJumpSkipped"); telAdd(script, "TotalEdgeJumpSkipped")
+                st.tries = 0; st.lastJump = os.clock()
+                return "unstuck"
+            end
+            telAdd(model, "EdgeJumpSkippedUp"); telAdd(script, "TotalEdgeJumpSkippedUp")   -- 📊 รอบ 8: ใกล้ขอบแต่ไม่ใช่ขาออก → ไม่ skip กระโดดตามเดิม (นับต่อครั้งที่กระโดด)
+        end
         st.tries += 1; st.lastJump = os.clock()
         hum:MoveTo(wpPos); hum.Jump = true
         telRecoveryJump(model, stuckSec)
@@ -517,7 +541,10 @@ local function telEnd(model, ext, countTotals)
     if not model then return end
     local phase = model:GetAttribute("Phase") or "none"
     if countTotals then telAdd(script, (phase == "7-exit") and "TotalExited" or "TotalDestroyedMidPath") end
-    print(string.format("[GuestWalk] %s uc=%d lift=%d lastUnstuck=%s centre=%s exitFar=%s noPath=%d centreRespawn=%d exitRepath=%d exitMode=%s", model.Name, model:GetAttribute("UnstuckCount") or 0, model:GetAttribute("LiftCount") or 0, tostring(model:GetAttribute("LastUnstuck") or "-"), tostring(model:GetAttribute("CheckinAtCentre")), tostring(model:GetAttribute("ExitFar") or "-"), model:GetAttribute("NoPathCount") or 0, model:GetAttribute("CentreRespawnCount") or 0, model:GetAttribute("ExitRepathCount") or 0, tostring(model:GetAttribute("ExitMode") or "-")))   -- 📊 นโยบายเดิน 7 ต.ค. + รอบ 6 (8 ต.ค.)
+    print(string.format("[GuestWalk] %s uc=%d lift=%d lastUnstuck=%s centre=%s exitFar=%s noPath=%d centreRespawn=%d exitRepath=%d exitMode=%s exitFall=%d slopeRepath=%d ejsUp=%d", model.Name, model:GetAttribute("UnstuckCount") or 0, model:GetAttribute("LiftCount") or 0, tostring(model:GetAttribute("LastUnstuck") or "-"), tostring(model:GetAttribute("CheckinAtCentre")), tostring(model:GetAttribute("ExitFar") or "-"), model:GetAttribute("NoPathCount") or 0, model:GetAttribute("CentreRespawnCount") or 0, model:GetAttribute("ExitRepathCount") or 0, tostring(model:GetAttribute("ExitMode") or "-"), model:GetAttribute("ExitFallCount") or 0, model:GetAttribute("ExitSlopeRepathCount") or 0, model:GetAttribute("EdgeJumpSkippedUp") or 0))   -- 📊 นโยบายเดิน 7 ต.ค. + รอบ 6 (8 ต.ค.) + รอบ 8 ejsUp
+    if not model:GetAttribute("IsPartner") then   -- 🧱 รอบ 7 A2: crumb ชิดขอบที่ถูกเลื่อน/ข้าม (เฉพาะตัวหลัก — คู่ไม่ได้จดรอยเท้า)
+        print(string.format("[GuestWalk] %s trail-edge adjust=%d skip=%d", model.Name, model:GetAttribute("TrailEdgeAdjusted") or 0, model:GetAttribute("TrailEdgeSkipped") or 0))
+    end
     local h = model:FindFirstChild("HumanoidRootPart")
     local p = h and h.Position
     print(string.format("[GuestTelemetry] %s phaseAtEnd=%s tp=%d rj=%d stuckSec=%.1f exitedAt=%s pj=%d warp=%d ptp=%d last=%s ext=%s noRoom=%s",
@@ -957,7 +984,18 @@ local function startTrail(model)
                     if cut then
                         for k = #seg, cut + 1, -1 do seg[k] = nil end
                     else
-                        table.insert(seg, p)
+                        -- 🧱 A2 รอบ 7: crumb ชิดขอบ (ทิศใดไม่มีพื้นใน EDGE_DEPTH) → เลื่อนเข้าหาฝั่งที่มีพื้น EDGE_SHIFT stud · จุดใหม่ไม่มีพื้น/มีผนังขวาง = ไม่จด crumb นี้
+                        --    ขอบตรงข้ามกันพอดี (ผลรวมทิศที่มีพื้น = 0 เช่น ทางแคบ) → จดจุดเดิม (เลื่อนไม่ได้ช่วย)
+                        local edge, sum, rp = edgeProbe(model, p, EDGE_TRAIL_R)
+                        if edge and sum.Magnitude > 0.01 then
+                            local q = p + sum.Unit * EDGE_SHIFT
+                            if hasFloor(q, rp) and not workspace:Raycast(p, q - p, rp) then
+                                p = q; telAdd(model, "TrailEdgeAdjusted")
+                            else
+                                p = nil; telAdd(model, "TrailEdgeSkipped")
+                            end
+                        end
+                        if p then table.insert(seg, p) end
                         if #seg > TRAIL_CAP then
                             local thin = {}
                             for k = 1, #seg, 2 do table.insert(thin, seg[k]) end
@@ -1004,6 +1042,10 @@ local function trailCrumbNearPad(model, pad)
 end
 -- เดินย้อนรอยเท้า seg (เริ่มที่ crumb ใกล้ตัวที่สุด ย้อนไปจุดแรก) ทีละ crumb · R2/R3 เดิม: ไม่คืบ 4 วิ → กระโดด ≤3 → unstuck ไป crumb นี้
 -- คืน "ok" (ถึง crumb แรก) / "fell" (ตก/หลุดแนว/ไม่คืบนาน = เส้นเดิมใช้ไม่ได้ ให้ caller หาเส้นใหม่) / "gone"
+-- 🪂 รอบ 7 (CEO 8 ต.ค. C): แยก "ตกจริง" ออกจาก "ลงทางลาด" ตอน Y ต่ำกว่า crumb เป้าหมาย > 6
+--    ตกจริง = ใน ~0.6 วิล่าสุด Y ลด ≥ 10 ภายใน FALL_WIN วิ หรือ FloorMaterial = Air ต่อเนื่อง ≥ FALL_AIR วิ → ExitFallCount + FellAtRepath(ΔY) แล้วคืน "fell"
+--    ลงลาด (มีพื้นใต้เท้า) → ไม่คืน "fell" ไล่ crumb ที่เหลือที่ใกล้ตัวสุด (ไม่สูงกว่าตัว > 6 · แนวราบ ≤ 12) · หาไม่ได้ = ExitSlopeRepathCount แล้วคืน "fell" ให้ caller repath
+local FALL_WIN, FALL_DY, FALL_AIR = 0.2, -10, 0.2
 local function followTrail(model, seg, why)
     local hum = model:FindFirstChildWhichIsA("Humanoid")
     local hrp = model:FindFirstChild("HumanoidRootPart")
@@ -1013,35 +1055,76 @@ local function followTrail(model, seg, why)
     for i, c in ipairs(seg) do local d = (c - hrp.Position).Magnitude; if d < sd then si, sd = i, d end end
     local function dH(h, p) return Vector3.new(h.Position.X - p.X, 0, h.Position.Z - p.Z).Magnitude end
     local st = newStuck()
-    for i = si, 1, -1 do
+    local hist = {}   -- { t, y, air } ~0.6 วิล่าสุด
+    local function fallCheck()
+        local worst, airT0, airMax = 0, nil, 0
+        for x = 1, #hist do
+            local A = hist[x]
+            if A.air then airT0 = airT0 or A.t; airMax = math.max(airMax, A.t - airT0) else airT0 = nil end
+            for y = x + 1, #hist do
+                if hist[y].t - A.t > FALL_WIN then break end
+                worst = math.min(worst, hist[y].y - A.y)
+            end
+        end
+        return (worst <= FALL_DY or airMax >= FALL_AIR), worst
+    end
+    local i = si
+    while i >= 1 do
         local c = seg[i]
+        local nextI = i - 1
         local h0 = model:FindFirstChild("HumanoidRootPart"); if not h0 then return "gone" end
         hum:MoveTo(c)
         local best, lastProg, lastIssue, t0 = dH(h0, c), os.clock(), os.clock(), os.clock()
         while true do
             if model.Parent == nil then return "gone" end
             local h = model:FindFirstChild("HumanoidRootPart"); if not h then return "gone" end
+            local nowT = os.clock()
+            table.insert(hist, { t = nowT, y = h.Position.Y, air = (hum.FloorMaterial == Enum.Material.Air) })
+            while #hist > 0 and nowT - hist[1].t > 0.6 do table.remove(hist, 1) end
             local d = dH(h, c)
             if d <= 2 then break end
-            if h.Position.Y < c.Y - 6 then return "fell" end   -- ตก: ต่ำกว่า crumb เป้าหมาย > 6 stud
-            local near = math.huge
-            for j = i, 1, -1 do
-                local dj = dH(h, seg[j]); if dj < near then near = dj end
-                if near <= 12 then break end
-            end
-            if near > 12 then return "fell" end   -- หลุดแนว: ห่างแนวราบจาก crumb ที่เหลือทุกจุด > 12 stud
-            if d < best - 1 then best = d; lastProg = os.clock(); st.tries = 0
-            elseif os.clock() - lastProg > 4 then
-                if stuckStep(st, model, hum, c, os.clock() - lastProg) == "unstuck" then
-                    telStuck(model, os.clock() - lastProg)
-                    unstuckTo(model, h, c - Vector3.new(0, 2, 0), why)   -- R3 ไป crumb นี้ (crumb = ตำแหน่ง HRP ⇒ -2 แล้ว unstuckTo +3)
-                    break
+            if h.Position.Y < c.Y - 6 then
+                local fell, dy = fallCheck()
+                if fell then   -- ตกจริง
+                    telAdd(model, "ExitFallCount"); telAdd(script, "TotalExitFalls")
+                    model:SetAttribute("FellAtRepath", math.floor(dy * 10 + 0.5) / 10)
+                    return "fell"
+                end
+                if hum.FloorMaterial ~= Enum.Material.Air then   -- ลงลาด: มีพื้นใต้เท้า (กลางอากาศแต่ยังไม่เข้าเกณฑ์ตก = รอ tick ถัดไป)
+                    local nj, nd = nil, math.huge
+                    for j = i - 1, 1, -1 do
+                        local q = seg[j]
+                        if q.Y - h.Position.Y <= 6 and dH(h, q) <= 12 then
+                            local dq = (q - h.Position).Magnitude; if dq < nd then nj, nd = j, dq end
+                        end
+                    end
+                    if not nj then
+                        telAdd(model, "ExitSlopeRepathCount"); telAdd(script, "TotalExitSlopeRepaths")
+                        return "fell"
+                    end
+                    nextI = nj; break
+                end
+            else
+                local near = math.huge
+                for j = i, 1, -1 do
+                    local dj = dH(h, seg[j]); if dj < near then near = dj end
+                    if near <= 12 then break end
+                end
+                if near > 12 then return "fell" end   -- หลุดแนว: ห่างแนวราบจาก crumb ที่เหลือทุกจุด > 12 stud
+                if d < best - 1 then best = d; lastProg = os.clock(); st.tries = 0
+                elseif os.clock() - lastProg > 4 then
+                    if stuckStep(st, model, hum, c, os.clock() - lastProg) == "unstuck" then
+                        telStuck(model, os.clock() - lastProg)
+                        unstuckTo(model, h, c - Vector3.new(0, 2, 0), why)   -- R3 ไป crumb นี้ (crumb = ตำแหน่ง HRP ⇒ -2 แล้ว unstuckTo +3)
+                        break
+                    end
                 end
             end
             if os.clock() - t0 > 30 then return "fell" end   -- crumb เดียวเกิน 30 วิ = เส้นเดิมใช้ไม่ได้
             if os.clock() - lastIssue > 2 then hum:MoveTo(c); lastIssue = os.clock() end   -- MoveTo หมดอายุเอง 8 วิ
             task.wait(0.05)
         end
+        i = nextI
     end
     return "ok"
 end
@@ -1219,42 +1302,68 @@ local function spawnGuest(entry, guestType)
             -- ชิ้นอ้างอิงความโปร่งใสของตัวหลัก (ซิงก์ตอน fade เข้า/ออกห้อง)
             local refPart = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso")
                 or model:FindFirstChildWhichIsA("BasePart")
-            local crumbs, pst, pBest, pLastProg, pLift = {}, newStuck(), math.huge, os.clock(), (model:GetAttribute("LiftCount") or 0)   -- 🚶 สถานะเดินตามของคู่
+            local exitCrumbs, pst, pBest, pLastProg, pLift = {}, newStuck(), math.huge, os.clock(), (model:GetAttribute("LiftCount") or 0)   -- 🚶 สถานะเดินตามของคู่
+            local passedHold = false
+            model:SetAttribute("PartnerFollowMode", "trail")   -- 👣 B ก2 รอบ 7 (CEO 8 ต.ค.): คู่เดินตามรอยเท้าตัวหลัก ตัด offset ด้านข้าง (เดิม CFrame.new(3.2, 0, 0.6)) ทิ้ง
+            local function flat(p, q) return Vector3.new(p.X - q.X, 0, p.Z - q.Z).Magnitude end
             while partner.Parent and model.Parent do
                 local mh = model:FindFirstChild("HumanoidRootPart")
                 local mPhase = model:GetAttribute("Phase")   -- 📊 คู่ได้ Phase เดียวกับตัวหลัก (แยกด้วย IsPartner)
                 if partner:GetAttribute("Phase") ~= mPhase then partner:SetAttribute("Phase", mPhase) end
                 local ph = partner:FindFirstChild("HumanoidRootPart")
                 if mh and ph then
-                    local target = mh.CFrame * CFrame.new(3.2, 0, 0.6)   -- ยืนเคียงข้างทางขวา
-                    local dist = (ph.Position - target.Position).Magnitude
+                    local mp = mh.Position
+                    local dist = (ph.Position - mp).Magnitude   -- ระยะถึงตัวหลัก (ไม่มี offset แล้ว)
                     local lift = model:GetAttribute("LiftCount") or 0
                     if lift ~= pLift then
-                        -- 🚶 R1 (นโยบายเดิน 7 ต.ค.): ตัวหลักขึ้น/ลงลิฟต์ → คู่ขึ้นลิฟต์ไปด้วย (วาร์ปที่อนุญาตจุดเดียว)
-                        pLift = lift; telLift(partner); ph.CFrame = target
-                        table.clear(crumbs); pst.tries = 0; pBest = math.huge; pLastProg = os.clock()
+                        -- 🚶 R1 (นโยบายเดิน 7 ต.ค.): ตัวหลักขึ้น/ลงลิฟต์ → คู่ขึ้นลิฟต์ไปด้วย (วาร์ปที่อนุญาตจุดเดียว · จุดลงข้างตัวหลักแบบเดิม)
+                        pLift = lift; telLift(partner); ph.CFrame = mh.CFrame * CFrame.new(3.2, 0, 0.6)
+                        table.clear(exitCrumbs); pst.tries = 0; pBest = math.huge; pLastProg = os.clock()
                     else
-                        -- 🚶 เดินตามรอยเท้าตัวหลัก (crumb ทุก 3 stud) แทนตัดตรงข้ามช่องว่าง/ผนัง — ห่าง >8 → ไป crumb ถัดจาก crumb ที่ใกล้คู่ที่สุด
-                        local mp = mh.Position
-                        if #crumbs == 0 or (crumbs[#crumbs] - mp).Magnitude >= 3 then
-                            table.insert(crumbs, mp); if #crumbs > 80 then table.remove(crumbs, 1) end
+                        -- 👣 B ก2: เป้า = crumb ของตัวหลัก · ขาขึ้น = guestTrails ชุดเดียวกับ startTrail · ขาออก = รอยขาออกของตัวหลัก (คู่จดเองหลังตัวหลักพ้นหน้าประตู)
+                        local hold = model:GetAttribute("PartnerHold")   -- หน้าประตู doorPos(pad) ตั้งตอนตัวหลัก 5-in
+                        local list, head
+                        if mPhase == "6-out" or mPhase == "7-exit" then
+                            if not passedHold and (not hold or flat(mp, hold) <= 5) then passedHold = true end
+                            local mhum = model:FindFirstChildWhichIsA("Humanoid")
+                            if passedHold and mhum and not mhum.PlatformStand and mhum.FloorMaterial ~= Enum.Material.Air
+                                and (#exitCrumbs == 0 or (exitCrumbs[#exitCrumbs] - mp).Magnitude >= TRAIL_STEP) then
+                                table.insert(exitCrumbs, mp); if #exitCrumbs > 80 then table.remove(exitCrumbs, 1) end
+                            end
+                            list = exitCrumbs; head = #list
+                        else
+                            local segs = trailSegs(model)
+                            list = segs[#segs] or {}; head = #list
+                            if mPhase == "5-in" and hold and head > 0 then   -- ตัวหลักอยู่ในห้อง → ปลายทาง = crumb ที่ใกล้หน้าประตูที่สุด (ไม่ตามเข้าห้อง)
+                                local hd = math.huge
+                                for ci = 1, #list do local d = (list[ci] - hold).Magnitude; if d < hd then head, hd = ci, d end end
+                            end
                         end
-                        local goal = target.Position
-                        if dist > 8 and #crumbs > 0 then
+                        local goal
+                        if head > 0 then
                             local bi, bd = 1, math.huge
-                            for ci, c in ipairs(crumbs) do local d = (c - ph.Position).Magnitude; if d < bd then bi, bd = ci, d end end
-                            goal = (bd <= 12) and crumbs[math.min(bi + 1, #crumbs)] or crumbs[bi]
+                            for ci = 1, head do local d = (list[ci] - ph.Position).Magnitude; if d < bd then bi, bd = ci, d end end
+                            goal = (bi < head and bd <= 12) and list[bi + 1] or list[bi]
                         end
-                        if dist > 1.5 and phum then phum:MoveTo(goal) end
-                        -- R2/R3 เฉพาะตอนห่าง >14 (เดิม = วาร์ปตามทันที): ไม่คืบ ≥4 วิ → กระโดดไปข้างหน้า ≤3 ครั้ง → unstuck ไป crumb ถัดไป (ไม่ใช่ข้างตัวหลัก)
-                        if dist <= 14 then pBest = math.huge; pLastProg = os.clock(); pst.tries = 0
-                        elseif dist < pBest - 1 then pBest = dist; pLastProg = os.clock(); pst.tries = 0
-                        elseif os.clock() - pLastProg > 4 and phum then
-                            if stuckStep(pst, partner, phum, goal, os.clock() - pLastProg) == "unstuck" then
-                                telStuck(partner, os.clock() - pLastProg)
-                                unstuckTo(partner, ph, goal - Vector3.new(0, 3, 0), (ph.Position.Y < target.Position.Y - 5) and "partner-fall" or "partner-follow")   -- 📊
-                                telAdd(model, "PartnerUnstuckCount")
-                                pBest = math.huge; pLastProg = os.clock()
+                        -- หยุด MoveTo (ไม่ดันผนัง/ไม่ดันตัวหลัก/ไม่ rj): ยังไม่มีรอย · ใกล้ตัวหลัก ≤5 แนวราบ (นอกห้อง) · ถึง crumb ปลายทางแล้ว (≤2)
+                        local holding = (goal == nil)
+                            or (mPhase ~= "5-in" and flat(ph.Position, mp) <= 5)
+                            or (goal == list[head] and flat(ph.Position, goal) <= 2)
+                        if holding then
+                            if phum then phum:MoveTo(ph.Position) end
+                            pBest = math.huge; pLastProg = os.clock(); pst.tries = 0
+                        else
+                            if phum then phum:MoveTo(goal) end
+                            -- R2/R3 (คงเดิม) เฉพาะตอนห่างตัวหลัก >14: ไม่คืบ ≥4 วิ → stuckStep (ผ่าน A1: ใกล้ขอบไม่กระโดด) → unstuck ไป crumb เป้า (ไม่ใช่ข้างตัวหลัก)
+                            if dist <= 14 then pBest = math.huge; pLastProg = os.clock(); pst.tries = 0
+                            elseif dist < pBest - 1 then pBest = dist; pLastProg = os.clock(); pst.tries = 0
+                            elseif os.clock() - pLastProg > 4 and phum then
+                                if stuckStep(pst, partner, phum, goal, os.clock() - pLastProg) == "unstuck" then
+                                    telStuck(partner, os.clock() - pLastProg)
+                                    unstuckTo(partner, ph, goal - Vector3.new(0, 3, 0), (ph.Position.Y < mp.Y - 5) and "partner-fall" or "partner-follow")   -- 📊
+                                    telAdd(model, "PartnerUnstuckCount")
+                                    pBest = math.huge; pLastProg = os.clock()
+                                end
                             end
                         end
                     end
@@ -1501,6 +1610,7 @@ local function spawnGuest(entry, guestType)
             syncGuestsToPlayer(player, plotIdx)
 
             model:SetAttribute("Phase", "5-in")
+            model:SetAttribute("PartnerHold", doorPos(pad))   -- 👣 B ก2 รอบ 7: จุดหน้าประตูให้คู่หยุดรอ (ไม่ตามเข้าห้อง/ไม่ดันผนัง)
             enterRoom(model, pad)
             -- ไม่ล้าง active ตรงนี้แล้ว: ให้ activeByPlot ครอบคลุมทั้งวงจรชีวิต (เดิน/รอคิว/ในห้อง/เดินกลับ)
             -- เพื่อให้เพดาน cap สะท้อนจำนวน NPC จริงในแปลง (ล้างครั้งเดียวตอนจบ coroutine)
