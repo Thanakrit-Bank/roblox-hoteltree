@@ -64,15 +64,47 @@ local function estimatedOfflineRate(profile)
 	-- ใช้ "งบลูกค้า" ตัวเดียวกับ spawn loop จริง → ออฟไลน์สอดคล้องกับออนไลน์
 	local treeLv = profile.Plot.TreeLevel or 1
 	local budget = Reputation.GuestBudget(rep, roomCount, treeLv)
-	local paySum, payN = 0, 0
+	-- CEO ข้อ 11[d] (6 ต.ค.): avgPay ถ่วงด้วยความถี่ spawn (1/spawnInterval) แทนเฉลี่ยเท่ากันทุกชนิด
+	--   แล้วจำกัดส่วนแบ่งต่อชนิด ≤ TypeShareCap(budget)/budget (นิยามเดียวกับ shareCap ใน GuestService spawn loop) แล้ว renormalise ให้รวม = 1
+	--   interval หาย/0 = weight 0 (ไม่หาร 0) · ไม่มีชนิดไหนมี weight เลย = avgPay 1 เหมือนเดิม
+	local pays, weights, wSum = {}, {}, 0
 	for _, gt in ipairs(GuestDefs.Types) do
 		if rep >= (gt.minReputation or 0) then
-			paySum += (gt.payStandard or gt.payVip or 1); payN += 1
+			local iv = tonumber(gt.spawnInterval) or 0
+			local w = (iv > 0) and (1 / iv) or 0
+			pays[#pays + 1] = gt.payStandard or gt.payVip or 1
+			weights[#weights + 1] = w
+			wSum += w
 		end
 	end
 	local inRoom = budget * Reputation.InRoomFraction(treeLv)
 	local occupancy = math.clamp(inRoom / roomCount, 0, Config.OfflineMaxOccupancy or 0.9)
-	local avgPay = (payN > 0) and (paySum / payN) or 1
+	local avgPay = 1
+	if wSum > 0 then
+		local capFrac = (budget > 0) and math.min(1, Reputation.TypeShareCap(budget) / budget) or 1
+		local share, fixed = {}, {}
+		for i, w in ipairs(weights) do share[i] = w / wSum end
+		-- ชนิดที่เกินเพดานถูกตรึงไว้ที่เพดาน ส่วนที่เหลือแจกตามน้ำหนักให้ชนิดที่ยังไม่ชน วนจนไม่มีใครเกิน
+		for _ = 1, #weights do
+			local fixedSum, freeW = 0, 0
+			for i, w in ipairs(weights) do if fixed[i] then fixedSum += capFrac else freeW += w end end
+			if freeW <= 0 then break end
+			local over = false
+			for i, w in ipairs(weights) do
+				if not fixed[i] then
+					share[i] = (1 - fixedSum) * w / freeW
+					if share[i] > capFrac then share[i] = capFrac; fixed[i] = true; over = true end
+				end
+			end
+			if not over then break end
+		end
+		local sSum = 0
+		for i = 1, #share do sSum += share[i] end
+		if sSum > 0 then
+			avgPay = 0
+			for i = 1, #share do avgPay += (share[i] / sSum) * pays[i] end
+		end
+	end
 	return fullRate * occupancy * avgPay
 end
 
