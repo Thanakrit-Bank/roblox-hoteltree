@@ -9,7 +9,7 @@
 
 ---
 
-## plugins/ — ปลั๊กอิน 8 ตัว
+## plugins/ — ปลั๊กอิน 10 ตัว
 
 | id | ทำอะไร |
 |---|---|
@@ -21,6 +21,8 @@
 | `run-clock` | นาฬิกาจับเวลารอบงาน ยิง checkpoint เตือนก่อนรอบจะโดนตัดที่ 30 นาที |
 | `lightbox` | คลังรูปที่ถ่ายไว้ทั้งหมด ค้นหา/จับคู่ before-after ได้ |
 | `hook-integrity-watchdog` | เฝ้า `.claude/settings.json` ว่า hook ที่ต้องมี (PreToolUse + PostToolUse) ยังครบและเรียงถูกลำดับ กู้คืนไฟล์ที่ผ่านการตรวจล่าสุดได้ |
+| `decision-ledger` | สมุดการตัดสินใจเล่มเดียวของออฟฟิศ (v1.2.0) — สถานะ รอ CEO / อนุมัติแล้ว / ปิดถาวรห้ามเสนอซ้ำ · ทุกรายการ (`dl-0xx`) ต้องมีหลักฐานอย่างน้อย 1 ชิ้น |
+| `owner-desk` | จอเดียวของเจ้าของ (v0.1.2) — คอลัมน์ "ต้องใช้มือคุณ" + แถบ 6 ขั้นต่อเลน (Saved → Played → Published → Committed → Pushed → Restarted) จากหลักฐานจริงเท่านั้น |
 
 ## playtest-harness/ — HotelSuite Playtest Harness
 สคริปต์ Luau + ตัวรันฝั่ง node ที่ใช้ playtest เพลสแบบอัตโนมัติแล้วเก็บผลเป็นรอบ ๆ
