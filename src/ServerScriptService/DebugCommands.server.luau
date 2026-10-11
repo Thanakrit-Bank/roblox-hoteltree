@@ -24,9 +24,9 @@ local SyncInventory = RS.Remotes.SyncInventory
 -- ตอบกลับ 2 ทางเสมอ: print ลง Output (คนขับอัตโนมัติอ่านได้) + Notify ขึ้นจอผู้เล่น
 -- capture ≠ nil ⇒ กำลังถูกเรียกผ่าน DebugInvoke ⇒ เก็บข้อความเดียวกันไว้ส่งกลับเป็นค่า return ด้วย
 local capture = nil
-local function say(player, msg)
+local function say(player, msg, kind)   -- kind (เช่น "bp_learned") ส่งต่อเป็นอาร์กิวเมนต์ที่ 2 ของ Notify · nil = เหมือนเดิม
     print("[Debug] " .. player.Name .. " ← " .. msg)
-    pcall(function() Notify:FireClient(player, msg) end)
+    pcall(function() Notify:FireClient(player, msg, kind) end)
     if capture then table.insert(capture, msg) end
 end
 
@@ -91,9 +91,9 @@ handlers.mats = function(player)
     say(player, table.concat(lines, "\n"))
 end
 
--- /givebp <zone|all> [n] — เติมใบ Blueprint โซนเข้าโปรไฟล์ผู้พิมพ (M4 หั่น 5 · Studio เท่านั้นเพราะ guard L4)
--- zone = slug ("Bone") หรือ bpId ("bp_zone_Bone") ไม่สนตัวพิมพ์ → bpId ผ่าน BlueprintDefs.ForZone/ById เท่านั้น
--- zone ผิด = แจ้งอย่างเดียว ไม่แตะโปรไฟล์ · เพิ่มแล้วยิง SyncCraftBook แบบเดียวกับ hook ดรอปใน MaterialService
+-- /givebp <zone|all> — เรียน Blueprint โซนให้ผู้พิมพ์ทันที (Inventory v2 S3: เส้นทางเดียวกับดรอปใน MaterialService.harvest → DataService.LearnBlueprint + LearnNotice · Studio เท่านั้นเพราะ guard L4)
+-- zone = slug ("Bone") หรือ bpId ("bp_zone_Bone") ไม่สนตัวพิมพ์ → bpId ผ่าน BlueprintDefs.ForZone/ById เท่านั้น · all = ทุกโซนที่ยังไม่เรียน · อาร์กิวเมนต์ [n] เดิมไม่มีผลแล้ว
+-- zone ผิด/ไม่ใส่ = usage ไม่แตะโปรไฟล์ · /givebp <zone> ส่ง toast ชุดเดียวกับ harvest (เรียนซ้ำ = bp_known) · all ส่ง toast เฉพาะโซนที่เพิ่งเรียน
 local function bpIdFor(arg)
     if BlueprintDefs.ById[arg] then return arg end
     local a = arg:lower()
@@ -108,32 +108,35 @@ end
 
 handlers.givebp = function(player, args)
     local which = args[1]
-    local n = args[2] == nil and 1 or tonumber(args[2])
-    if not which then say(player, "ใช้: /givebp <zone|all> [จำนวน] · zone เช่น Bone, Sweet") return end
-    if not n or n < 1 or n % 1 ~= 0 then say(player, "❓ จำนวนต้องเป็นจำนวนเต็ม ≥1: " .. tostring(args[2])) return end
     local ids = {}
-    if which:lower() == "all" then
+    if which and which:lower() == "all" then
         for _, bp in ipairs(BlueprintDefs.List) do table.insert(ids, bp.id) end
+    elseif which and bpIdFor(which) then
+        ids = { bpIdFor(which) }
     else
-        local id = bpIdFor(which)
-        if not id then
-            local zs = {}
-            for _, bp in ipairs(BlueprintDefs.List) do table.insert(zs, bp.zone) end
-            say(player, string.format("❓ ไม่รู้จักโซน '%s' · ที่มี: %s, all", which, table.concat(zs, ", ")))
-            return
-        end
-        ids = { id }
+        local zs = {}
+        for _, bp in ipairs(BlueprintDefs.List) do table.insert(zs, bp.zone) end
+        say(player, string.format("Usage: /givebp <zone|all> · zones: %s", table.concat(zs, ", ")))
+        return
     end
     local profile = DataService.Get(player)
-    if not profile then say(player, "โปรไฟล์ยังโหลดไม่เสร็จ") return end
-    local done = {}
+    if not profile then say(player, "Profile not loaded yet") return end
+    local learned = 0
     for _, id in ipairs(ids) do
-        local ok, cnt = DataService.AddBlueprint(profile, id, n)
-        table.insert(done, ok and string.format("%s→%d", id, cnt) or string.format("%s ✗%s", id, tostring(cnt)))
+        local ok, code = DataService.LearnBlueprint(profile, id)
+        if ok then learned += 1 end
+        if ok or #ids == 1 then
+            local msg, kind = DataService.LearnNotice(id, code)
+            if msg then say(player, msg, kind) end
+        end
     end
-    local sync = RS.Remotes:FindFirstChild("SyncCraftBook")   -- สร้างตอน CraftService.Init · ไม่มีก็ข้าม (เหมือน MaterialService)
-    if sync then sync:FireClient(player, DataService.CraftBook(profile)) end
-    say(player, string.format("📜 givebp +%d · %s", n, table.concat(done, " · ")))
+    if learned > 0 then
+        local sync = RS.Remotes:FindFirstChild("SyncCraftBook")   -- สร้างตอน CraftService.Init · ไม่มีก็ข้าม (เหมือน MaterialService)
+        if sync then sync:FireClient(player, DataService.CraftBook(profile)) end
+        ToolService.Refresh(player)
+    elseif #ids > 1 then
+        say(player, "All zones already learned")
+    end
 end
 
 -- /bpdrop <rate> — ตั้ง BlueprintDefs.DropChance สดในเซิร์ฟเวอร์นี้ (0..1 · MaterialService อ่านสดทุกครั้งที่เก็บต้น)
@@ -232,6 +235,29 @@ handlers.recycle = function(player, args)
     say(player, string.format("♻️ recycle %s -> %s", itemKey, tostring(code)))
 end
 
+-- /bag — ความจุแท็บ Items (Inventory v2 S2): ระดับกระเป๋า + ยูนิตที่ใช้ / ความจุ · ตัวนับเดียวกับด่านเก็บของ (ShopService.ItemUnits/ItemCap)
+handlers.bag = function(player)
+    local profile = DataService.Get(player)
+    if not profile then say(player, "Profile not loaded yet") return end
+    local _, lv = ShopService.BagInfo(profile)
+    say(player, string.format("Bag Lv.%d · %d / %d units", lv, ShopService.ItemUnits(profile), ShopService.ItemCap(profile)))
+end
+
+-- /fillitems <n> — เติม Inventory.CandyStick ให้ยอดรวม Items = n ยูนิต (เกินความจุได้ — ใช้เทส Bag full / grandfather)
+--    ปรับได้แค่ CandyStick: n ต่ำกว่ายอดของชนิดอื่นรวมกัน = CandyStick เหลือ 0 แล้วบอกยอดจริง
+handlers.fillitems = function(player, args)
+    local n = tonumber(args[1])
+    if not n or n < 0 or n % 1 ~= 0 then say(player, "Usage: /fillitems <n>") return end
+    local profile = DataService.Get(player)
+    if not profile then say(player, "Profile not loaded yet") return end
+    profile.Inventory = profile.Inventory or {}
+    local new = math.max(0, (profile.Inventory.CandyStick or 0) + n - ShopService.ItemUnits(profile))
+    profile.Inventory.CandyStick = new > 0 and new or nil
+    SyncInventory:FireClient(player, profile.Inventory)
+    ToolService.Refresh(player)
+    say(player, string.format("Items filled to %d units", ShopService.ItemUnits(profile)))
+end
+
 -- ตัวแยกคำสั่งตัวเดียวของสคริปต์นี้ — ทั้งทางแชตและทาง DebugInvoke เข้าทางนี้เหมือนกัน
 -- คืน ok:boolean, text:string (ทาง Chatted ไม่สนค่าที่คืน — signal ทิ้งอยู่แล้ว)
 local function onChatted(player, message)
@@ -297,5 +323,5 @@ DebugCommands.Invoke.OnInvoke = function(who, command)
     return ok, text
 end
 
-print("[Debug] DebugCommands พร้อม (Studio เท่านั้น) — /setcash <n> · /givemat <id> <n> · /mats · /givebp <zone|all> [n] · /bpdrop <rate> · /snap [inv|rooms]")
+print("[Debug] DebugCommands พร้อม (Studio เท่านั้น) — /setcash <n> · /givemat <id> <n> · /mats · /givebp <zone|all> · /bpdrop <rate> · /snap [inv|rooms] · /bag · /fillitems <n>")
 print("[Debug] ServerStorage.DebugInvoke พร้อม — Invoke(playerหรือชื่อ, \"/setcash 20\") → ok, text")

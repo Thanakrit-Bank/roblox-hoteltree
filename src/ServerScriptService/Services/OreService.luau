@@ -219,13 +219,14 @@ local function give(player, profile, coreTier)
 	local def = coreId and MaterialDefs.Get(coreId)
 	if not def then return false end
 	if not profile.Inventory then profile.Inventory = {} end
-	local cap = ShopService.StackCap(profile)
+	-- 🎒 (Inventory v2 S2) ความจุนับเป็นยูนิตรวมทั้งแท็บ Items — ที่ว่างไม่พอให้ครบ StoneYield = ไม่ให้ ไม่เริ่ม cooldown
+	local cap, free = ShopService.ItemCap(profile), ShopService.FreeUnits(profile)
 	local cur = profile.Inventory[coreId] or 0
-	if cur >= cap then
-		Notify:FireClient(player, string.format("%s storage full (%d) — upgrade your bag", def.name, cap))
+	if free < (CoreTierDefs.StoneYield or 1) then
+		Notify:FireClient(player, string.format("Bag full (%d/%d) — upgrade your bag", ShopService.ItemUnits(profile), cap))
 		return false
 	end
-	local add = math.min(CoreTierDefs.StoneYield or 1, cap - cur)
+	local add = CoreTierDefs.StoneYield or 1   -- ผ่านเช็ค free ≥ yield มาแล้ว ⇒ ใส่ได้ครบ
 	profile.Inventory[coreId] = cur + add
 	Notify:FireClient(player, string.format("Got %s +%d", def.name, add))
 	MaterialService.PushInventory(player)

@@ -319,18 +319,18 @@ local function pickup(drop, player)
     local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
     if not hrp or (hrp.Position - pos).Magnitude > PICKUP_MAX_DIST then return end
 
-    -- 🎒 เพดานต่อชนิดมาจากระดับกระเป๋า (Config.BagLevels)
+    -- 🎒 (Inventory v2 S2 · dl-041) ที่ว่างนับเป็นยูนิตรวมทั้งแท็บ Items (ShopService.FreeUnits) ไม่ใช่เพดานต่อชนิดแล้ว
     local ShopService = require(script.Parent.ShopService)
-    local cap = ShopService.StackCap(profile)
+    local cap, space = ShopService.ItemCap(profile), ShopService.FreeUnits(profile)
     local cur = profile.Inventory[matId] or 0
-    if cur >= cap then
-        Notify:FireClient(player, string.format("%s storage full (%d) — upgrade your bag", def.name, cap))
+    if space < 1 then
+        Notify:FireClient(player, string.format("Bag full (%d/%d) — upgrade your bag", ShopService.ItemUnits(profile), cap))
         return   -- กระเป๋าเต็ม — ของยังอยู่บนพื้น
     end
     -- 🪓 โบนัสเครื่องมือที่ถืออยู่ตอนเก็บ (จอบ = พื้นดิน · ขวาน = ผลไม้บนต้น)
     local amount = drop:GetAttribute("Amount") or 1
     local mult = ShopService.HarvestMultiplier(player, matId)
-    local space = cap - cur   -- ที่ว่างในกระเป๋า — อย่างน้อย 1 เสมอ (ผ่านเช็ค cur >= cap มาแล้ว)
+    -- space = ที่ว่างในกระเป๋า (ยูนิต) — อย่างน้อย 1 เสมอ (ผ่านเช็ค space < 1 มาแล้ว)
     -- 🧮 นับไปข้างหน้า: "หยิบจากพื้นกี่ชิ้น (taken)" → "เข้ากระเป๋ากี่ชิ้น (add)" → "เหลือบนพื้น = amount - taken"
     --    เดิมคำนวณย้อนกลับ `left = amount - math.ceil(add / mult)` — จำนวนที่เหลือมาจากการหารกลับด้วยตัวคูณ
     --    ทันทีที่ตัวคูณไม่ใช่จำนวนเต็ม (เช่น value = 1.5 ใน ShopDefs) `ceil` จะปัดขึ้นกินชิ้นบนพื้นเกินที่หยิบไปจริง
@@ -348,7 +348,7 @@ local function pickup(drop, player)
         drop:SetAttribute("Amount", left)   -- ใส่ได้ไม่หมด → ส่วนที่เหลือยังอยู่บนพื้น
         refreshDropText(drop)
         -- ถึงบรรทัดนี้ได้ = หยิบไปไม่หมด แปลว่ากระเป๋าเต็มพอดี (add = space) ข้อความ bag full จึงตรงเสมอ
-        Notify:FireClient(player, string.format("Collected %s +%d — bag full (%d), %d left on the ground", def.name, add, cap, left))
+        Notify:FireClient(player, string.format("Collected %s +%d — bag full (%d/%d), %d left on the ground", def.name, add, ShopService.ItemUnits(profile), cap, left))
     else
         drop:Destroy()
         burstParticle(pos, def.color)
@@ -385,7 +385,7 @@ local function harvest(node, player)
         spawnDrop(pieceId, bpos, (bpos.Y + top.Y) / 2)   -- ผลหลุดจากกลางต้น
     end
 
-    -- 📘 M4 Blueprint §3.4: ทอยใบโซนของต้นนี้หลัง server ยืนยันเก็บต้นสำเร็จ · bpRng แยก (ไม่แตะ math.random ของชิ้นดรอป) · DropChance อ่านสดทุกครั้ง · ไม่ yield
+    -- 📘 Blueprint (M4 §3.4 · Inventory v2 S3): ทอยใบโซนของต้นนี้หลัง server ยืนยันเก็บต้นสำเร็จ · ได้ใบ = เรียนทันที (LearnBlueprint) ไม่เข้ากระเป๋า · bpRng แยก (ไม่แตะ math.random ของชิ้นดรอป) · DropChance อ่านสดทุกครั้ง · ไม่ yield
     do
         local bpTree = node:GetAttribute("TreeModel") or def.model
         local tdef = bpTree and MaterialDefs.TreeByModel and MaterialDefs.TreeByModel[bpTree]
@@ -393,12 +393,14 @@ local function harvest(node, player)
         local data = bpId and BlueprintDefs.ById[bpId] and DataService.Get(player)
         if data and not (DataService.HasLearned(data, bpId) and BlueprintDefs.DropIfLearned == false)
             and bpRng:NextNumber() < (tonumber(BlueprintDefs.DropChance) or 0) then
-            local ok, cnt = DataService.AddBlueprint(data, bpId, 1)
+            local ok, code = DataService.LearnBlueprint(data, bpId)   -- เรียนซ้ำ (DropIfLearned=true) = ALREADY_LEARNED ไม่มีของเข้า
+            local msg, kind = DataService.LearnNotice(bpId, code)
+            if msg then Notify:FireClient(player, msg, kind) end
             if ok then
-                Notify:FireClient(player, string.format("Found %s! (x%d)", BlueprintDefs.ById[bpId].name, cnt))
                 local sync = RS.Remotes:FindFirstChild("SyncCraftBook")   -- สร้างตอน CraftService.Init · ไม่มีก็ข้าม
                 if sync then sync:FireClient(player, DataService.CraftBook(data)) end
-                print(string.format("[BPDrop] %d %s %s", player.UserId, tostring(bpTree), bpId))
+                ToolService.Refresh(player)
+                print(string.format("[BPLearn] %d %s %s", player.UserId, tostring(bpTree), bpId))
             end
         end
     end
@@ -414,7 +416,7 @@ function MaterialService.PushInventory(player)
     SyncInventory:FireClient(player, profile.Inventory)
 end
 
--- 🔁 ย้ายวัตถุดิบชุดเทสเก่า (test1-4) → ชุดขนม · key เก่าถูกลบ · ไม่เกินเพดานกระเป๋า (ทำซ้ำได้ ไม่มีผลถ้าไม่มี key เก่า)
+-- 🔁 ย้ายวัตถุดิบชุดเทสเก่า (test1-4) → ชุดขนม · key เก่าถูกลบ · ไม่ clamp (Inventory v2 grandfather: ห้ามลบของ) (ทำซ้ำได้ ไม่มีผลถ้าไม่มี key เก่า)
 -- ⚠️ ชุดเทสที่เคยใช้จริงมีแค่ test1-4 (แครอต/ดอกไม้/ต้นไม้เล็ก/ต้นไม้ใหญ่ — ยืนยันจาก audit 2026-09-10)
 --    `mint` เป็นวัตถุดิบตัวที่ 5 ที่มาพร้อมชุดขนม **ไม่เคยมี id เทสของตัวเอง** — ใส่ test5 ไว้เผื่อโปรไฟล์เก่าที่อาจหลุดมา
 --    (idempotent — โปรไฟล์ที่ไม่มี key นั้นก็ไม่เกิดอะไรขึ้น จึงใส่ไว้ได้โดยไม่มีความเสี่ยง)
@@ -426,7 +428,6 @@ local LEGACY_IDS = {
 }
 local function migrateLegacy(profile)
     local inv = profile and profile.Inventory; if not inv then return end
-    local cap
     for old, new in pairs(LEGACY_IDS) do
         local n = inv[old]
         if n ~= nil then
@@ -434,9 +435,8 @@ local function migrateLegacy(profile)
                 -- id ปลายทางหายไปจาก MaterialDefs (โดนเปลี่ยนชื่อ?) — ไม่ย้าย ไม่ลบ ของผู้เล่นคงไว้ แล้วแจ้งให้เห็น
                 warn(("[MaterialService] migrateLegacy: ไม่รู้จัก id ปลายทาง '%s' (จาก '%s') — ข้ามไว้ ไม่แตะของในคลังผู้เล่น"):format(tostring(new), tostring(old)))
             else
-                cap = cap or require(script.Parent.ShopService).StackCap(profile)
                 inv[old] = nil
-                if n > 0 then inv[new] = math.min((inv[new] or 0) + n, cap) end
+                if n > 0 then inv[new] = (inv[new] or 0) + n end
             end
         end
     end

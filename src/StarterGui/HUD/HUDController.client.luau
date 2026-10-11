@@ -67,25 +67,100 @@ SyncQueueCount.OnClientEvent:Connect(function(count)
     queuePanel.Visible = count > 0
 end)
 
+-- 🎨 S5: สี toast ตาม kind — kind อื่น/ไม่มี = สีเดิมของ Toast · helper ล้วน (ไม่แตะ instance) เพื่อเทสด้วย loadstring ได้
+local TOAST_KINDS = {
+    bp_learned = {bg = Color3.fromHex("1b2d20"), stroke = Color3.fromHex("38b000")},
+    bp_known = {bg = Color3.fromHex("1d2238"), stroke = Color3.fromHex("6c7bd0")},
+}
+
+local function escapeRich(s)
+    return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
+
+-- คืน (text, twoLine) · ตัดที่ \n ตัวแรก: บรรทัดแรกตัวหนา บรรทัดสองบังคับ weight Regular (ฟอนต์ Toast เป็น GothamBold ทั้งป้าย)
+local function formatToast(msg, kind)
+    local icon = (type(kind) == "string" and string.find(kind, "^bp_")) and "📜 " or ""
+    local nl = string.find(msg, "\n", 1, true)
+    if not nl then
+        return icon .. msg, false
+    end
+    local line1 = escapeRich(string.sub(msg, 1, nl - 1))
+    local line2 = escapeRich(string.sub(msg, nl + 1))
+    return icon .. "<b>" .. line1 .. "</b>\n<font weight=\"Regular\">" .. line2 .. "</font>", true
+end
+
+-- คืน (bg, stroke) ของ kind ที่รู้จัก · nil = ใช้สีเดิม
+local function pickToastColours(kind)
+    local c = type(kind) == "string" and TOAST_KINDS[kind]
+    if c then
+        return c.bg, c.stroke
+    end
+    return nil, nil
+end
+-- 🎨 end helpers
+
+local TOAST_TWO_LINE_HEIGHT = 68
+local toastSizeConstraint = toast:FindFirstChildOfClass("UISizeConstraint")
+local TOAST_DEFAULT = {
+    bg = toast.BackgroundColor3,
+    size = toast.Size,
+    maxSize = toastSizeConstraint and toastSizeConstraint.MaxSize,
+}
+local toastStroke = Instance.new("UIStroke")
+toastStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+toastStroke.Thickness = 2
+toastStroke.Transparency = 1
+toastStroke.Enabled = false
+toastStroke.Parent = toast
+
+-- รีเซ็ตกลับค่าเดิมก่อนทุกใบ กันสี/ขนาดของใบ bp_* ค้างไปใบถัดไป
+local function resetToastStyle()
+    toast.RichText = false
+    toast.BackgroundColor3 = TOAST_DEFAULT.bg
+    toast.Size = TOAST_DEFAULT.size
+    if toastSizeConstraint then
+        toastSizeConstraint.MaxSize = TOAST_DEFAULT.maxSize
+    end
+    toastStroke.Enabled = false
+    toastStroke.Transparency = 1
+end
+
 local toastQueue = {}
 local showing = false
 local function runToast()
     if showing then return end
-    local msg = table.remove(toastQueue, 1)
-    if not msg then return end
+    local item = table.remove(toastQueue, 1)
+    if not item then return end
     showing = true
-    toast.Text = msg
+    resetToastStyle()
+    local text, twoLine = formatToast(item.msg, item.kind)
+    local bg, stroke = pickToastColours(item.kind)
+    toast.RichText = twoLine
+    toast.Text = text
+    if bg then
+        toast.BackgroundColor3 = bg
+        toastStroke.Color = stroke
+        toastStroke.Enabled = true
+    end
+    if twoLine then
+        toast.Size = UDim2.new(TOAST_DEFAULT.size.X, UDim.new(0, TOAST_TWO_LINE_HEIGHT))
+        if toastSizeConstraint then
+            toastSizeConstraint.MaxSize = Vector2.new(TOAST_DEFAULT.maxSize.X, TOAST_TWO_LINE_HEIGHT)
+        end
+    end
     TweenService:Create(toast, TweenInfo.new(0.3), {BackgroundTransparency = 0.1, TextTransparency = 0}):Play()
+    TweenService:Create(toastStroke, TweenInfo.new(0.3), {Transparency = 0}):Play()
     task.delay(2.6, function()
         TweenService:Create(toast, TweenInfo.new(0.4), {BackgroundTransparency = 1, TextTransparency = 1}):Play()
+        TweenService:Create(toastStroke, TweenInfo.new(0.4), {Transparency = 1}):Play()
         task.wait(0.5)
         showing = false
         runToast()
     end)
 end
 
-Notify.OnClientEvent:Connect(function(msg)
-    table.insert(toastQueue, tostring(msg))
+Notify.OnClientEvent:Connect(function(msg, kind)
+    table.insert(toastQueue, {msg = tostring(msg), kind = kind})
     runToast()
 end)
 

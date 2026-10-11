@@ -5,6 +5,7 @@ local RS = game:GetService("ReplicatedStorage")
 local SSS = game:GetService("ServerScriptService")
 local Config = require(RS.Modules.Config)
 local ProfileStore = require(SSS.ProfileStore)
+local BlueprintDefs = require(RS.Modules.BlueprintDefs)   -- โมดูลข้อมูลล้วน (ไม่ require อะไรกลับ) · ยกขึ้นมาก่อน migrateSchema เพราะขั้น v5 ใช้ตอนโหลด (S4)
 
 local DataService = {}
 
@@ -31,16 +32,54 @@ local PROFILE_TEMPLATE = {
     Learned = { bp_zone_Sweet = true },               -- สูตรที่ปลดแล้ว [bpId]=true ถาวร (ไม่มีทางกลับเป็น false) · Sweet ได้ตั้งแต่ต้น
     Blueprints = {},                                  -- ใบ Blueprint ที่ถือแต่ยังไม่ใช้ [bpId]=จำนวน · เหลือ 0 = ลบคีย์
     CraftStats = { Rooms = 0, Vip = 0, Recycled = 0 }, -- ตัวนับสถิติคราฟ/VIP/รีไซเคิล
-    Version = 4,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
+    Version = 5,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
 }
 
 -- 🔢 migration ตาม schema version — จุดเดียวของทั้งเกมที่ไต่เวอร์ชันข้อมูลผู้เล่น (เรียกหลัง Reconcile เสมอ)
 -- วิธีเพิ่มขั้นใหม่: เขียน `if v < N then ...ย้ายข้อมูล...; v = N end` ต่อท้าย แล้วขยับทั้ง SCHEMA_VERSION และ PROFILE_TEMPLATE.Version เป็น N
 -- ⚠️ ห้ามเปลี่ยนความหมาย field เดิม · ห้ามลบของผู้เล่นในนี้ เว้นแต่ CEO อนุมัติชัดแจ้งโดยระบุ field ทีละตัว — migration ที่ทำข้อมูลหาย กู้คืนไม่ได้
---    ข้อยกเว้นที่อนุมัติแล้วมีขั้นเดียว: v4 (CEO W3 2 ต.ค. 2026) ล้างห้อง + สูตร L1–L7 ตาม PLAN_FINAL_v2 §4.1 · field อื่นทั้งหมดคงค่าเดิม
+--    ข้อยกเว้นที่อนุมัติแล้ว: v4 (CEO W3 2 ต.ค. 2026) ล้างห้อง + สูตร L1–L7 ตาม PLAN_FINAL_v2 §4.1 · field อื่นทั้งหมดคงค่าเดิม
+--                            v5 (dl-034 · CEO 11 ต.ค. 2026) ใบ Blueprint ในกระเป๋า → Learned แล้วล้าง Blueprints + คีย์ blueprint: ใน Carried/SeenItems · Learned เดิมไม่แตะ
 -- หมายเหตุขอบเขตรอบแรก: โปรไฟล์ก่อนมี Version จะถูก Reconcile เติมเป็น 1 ไปแล้ว ⇒ แยกจากโปรไฟล์ใหม่ไม่ได้
 -- ซึ่งไม่เป็นไร เพราะ v0→v1 ไม่มีการย้ายข้อมูลเลย (เพิ่ม field ล้วน ๆ ซึ่ง Reconcile จัดการครบ) — ตั้งแต่ v2 ไปจะแยกได้ชัด
-local SCHEMA_VERSION = 4
+local SCHEMA_VERSION = 5
+
+-- 🔢 ขั้น v5 (dl-034 · Inventory v2 S4) แยกเป็นฟังก์ชันให้ harness เทสตรงได้ (_QA.MigrateV5) → learned, dropped, zones
+--    learned = โซนที่เพิ่งเรียน · dropped = ใบที่ถูกล้าง: ใบส่วนเกิน / ใบของโซนที่เรียนแล้ว / id ไม่ valid หรือจำนวนไม่ใช่เลข ≥ 1 (นับคีย์ละ 1) / คีย์ blueprint: ใน Carried+SeenItems
+--    zones = "<Zone> Zone" ของโซนที่เพิ่งเรียน เรียงตาม BlueprintDefs.List · Learned ที่มีอยู่แล้วไม่ลบไม่เปลี่ยน
+local function migrateV5(data)
+    local learned, dropped, zones, newly = 0, 0, {}, {}
+    if type(data.Learned) ~= "table" then data.Learned = {} end
+    if type(data.Blueprints) == "table" then
+        for bpId, c in pairs(data.Blueprints) do
+            local n = tonumber(c)
+            n = (n and n == n and n < math.huge) and math.floor(n) or 0
+            if BlueprintDefs.ById[bpId] and n >= 1 then
+                if data.Learned[bpId] ~= true then
+                    data.Learned[bpId] = true; newly[bpId] = true; learned += 1; n -= 1
+                end
+                dropped += n
+            else
+                dropped += 1
+            end
+        end
+    end
+    data.Blueprints = {}
+    for _, f in ipairs({ "Carried", "SeenItems" }) do
+        local t = data[f]
+        if type(t) == "table" then
+            local drop = {}
+            for k in pairs(t) do if type(k) == "string" and k:sub(1, 10) == "blueprint:" then drop[#drop + 1] = k end end
+            for _, k in ipairs(drop) do t[k] = nil end
+            dropped += #drop
+        end
+    end
+    for _, bp in ipairs(BlueprintDefs.List) do
+        if newly[bp.id] then zones[#zones + 1] = bp.zone .. " Zone" end
+    end
+    return learned, dropped, zones
+end
+
 local function migrateSchema(data)
     if type(data) ~= "table" then return end
     local v = tonumber(data.Version) or 0
@@ -126,14 +165,21 @@ local function migrateSchema(data)
         end
         v = 4
     end
+    local v5log   -- สรุปขั้น v5 (Load เอาไป print + toast) · nil = ขั้น v5 ไม่ได้รัน
+    if v < 5 then   -- dl-034 (CEO 11 ต.ค. 2026): ใบ Blueprint → Learned · ล้าง Blueprints + คีย์ blueprint: · Learned เดิมคงไว้ทุกคีย์
+        local learned, dropped, zones = migrateV5(data)
+        v5log = { learned = learned, dropped = dropped, zones = zones }
+        v = 5
+    end
     data.Version = math.max(v, SCHEMA_VERSION)   -- โปรไฟล์จากบิลด์ใหม่กว่า (v สูงกว่า) คงเลขเดิมไว้ ไม่ถอยหลัง
-    return v4log
+    return v4log, v5log
 end
 
 local PlayerStore = ProfileStore.New("PlayerData_v1", PROFILE_TEMPLATE)
 
 local sessions = {}  -- [player] = profile (session object)
 local datas    = {}  -- [player] = profile.Data
+local pendingNotice = setmetatable({}, { __mode = "k" })  -- [profile.Data] = toast migration v5 ที่รอ SyncCraftBook แรก (CraftBook ยิงแล้วลบ)
 
 function DataService.Get(player)
     return datas[player]
@@ -147,17 +193,23 @@ local function loadFromStore(store, key, player)
     })
 
     if profile == nil then
-        player:Kick("โหลดข้อมูลไม่สำเร็จ กรุณาลองเข้าใหม่")
+        player:Kick("Your data failed to load — please rejoin")
         return nil
     end
 
     profile:AddUserId(player.UserId)   -- GDPR
     profile:Reconcile()                -- เติม field ใหม่ ๆ ที่เพิ่มภายหลัง
-    local v4log = migrateSchema(profile.Data)   -- 🔢 ไต่เวอร์ชันข้อมูล (ต้องอยู่หลัง Reconcile — ไม่งั้น field ใหม่ยังไม่มีให้ดู)
+    local v4log, v5log = migrateSchema(profile.Data)   -- 🔢 ไต่เวอร์ชันข้อมูล (ต้องอยู่หลัง Reconcile — ไม่งั้น field ใหม่ยังไม่มีให้ดู)
     if v4log then   -- 📝 หลักฐานการล้างบนเซิร์ฟเวอร์จริง (QA C11) — หนึ่งบรรทัดต่อผู้เล่นที่เพิ่งไต่ขึ้น v4
         print(("[DataService] migrate v%s→v4 user=%s rooms=%s slots=%s carriedRoom=%s seenRoom=%s duck=%s duckDrop=%s"):format(
             tostring(v4log.from), tostring(player.UserId), tostring(v4log.rooms), tostring(v4log.slots),
             tostring(v4log.carriedRoom), tostring(v4log.seenRoom), tostring(v4log.duck), tostring(v4log.duckDrop)))
+    end
+    if v5log then   -- 📝 dl-034: หนึ่งบรรทัดต่อผู้เล่นที่เพิ่งไต่ขึ้น v5 · มีโซนที่เพิ่งเรียน = toast ครั้งเดียวหลัง SyncCraftBook แรก (ดู CraftBook)
+        print(("[migrate v4→v5] user=%d learned=%d dropped=%d"):format(player.UserId, v5log.learned, v5log.dropped))
+        if v5log.learned > 0 then
+            pendingNotice[profile.Data] = { player = player, msg = ("Blueprints learned from your bag: %s"):format(table.concat(v5log.zones, ", ")) }
+        end
     end
 
     -- 🧪 เทส (Studio เท่านั้น — มี guard IsStudio จึงไม่หลุดเข้าเกมจริง): เติมห้อง SS (grade 8 = เกรดสูงสุด) ในคลังให้พอเทส L1-L5 (สูงสุด 66 ช่อง)
@@ -175,12 +227,14 @@ local function loadFromStore(store, key, player)
             local k = g .. "_StandardRoom1"
             if (data.RoomItems[k] or 0) < 1 then data.RoomItems[k] = 1 end
         end
+        -- 🧪 Inventory v2 S7: ห้องเกิน 99 ให้เทสกองแตกช่อง (99 + 51) · Studio เท่านั้น
+        if (data.RoomItems["1_StandardRoom1"] or 0) < 150 then data.RoomItems["1_StandardRoom1"] = 150 end
     end
 
     profile.OnSessionEnd:Connect(function()
         datas[player] = nil
         sessions[player] = nil
-        player:Kick("เซสชันข้อมูลสิ้นสุด (อาจถูกเปิดจากที่อื่น)")
+        player:Kick("Your data session ended — it may have been opened somewhere else")
     end)
 
     if player.Parent == Players then
@@ -219,9 +273,8 @@ function DataService.Init()
     end)
 end
 
--- 📘 Blueprint (M4 · CEO C2/W1 · PLAN_FINAL_v2 §3.4/§5.2) — ทำงานบน profile.Data ตรงๆ ไม่ yield · ผู้เรียก (CraftService/MaterialService/Discard) ส่ง Sync เอง
---    bpId ต้องอยู่ใน BlueprintDefs.ById (มีแต่ bp_zone_* 9 ใบ) ไม่งั้น BAD_ARGS และไม่แตะโปรไฟล์ · Blueprints เหลือ 0 = ลบคีย์ (ใบหายจากคลัง)
-local BlueprintDefs = require(RS.Modules.BlueprintDefs)
+-- 📘 Blueprint (M4 · Inventory v2 S3) — ทำงานบน profile.Data ตรงๆ ไม่ yield · ผู้เรียก (MaterialService.harvest / DebugCommands) ส่ง Notify + Sync เอง
+--    bpId ต้องอยู่ใน BlueprintDefs.ById (มีแต่ bp_zone_* 9 ใบ) ไม่งั้นไม่แตะโปรไฟล์ · S3: เก็บใบ = เรียน (LearnBlueprint) ไม่มีใบค้างใน Blueprints อีก
 local function validBp(data, bpId)
     return type(data) == "table" and type(bpId) == "string" and BlueprintDefs.ById[bpId] ~= nil
 end
@@ -232,48 +285,55 @@ function DataService.BlueprintCount(data, bpId)   -- ใบที่ถือแ
     if not validBp(data, bpId) or type(data.Blueprints) ~= "table" then return 0 end
     return tonumber(data.Blueprints[bpId]) or 0
 end
-function DataService.AddBlueprint(data, bpId, n)   -- ดรอป/givebp: +n ใบ (n จำนวนเต็ม ≥1 ค่าเริ่ม 1) → ok, จำนวนใหม่ | false, code
-    n = n == nil and 1 or tonumber(n)
-    if not validBp(data, bpId) or not n or n < 1 or n % 1 ~= 0 then return false, "BAD_ARGS" end
-    if type(data.Blueprints) ~= "table" then data.Blueprints = {} end
-    data.Blueprints[bpId] = DataService.BlueprintCount(data, bpId) + n
-    return true, data.Blueprints[bpId]
-end
-function DataService.UseBlueprint(data, bpId)   -- §5.2 ข้อ 2-5: หัก 1 ใบ + Learned=true ในบล็อกเดียว · เรียนแล้ว = ALREADY_LEARNED ใบไม่หัก
-    if not validBp(data, bpId) then return false, "BAD_ARGS" end
-    local have = DataService.BlueprintCount(data, bpId)
-    if have < 1 then return false, "NO_BLUEPRINT" end
+function DataService.LearnBlueprint(data, bpId)   -- 📘 Inventory v2 S3: เก็บใบ = เรียนทันที ไม่เข้ากระเป๋า → true,"LEARNED" | false,"ALREADY_LEARNED" (ไม่เขียนอะไร) | false,"BAD_BP"
+    if not validBp(data, bpId) then return false, "BAD_BP" end
     if DataService.HasLearned(data, bpId) then return false, "ALREADY_LEARNED" end
     if type(data.Learned) ~= "table" then data.Learned = {} end
-    data.Blueprints[bpId] = have > 1 and have - 1 or nil
     data.Learned[bpId] = true
-    return true, "OK"
+    return true, "LEARNED"
 end
-function DataService.DiscardBlueprint(data, bpId, n)   -- ทิ้งใบ (cat "blueprint"): −n ใบ ไม่เกินที่มี · Learned ไม่แตะ
-    n = n == nil and 1 or tonumber(n)
-    if not validBp(data, bpId) or not n or n < 1 or n % 1 ~= 0 then return false, "BAD_ARGS" end
-    local have = DataService.BlueprintCount(data, bpId)
-    if have < 1 then return false, "NO_BLUEPRINT" end
-    local left = have - math.min(n, have)
-    data.Blueprints[bpId] = left > 0 and left or nil
-    return true, left
+function DataService.LearnNotice(bpId, code)   -- toast 2 บรรทัด + kind (CEO 11 ต.ค. §2 ข้อ 1–2) ชุดเดียวให้ harvest และ /givebp · code อื่น/bpId มั่ว = nil
+    local bp = BlueprintDefs.ById[bpId]
+    if not bp then return nil end
+    if code == "LEARNED" then
+        return string.format("Blueprint learned: %s Zone\nYou can now craft %s Zone rooms at the Craft Table.", bp.zone, bp.zone), "bp_learned"
+    elseif code == "ALREADY_LEARNED" then
+        return string.format("Already learned: %s Zone\nYou already know this zone — no item was added.", bp.zone), "bp_known"
+    end
+    return nil
 end
-function DataService.CraftBook(data)   -- payload SyncCraftBook { learned={[bpId]=true}, blueprints={[bpId]=n} } · สำเนาใหม่ ไม่ชี้ตารางโปรไฟล์
+function DataService.AddBlueprint(data, bpId)   -- shim (S3): เดิม +n ใบเข้า Blueprints · ตอนนี้ = LearnBlueprint (n ไม่มีผล ไม่เขียน Blueprints)
+    return DataService.LearnBlueprint(data, bpId)
+end
+function DataService.UseBlueprint(data, bpId)   -- shim (S3): ไม่มีใบให้ใช้แล้ว · ไม่หัก ไม่เขียนอะไร
+    if not validBp(data, bpId) then return false, "BAD_ARGS" end
+    if DataService.HasLearned(data, bpId) then return false, "ALREADY_LEARNED" end
+    return false, "NO_BLUEPRINT"
+end
+function DataService.DiscardBlueprint(data, bpId)   -- shim (S3): ไม่มีใบในกระเป๋าให้ทิ้ง · ไม่แตะโปรไฟล์
+    if not validBp(data, bpId) then return false, "BAD_ARGS" end
+    return false, "NO_BLUEPRINT"
+end
+function DataService.CraftBook(data)   -- payload SyncCraftBook { learned={[bpId]=true}, blueprints={} } · blueprints ว่างเสมอ (คงคีย์ไว้ 1 รอบให้ client เก่า) · สำเนาใหม่ ไม่ชี้ตารางโปรไฟล์
     local book = { learned = {}, blueprints = {} }
     if type(data) ~= "table" then return book end
+    local notice = pendingNotice[data]
+    if notice then   -- dl-034: toast migration v5 ครั้งเดียว · defer ให้ออกหลัง SyncCraftBook:FireClient ที่ผู้เรียกกำลังยิง payload นี้
+        pendingNotice[data] = nil
+        task.defer(function()
+            local Notify = RS.Remotes:FindFirstChild("Notify")
+            if Notify and notice.player.Parent == Players then Notify:FireClient(notice.player, notice.msg, "bp_learned") end
+        end)
+    end
     for id, v in pairs(type(data.Learned) == "table" and data.Learned or {}) do
         if v == true and BlueprintDefs.ById[id] then book.learned[id] = true end
-    end
-    for id, c in pairs(type(data.Blueprints) == "table" and data.Blueprints or {}) do
-        c = tonumber(c) or 0
-        if c >= 1 and BlueprintDefs.ById[id] then book.blueprints[id] = c end
     end
     return book
 end
 
 -- 🧪 test seam (QA Seam-A · การ์ด ③): ให้เทสเรียก migrate + template บน store ปลอม `ProfileStore.New("QA_V4_*", Template).Mock`
 --    อ่านอย่างเดียว ห้ามแก้ Template จากข้างนอก · ไม่มีผลกับเกม (ไม่มีโค้ดเกมเรียก)
-DataService._QA = { Template = PROFILE_TEMPLATE, Migrate = migrateSchema, SchemaVersion = SCHEMA_VERSION }
+DataService._QA = { Template = PROFILE_TEMPLATE, Migrate = migrateSchema, MigrateV5 = migrateV5, SchemaVersion = SCHEMA_VERSION }
 -- 🧪 Seam-B (QA): โหลดโปรไฟล์ผ่านเส้นทาง Load จริง (StartSession→Reconcile→migrate→handout) บน store ที่เทสส่งมา (`store.Mock`)
 --    มีเฉพาะใน Studio และเช็ค IsStudio ซ้ำตอนเรียก ⇒ เกมจริงไม่มีทางเรียกได้
 if game:GetService("RunService"):IsStudio() then

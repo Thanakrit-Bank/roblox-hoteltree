@@ -303,14 +303,14 @@ end)
 
 local function showBag()
     local lv = state.BagLevel or 1
-    if state.NextCost then
-        -- ♾️ (2026-10-01) ช่องกระเป๋าไม่จำกัดแล้ว — อัปเกรดเพิ่มแค่ Stack limit (เดิมโชว์ Bag slots %d → %d)
-        bagBody.Text = string.format("Bag Lv.%d → Lv.%d\n\nStack limit  %d → %d\nBag slots     Unlimited\n\nCost: $%s",
-            lv, lv + 1, state.BagCap, state.NextCap,
+    if state.NextCost and state.NextUnits then
+        -- 🎒 (2026-10-12 S10) กระเป๋านับความจุเป็น units — เพดานต่อชนิด (BagCap) ไม่โชว์ในหน้านี้แล้ว
+        bagBody.Text = string.format("Bag Lv.%d → Lv.%d\n\nCapacity  %d → %d units\n\nCost: $%s",
+            lv, lv + 1, state.BagUnits or 0, state.NextUnits,
             NumberFormat.Abbreviate(state.NextCost))
         bagYes.Visible = true
     else
-        bagBody.Text = string.format("Bag is at max level (Lv.%d)\n\nStack limit %d · unlimited slots", lv, state.BagCap)
+        bagBody.Text = string.format("Bag is at max level (Lv.%d)\n\nCapacity %d units", lv, state.BagUnits or 0)
         bagYes.Visible = false
     end
     bagPop.Visible = true
@@ -324,6 +324,10 @@ SyncShop.OnClientEvent:Connect(function(t)
         return
     end
     for k, v in pairs(t) do state[k] = v end
+    -- 🎒 ที่ Lv สูงสุด server ส่ง NextUnits/NextCost เป็น nil ซึ่ง pairs ข้ามไป — ตั้งตรงๆ กันค่าของเลเวลก่อนค้าง
+    if t.BagLevel ~= nil then
+        state.BagUnits, state.NextUnits, state.NextCost = t.BagUnits, t.NextUnits, t.NextCost
+    end
     refresh()
     if bagPop.Visible then showBag() end
 end)

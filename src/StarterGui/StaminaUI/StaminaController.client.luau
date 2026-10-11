@@ -106,7 +106,7 @@ local function onSprintAction(_, state)
 end
 
 CAS:BindAction("Sprint", onSprintAction, true, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3)
-CAS:SetTitle("Sprint", "วิ่ง")
+CAS:SetTitle("Sprint", "Sprint")
 local touchBtn = CAS:GetButton("Sprint")
 if touchBtn then
     touchBtn.Position = UDim2.new(1, -130, 1, -160)

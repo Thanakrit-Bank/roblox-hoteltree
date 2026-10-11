@@ -52,6 +52,26 @@ function ShopService.SlotCap(profile)
     return math.huge
 end
 
+-- 🎒 (2026-10-11 · Inventory v2 dl-041) ความจุแท็บ Items นับเป็นยูนิต: 1 ชิ้น = 1 ยูนิต
+--    ใช้ = Σ Inventory (วัตถุดิบ + Core) + Σ ShopItems · ไม่นับ RoomItems / Blueprints / Learned
+function ShopService.ItemUnits(profile): number
+    local used = 0
+    if not profile then return used end
+    for _, n in pairs(profile.Inventory or {}) do used += math.max(0, tonumber(n) or 0) end
+    for _, n in pairs(profile.ShopItems or {}) do used += math.max(0, tonumber(n) or 0) end
+    return used
+end
+
+function ShopService.ItemCap(profile): number
+    local info = ShopService.BagInfo(profile)
+    return (info and info.units) or Config.BagLevels[1].units or 100
+end
+
+-- ถือเกินความจุอยู่แล้ว (grandfather) = 0 ไม่ติดลบ · ของเดิมไม่ถูกลบ แค่เก็บเพิ่มไม่ได้
+function ShopService.FreeUnits(profile): number
+    return math.max(0, ShopService.ItemCap(profile) - ShopService.ItemUnits(profile))
+end
+
 function ShopService.PushSync(player)
     local profile = DataService.Get(player); if not profile then return end
     local info, lv = ShopService.BagInfo(profile)
@@ -61,10 +81,12 @@ function ShopService.PushSync(player)
         Items    = profile.ShopItems or {},
         BagLevel = lv,
         BagCap   = info.cap,
+        BagUnits = info.units,
         BagSlots = info.slots,
         NextCost = nxt and nxt.cost or nil,
         NextCap  = nxt and nxt.cap or nil,
         NextSlots= nxt and nxt.slots or nil,
+        NextUnits= nxt and nxt.units or nil,
         OffHand  = profile.OffHand or false,   -- 🤚 ไอเทมในมือซ้าย (false = ว่าง — ส่ง nil ผ่าน remote ไม่ได้)
     })
 end
@@ -79,6 +101,11 @@ local function buy(player, itemId)
     local stackMax = math.min(def.stack or 1, ShopService.StackCap(profile))
     if have >= stackMax then
         notify(player, string.format("You already have the max %s (%d)", def.name, stackMax))
+        return
+    end
+    -- 🎒 (Inventory v2 S2) ไอเทมร้านนับเป็นยูนิตในแท็บ Items — เต็มแล้วไม่ขาย และเช็คก่อนหักเงินเสมอ
+    if ShopService.FreeUnits(profile) < 1 then
+        notify(player, string.format("Bag full (%d/%d) — upgrade your bag", ShopService.ItemUnits(profile), ShopService.ItemCap(profile)))
         return
     end
     if (profile.Cash or 0) < def.price then
@@ -172,7 +199,7 @@ local function upgradeBag(player)
     EconomyService.PushSync(player)
     ShopService.PushSync(player)
     ToolService.Refresh(player)
-    notify(player, string.format("🎒 Bag upgraded to Lv.%d — stack %d", lv + 1, nxt.cap))   -- ♾️ ช่องไม่จำกัดแล้ว (2026-10-01)
+    notify(player, string.format("🎒 Bag upgraded to Lv.%d — capacity %d units", lv + 1, nxt.units))
 end
 
 -- ---------- effect ของไอเทมที่ "ถือไว้" ----------

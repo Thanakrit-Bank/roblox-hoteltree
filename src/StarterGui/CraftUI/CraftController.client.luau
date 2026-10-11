@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 
 local WAIT = 10
 local function waitFor(parent, name)
@@ -32,6 +33,15 @@ local CoreTierDefs = require(CoreTierDefsM)
 local RoomDesignDefs = require(RoomDesignDefsM)
 local MaterialDefs = require(MaterialDefsM)
 local NumberFormat = require(NumberFormatM)
+-- S9: ArchiveView (S6) = หน้า Archive ตัวเดียวกับกระเป๋า · ไม่มี/require พัง ⇒ ซ่อนปุ่ม Archive แต่โต๊ะคราฟยังใช้ได้
+local ArchiveView = nil
+do
+    local m = waitFor(Modules, "ArchiveView")
+    if m then
+        local ok, mod = pcall(require, m)
+        if ok then ArchiveView = mod else warn("[CraftController] require ArchiveView ไม่ผ่าน: " .. tostring(mod)) end
+    end
+end
 local UILifecycle = nil
 do
     local m = Modules:FindFirstChild("UILifecycle")
@@ -87,6 +97,18 @@ closeBtn.Name="Close"; closeBtn.AnchorPoint=Vector2.new(1,0); closeBtn.Position=
 closeBtn.Font=Enum.Font.GothamBold; closeBtn.Text="X"; closeBtn.TextScaled=true; closeBtn.TextColor3=Color3.new(1,1,1)
 closeBtn.BackgroundColor3=Color3.fromRGB(180,60,60); closeBtn.BorderSizePixel=0; closeBtn.Parent=panel
 do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,8); c.Parent=closeBtn end
+
+-- S9: ปุ่ม Archive บนหัว (desktop = ระหว่างชื่อกับ X · มือถือ = เต็มความกว้างใต้หัว — จัดใน applyLayout ก้อน B2)
+local archBtn = Instance.new("TextButton")
+archBtn.Name="Arch"; archBtn.AnchorPoint=Vector2.new(1,0); archBtn.Position=UDim2.new(1,-36,0,0); archBtn.Size=UDim2.fromOffset(196,28)
+archBtn.Font=Enum.Font.GothamBold; archBtn.TextScaled=true; archBtn.TextColor3=Color3.new(1,1,1); archBtn.AutoButtonColor=true
+archBtn.BackgroundColor3=Color3.fromRGB(90,70,150); archBtn.BorderSizePixel=0; archBtn.Visible=(ArchiveView ~= nil); archBtn.Parent=panel
+do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,8); c.Parent=archBtn
+   local cc=Instance.new("UITextSizeConstraint"); cc.MaxTextSize=14; cc.Parent=archBtn end
+local function setArchCount(n, total)
+    archBtn.Text = ("📚 Open Archive (%d / %d)"):format(tonumber(n) or 0, tonumber(total) or 0)
+end
+setArchCount(0, 0)
 
 -- แถบแท็บ Rooms / Items (ปุ่มแค่สลับหน้า — ผูกคลิกใน B2)
 local tabBar = Instance.new("Frame")
@@ -145,6 +167,55 @@ local function closePanel()
     for _, f in ipairs(closeHooks) do task.spawn(f) end
 end
 closeBtn.MouseButton1Click:Connect(closePanel)
+
+-- S9: มือถือ = ViewportSize.X < 700 (เกณฑ์เดียวกับ ArchiveView · Studio ทดสอบได้ด้วย attribute __TestViewportX บน CraftUI)
+local MOBILE_W = 700
+local function applyLayout()
+    local cam = workspace.CurrentCamera
+    local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+    local testX = RunService:IsStudio() and tonumber(gui:GetAttribute("__TestViewportX")) or nil
+    if testX and testX > 0 then vp = Vector2.new(testX, vp.Y) end
+    local mobile = vp.X < MOBILE_W
+    local shift = (mobile and archBtn.Visible) and 36 or 0   -- มือถือ: ปุ่ม Archive กินแถวใต้หัว ⇒ ดันแท็บ/หน้าลง + ขยาย panel เท่ากัน
+    if not archBtn.Visible or mobile then
+        header.Size = UDim2.new(1,-36,0,28)
+        archBtn.AnchorPoint = Vector2.new(0,0); archBtn.Position = UDim2.fromOffset(0,36); archBtn.Size = UDim2.new(1,0,0,28)
+    else
+        header.Size = UDim2.new(1,-240,0,28)
+        archBtn.AnchorPoint = Vector2.new(1,0); archBtn.Position = UDim2.new(1,-36,0,0); archBtn.Size = UDim2.fromOffset(196,28)
+    end
+    panel.Size = UDim2.fromOffset(420, 460 + shift)
+    tabBar.Position = UDim2.fromOffset(0, 36 + shift)
+    pages.Position = UDim2.fromOffset(0, 74 + shift); pages.Size = UDim2.new(1,0,1,-(74 + shift))
+end
+local camConn = nil
+local function bindCamera()
+    if camConn then camConn:Disconnect(); camConn = nil end
+    local cam = workspace.CurrentCamera
+    if cam then camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(applyLayout) end
+    applyLayout()
+end
+local camSwapConn = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+gui:GetAttributeChangedSignal("__TestViewportX"):Connect(applyLayout)
+bindCamera()
+
+-- คลิก: ซ่อนโต๊ะคราฟ → เปิด Archive · Back บน Archive เรียก openPanel คืน
+archBtn.MouseButton1Click:Connect(function()
+    if not ArchiveView then return end
+    closePanel()
+    ArchiveView.Open("CraftTable", openPanel)
+end)
+-- ตัวนับ: ค่าแรกจาก Count() แล้วตาม Changed (ยิงหลังทุก SyncCraftBook)
+local archConn = nil
+if ArchiveView then
+    setArchCount(ArchiveView.Count())
+    archConn = ArchiveView.Changed.Event:Connect(setArchCount)
+end
+gui.Destroying:Connect(function()
+    if archConn then archConn:Disconnect() end
+    if camConn then camConn:Disconnect() end
+    camSwapConn:Disconnect()
+end)
 -- ตาย/เกิดใหม่ = ปิดเอง (เหมือนตัวเดิม)
 if UILifecycle then UILifecycle.bindClose(closePanel) end
 setTab(curTab)
@@ -188,13 +259,13 @@ local function refreshZones()
     for _, z in ipairs(ZONES) do
         local b = zoneBtns[z]
         if learned == nil then
-            b.Text = "กำลังโหลด…"; b.Active = false; b.AutoButtonColor = false
+            b.Text = "Loading…"; b.Active = false; b.AutoButtonColor = false
             b.BackgroundColor3 = COL.gray; b.TextTransparency = 0.4
         elseif zoneUnlocked(z) then
-            b.Text = zoneKey(z); b.Active = true; b.AutoButtonColor = true; b.TextTransparency = 0
+            b.Text = zoneKey(z) .. " Zone"; b.Active = true; b.AutoButtonColor = true; b.TextTransparency = 0
             b.BackgroundColor3 = (selZone == z) and COL.green or COL.card
         else
-            b.Text = "🔒 " .. zoneKey(z); b.Active = false; b.AutoButtonColor = false
+            b.Text = "🔒 " .. zoneKey(z) .. " Zone"; b.Active = false; b.AutoButtonColor = false
             b.BackgroundColor3 = COL.gray; b.TextTransparency = 0.4
         end
     end
@@ -262,7 +333,8 @@ end)
 -- ===== ก้อน D1: ปุ่ม Core ตาม CoreTierDefs + ราคา (RecipeDefs.CashFor) + ช่องวัตถุดิบ (ไม่มี remote ในก้อนนี้) =====
 -- Core อยู่ใน profile.Inventory คีย์ = CoreTierDefs.Tiers[i].id (แบบเดียวกับ CraftService CORE_ID) ⇒ ไม่พิมพ์ชื่อ Core เอง
 local CORE_ID = {}
-for _, t in ipairs(CoreTierDefs.Tiers) do CORE_ID[t.tier] = t.id end
+local CORE_SRC = {}   -- S9: ชื่อที่ผู้เล่นเห็น = CoreTierDefs.src ("A Core") ตรงกับกระเป๋า
+for _, t in ipairs(CoreTierDefs.Tiers) do CORE_ID[t.tier] = t.id; CORE_SRC[t.tier] = t.src end
 local function matName(id)
     local ok, row = pcall(MaterialDefs.Get, id)
     return (ok and type(row) == "table" and row.name) or tostring(id)
@@ -292,12 +364,12 @@ for i = 1, 5 do matSlots[i] = mkCell("TextLabel", matRow, "Slot_"..i, i); matSlo
 -- วาดใหม่: Core (ชื่อจาก id + จำนวนในคลัง) · ราคา · วัตถุดิบ มี/ต้องการ (แดง = ไม่พอ)
 local function refreshCost()
     for tier, b in pairs(coreBtns) do
-        b.Text = (string.gsub(CORE_ID[tier] or tostring(tier), "^Core_", "")) .. " ×" .. have(CORE_ID[tier])
+        b.Text = (CORE_SRC[tier] or tostring(tier)) .. " ×" .. have(CORE_ID[tier])
         b.BackgroundColor3 = (selTier == tier) and COL.green or COL.card
     end
     local recipe = selDesign and RecipeDefs.Get(selDesign)
     local price = recipe and selTier and RecipeDefs.CashFor(selDesign, selTier)
-    priceLbl.Text = "💰 ราคา: " .. (price and NumberFormat.Abbreviate(price) or "—")
+    priceLbl.Text = "💰 Price: " .. (price and NumberFormat.Abbreviate(price) or "—")
     local list = {}
     if recipe then
         for id, q in pairs(recipe.pieces or {}) do table.insert(list, { id = id, q = q }) end
@@ -326,7 +398,7 @@ local function refreshOdds()   -- จำนวนแถวตามที่ Gra
     if not selTier then return end
     for i, o in ipairs(CoreTierDefs.GradeOdds(selTier) or {}) do
         local c = mkCell("TextLabel", oddsRow, "Odds_"..i, i)
-        c.Text = ("เกรด %s · %s%%"):format(tostring(o.grade), string.format("%g", o.p * 100)); table.insert(oddsCells, c)
+        c.Text = ("Grade %s · %s%%"):format(tostring(o.grade), string.format("%g", o.p * 100)); table.insert(oddsCells, c)
     end
 end
 local craftBtn = Instance.new("TextButton")
@@ -336,15 +408,15 @@ do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,10); c.Parent=cra
    local cc=Instance.new("UITextSizeConstraint"); cc.MaxTextSize=18; cc.Parent=craftBtn end
 -- เหตุผลที่กดไม่ได้ (nil = กดได้) · server เช็กซ้ำทุกข้อเสมอ
 local function craftBlock()
-    if busy then return "กำลังคราฟ…" end
-    if not (selDesign and selTier) then return "เลือกห้อง + Core" end
-    if not (selZone and zoneUnlocked(selZone)) then return "🔒 โซนล็อก" end
+    if busy then return "Crafting…" end
+    if not (selDesign and selTier) then return "Pick a room + Core" end
+    if not (selZone and zoneUnlocked(selZone)) then return "🔒 Zone locked" end
     local recipe = RecipeDefs.Get(selDesign)
-    if not recipe or RecipeDefs.IsEnabled(selDesign) == false then return "ห้องนี้ปิดคราฟอยู่" end
-    if have(CORE_ID[selTier]) < (recipe.core or RecipeDefs.CoreQty) then return "ไม่มี Core" end
-    for id, q in pairs(recipe.pieces or {}) do if have(id) < q then return "วัตถุดิบไม่ครบ" end end
+    if not recipe or RecipeDefs.IsEnabled(selDesign) == false then return "This room can't be crafted right now" end
+    if have(CORE_ID[selTier]) < (recipe.core or RecipeDefs.CoreQty) then return "No Core" end
+    for id, q in pairs(recipe.pieces or {}) do if have(id) < q then return "Missing materials" end end
     local price = RecipeDefs.CashFor(selDesign, selTier)
-    if not price or cash < price then return "เงินไม่พอ" end
+    if not price or cash < price then return "Not enough cash" end
     return nil
 end
 local function refreshCraftButton()
@@ -353,7 +425,7 @@ local function refreshCraftButton()
     craftBtn.Active = (why == nil); craftBtn.AutoButtonColor = (why == nil)
     craftBtn.BackgroundColor3 = why and COL.gray or COL.green
     craftBtn.TextTransparency = why and 0.3 or 0
-    craftBtn.Text = why or "🔨 คราฟ"
+    craftBtn.Text = why or "🔨 Craft"
 end
 local function refreshAll() refreshCost(); refreshCraftButton() end
 -- เลือก design: ปุ่มถูกสร้างใหม่ทุกครั้งที่ C2 วาด ⇒ ฟัง ChildAdded/Removed + ผูกคลิกของปุ่มใหม่ (รวบเป็น defer ครั้งเดียว ไม่แก้ก้อน C)
@@ -400,7 +472,7 @@ craftBtn.MouseButton1Click:Connect(function()
     if why ~= nil then refreshCraftButton(); return end
     if not RequestCraftRoom then
         warn("[CraftController] ยังไม่มี RequestCraftRoom — ยิงไม่ได้")
-        flash("ยังไม่พร้อม ลองใหม่", COL.gray, 2); return
+        flash("Not ready — try again", COL.gray, 2); return
     end
     busy = true; reqSeq += 1; pendingReq = reqSeq; busyAt = os.clock()
     local myReq = reqSeq
@@ -409,7 +481,7 @@ craftBtn.MouseButton1Click:Connect(function()
     task.delay(5, function()
         if pendingReq ~= myReq then return end
         releaseBusy()
-        flash("เซิร์ฟเวอร์ไม่ตอบ ลองใหม่", COL.gray, 2)
+        flash("Server didn't respond — try again", COL.gray, 2)
         refreshCost()
     end)
 end)
@@ -417,26 +489,26 @@ end)
 -- ===== ก้อน E2: ตัวฟัง CraftResult (เฉพาะ reqId ของเรา) + ข้อความไทยตาม code =====
 -- code ครบตาม CraftService.RequestCraftRoom สด (slice 7 ขั้น 1) · code ที่ไม่รู้จัก ⇒ fallback
 local CODE_MSG = {
-    BUSY = "กำลังคราฟอยู่ รอสักครู่",
-    THROTTLED = "กดเร็วเกินไป ลองใหม่",
-    DUPLICATE = "คำขอซ้ำ ลองกดใหม่",
-    BAD_ARGS = "ข้อมูลไม่ถูกต้อง เลือกห้อง/Core ใหม่",
-    NOT_READY = "ข้อมูลยังโหลดไม่เสร็จ",
-    TOO_FAR = "ต้องอยู่ที่โต๊ะคราฟในแปลงตัวเอง",
-    NOT_LEARNED = "🔒 ยังไม่ได้เรียน Blueprint โซนนี้",
-    DISABLED = "ห้องนี้ปิดคราฟอยู่",
-    MISSING_ITEMS = "วัตถุดิบไม่ครบ",
-    NO_CORE = "ไม่มี Core",
-    NOT_ENOUGH_CASH = "เงินไม่พอ",
+    BUSY = "Already crafting — please wait",
+    THROTTLED = "Too fast — try again",
+    DUPLICATE = "Duplicate request — try again",
+    BAD_ARGS = "Invalid selection — pick the room/Core again",
+    NOT_READY = "Still loading your data",
+    TOO_FAR = "You must be at the Craft Table on your own plot",
+    NOT_LEARNED = "🔒 You haven't learned this zone's Blueprint yet",
+    DISABLED = "This room can't be crafted right now",
+    MISSING_ITEMS = "Missing materials",
+    NO_CORE = "No Core",
+    NOT_ENOUGH_CASH = "Not enough cash",
 }
 local function failText(r)
     local code = tostring(r.code)
-    local msg = CODE_MSG[code] or ("คราฟไม่สำเร็จ (" .. code .. ")")
+    local msg = CODE_MSG[code] or ("Craft failed (" .. code .. ")")
     if code == "MISSING_ITEMS" and type(r.missing) == "table" then
         local id, q = next(r.missing)
-        if id then msg = msg .. ": " .. matName(id) .. " ขาด " .. tostring(q) end
+        if id then msg = msg .. ": " .. matName(id) .. " short by " .. tostring(q) end
     elseif code == "NOT_ENOUGH_CASH" and tonumber(r.need) then
-        msg = msg .. " (ต้องใช้ " .. NumberFormat.Abbreviate(r.need) .. ")"
+        msg = msg .. " (need " .. NumberFormat.Abbreviate(r.need) .. ")"
     end
     return msg
 end
@@ -447,7 +519,7 @@ local function onCraftResult(r)
         releaseBusy()
         refreshAll()
         if r.ok then
-            local txt = ("✅ ได้ห้องเกรด %s%s · จ่าย 💰%s"):format(tostring(r.grade), r.vip and " ⭐VIP" or "",
+            local txt = ("✅ Crafted Grade %s%s room · paid 💰%s"):format(tostring(r.grade), r.vip and " ⭐VIP" or "",
                 tonumber(r.paid) and NumberFormat.Abbreviate(r.paid) or "—")
             flash(txt, COL.green, 2.5)
         else

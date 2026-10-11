@@ -182,12 +182,18 @@ Config.Pity = { threshold = 40, rareGrades = {"SS"}, bonusPerRoll = 0.05 }
 -- slots = จำนวน "ชนิด" ที่พกติดตัวได้พร้อมกัน (ToolService สร้าง Tool ไม่เกินนี้)
 -- ⚙️ จูนได้อิสระ · ราคาไล่ตามเส้นโค้งอัปเกรดต้นไม้ (250K / 25M / 500M / 10B)
 -- 📦 (2026-10-02 · CEO สั่ง "1.ค ขยายเพดานให้เยอะๆไว้") cap ทุกระดับ = 9999 (เดิม 10/20/40/80/160) · ห้ามใช้ math.huge (string.format "%d") · ราคาอัปเกรดไม่แตะ
+-- 📦 (2026-10-11 · Inventory v2 dl-041/dl-033) units = ความจุรวมของแท็บ Items (1 ชิ้น = 1 ยูนิต) อ่านผ่าน ShopService.ItemCap · cap ต่อชนิดคง 9999 · Lv6–10 = 10B/25B/60B/150B/400B
 Config.BagLevels = {
-    { cap = 9999, slots = 3, cost = 0 },
-    { cap = 9999, slots = 4, cost = 500000 },
-    { cap = 9999, slots = 4, cost = 10000000 },
-    { cap = 9999, slots = 5, cost = 200000000 },
-    { cap = 9999, slots = 5, cost = 4000000000 },
+    { cap = 9999, slots = 3, units = 100,  cost = 0 },
+    { cap = 9999, slots = 4, units = 150,  cost = 500000 },
+    { cap = 9999, slots = 4, units = 200,  cost = 10000000 },
+    { cap = 9999, slots = 5, units = 300,  cost = 200000000 },
+    { cap = 9999, slots = 5, units = 400,  cost = 4000000000 },
+    { cap = 9999, slots = 5, units = 550,  cost = 10000000000 },
+    { cap = 9999, slots = 5, units = 700,  cost = 25000000000 },
+    { cap = 9999, slots = 5, units = 900,  cost = 60000000000 },
+    { cap = 9999, slots = 5, units = 1200, cost = 150000000000 },
+    { cap = 9999, slots = 5, units = 1500, cost = 400000000000 },
 }
 
 -- Sprint / Stamina

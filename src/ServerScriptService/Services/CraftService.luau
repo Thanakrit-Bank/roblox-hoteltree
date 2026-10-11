@@ -166,24 +166,26 @@ local function recycleRoom(player, itemKey)
     local rmDef = modelId and RoomModelDefs.Get(modelId)                    -- VIP ชี้ design เดียวกับแบบปกติ
     local recipe = rmDef and rmDef.pool ~= "pull" and rmDef.design and RecipeDefs.Get(rmDef.design) or nil
     if not (recipe and recipe.total and recipe.total > 0) then return "NOT_RECYCLABLE" end
-    local cap = require(script.Parent.ShopService).StackCap(profile)
+    -- 🎒 (Inventory v2 S2) เช็คที่ว่างก่อนทอยและก่อนลบห้อง — ไม่พอ = BAG_FULL ห้องยังอยู่ครบ (เลิกตรรกะ lost)
+    local ShopService = require(script.Parent.ShopService)
+    local need, free = RecipeDefs.RecycleCount(recipe.total), ShopService.FreeUnits(profile)
+    if free < need then return "BAG_FULL", { need = need, free = free } end
 
     local back, k = CraftRoll.recycle(recycleRng, recipe)                   -- ทอยก่อนเขียน
 
     local left = profile.RoomItems[itemKey] - 1                              -- บล็อกเดียว ไม่มี yield: เอาห้องออกก่อน
     profile.RoomItems[itemKey] = left > 0 and left or nil
-    local got, lost = {}, 0
-    for matId, n in pairs(back) do                                           -- แล้วจ่ายของ (clamp cap เดิม · เกิน = หาย)
-        local cur = profile.Inventory[matId] or 0
-        local new = math.min(cur + n, math.max(cap, cur))
-        lost += cur + n - new
-        if new > cur then got[matId] = new - cur end
-        profile.Inventory[matId] = new > 0 and new or nil
+    local got = {}
+    for matId, n in pairs(back) do                                           -- แล้วจ่ายของ (ผ่านเช็ค FreeUnits แล้ว ⇒ เข้าครบ ไม่มีของหาย)
+        if n > 0 then
+            profile.Inventory[matId] = (profile.Inventory[matId] or 0) + n
+            got[matId] = n
+        end
     end
     if type(profile.CraftStats) == "table" and profile.CraftStats.Recycled ~= nil then
         profile.CraftStats.Recycled += 1
     end
-    return "OK", { profile = profile, refund = got, k = k, lost = lost, name = rmDef.displayName or modelId }
+    return "OK", { profile = profile, refund = got, k = k, name = rmDef.displayName or modelId }
 end
 
 function CraftService.RequestRecycleRoom(player, itemKey)
@@ -202,6 +204,8 @@ function CraftService.RequestRecycleRoom(player, itemKey)
         sendResult(player, { reqId = nil, ok = false, code = code })
         if code == "NOT_RECYCLABLE" then
             Notify:FireClient(player, "This room can't be recycled (roll-only rooms can only be discarded)")
+        elseif code == "BAG_FULL" and extra then
+            Notify:FireClient(player, string.format("Not enough bag space to recycle (need %d, free %d)", extra.need, extra.free))
         elseif code == "BAD_ARGS" and typeof(itemKey) == "string" then
             Notify:FireClient(player, "You don't have this room item")   -- ข้อความเดียวกับ PlotService.RequestPlaceRoom
         end
@@ -220,9 +224,8 @@ function CraftService.RequestRecycleRoom(player, itemKey)
     end
     table.sort(parts)
     Notify:FireClient(player, string.format("Recycled %s — %d%% materials returned", extra.name, math.floor(RecipeDefs.Recycle.rate * 100 + 0.5))
-        .. (#parts > 0 and (": " .. table.concat(parts, ", ")) or "")
-        .. (extra.lost > 0 and string.format(" (%d lost: bag full)", extra.lost) or ""))
-    print(("[Recycle] %s %s k=%d lost=%d"):format(tostring(player.UserId), itemKey, extra.k, extra.lost))
+        .. (#parts > 0 and (": " .. table.concat(parts, ", ")) or ""))
+    print(("[Recycle] %s %s k=%d"):format(tostring(player.UserId), itemKey, extra.k))
     return code
 end
 
@@ -246,42 +249,22 @@ function CraftService.RequestDiscardItem(player, cat, id, amount)
         SyncRoomItems:FireClient(player, profile.RoomItems)
         ToolService.Refresh(player)
         Notify:FireClient(player, "Discarded room item")
-    elseif cat == "blueprint" then   -- M4 หั่น 4: ทิ้งใบ · ตรวจ/หักใน DataService.DiscardBlueprint · ไม่มีใบ/bpId มั่ว = ไม่ทำอะไร
-        local ok = DataService.DiscardBlueprint(profile, id, n)
-        if not ok then return end
-        local r = RS.Remotes:FindFirstChild("SyncCraftBook")
-        if r then r:FireClient(player, DataService.CraftBook(profile)) end
-        Notify:FireClient(player, "Discarded blueprint")
+    elseif cat == "blueprint" then   -- Inventory v2 S3: ใบ Blueprint ไม่อยู่ในกระเป๋าแล้ว (เก็บ = เรียน) ⇒ ไม่มีอะไรให้ทิ้ง · no-op ไม่มี Notify (client เก่ายังส่งมาได้)
+        return
     end
 end
 
--- ──────────── RequestUseBlueprint(player, bpId) — §5.2 / B.4.1 (M4) ────────────
--- เช็ค/หักทั้งหมดอยู่ใน DataService.UseBlueprint (ไม่ yield) · ที่นี่: rate limit + ชนิด arg + ส่งผล + Sync เฉพาะตอนสำเร็จ
+-- ──────────── RequestUseBlueprint(player, bpId) — Inventory v2 S3: no-op ────────────
+-- เก็บใบ = เรียนทันที (MaterialService.harvest → DataService.LearnBlueprint) ⇒ ไม่มีใบให้ใช้ · remote คงไว้ให้ client เก่า: ส่ง SyncCraftBook กลับอย่างเดียว ไม่มี Notify ไม่แตะโปรไฟล์
 local function syncCraftBook(player, data)
     local r = RS.Remotes:FindFirstChild("SyncCraftBook")
     if r and data then r:FireClient(player, DataService.CraftBook(data)) end
 end
 
-function CraftService.RequestUseBlueprint(player, bpId)
-    local code = nil
-    if throttled(player) then code = "THROTTLED"                                            -- 1
-    elseif typeof(bpId) ~= "string" then code = "BAD_ARGS"                                  -- 2 (ById เช็คต่อใน DataService)
-    end
-    local data = not code and DataService.Get(player) or nil
-    if not code and not data then code = "NOT_READY" end
-    if not code then
-        local ok, c = DataService.UseBlueprint(data, bpId)                                  -- 2-5
-        code = ok and "OK" or (c or "BAD_ARGS")
-    end
-    if code ~= "OK" then
-        sendResult(player, { reqId = nil, ok = false, code = code }); return code
-    end
-    syncCraftBook(player, data)                                                             -- 6
-    ToolService.Refresh(player)
-    sendResult(player, { reqId = nil, ok = true, code = "OK" })
-    Notify:FireClient(player, "Blueprint learned! New room designs unlocked")
-    print(("[BPUse] %s %s"):format(tostring(player.UserId), bpId))
-    return code
+function CraftService.RequestUseBlueprint(player, _bpId)
+    if throttled(player) then return "THROTTLED" end
+    syncCraftBook(player, DataService.Get(player))
+    return "NOOP"
 end
 
 function CraftService.OnPlayerReady(player, profile)
