@@ -3,55 +3,41 @@
 คู่มือสำหรับ Claude Code เมื่อทำงานกับโปรเจกต์นี้ อ่านไฟล์นี้ก่อนเริ่มทุกครั้ง
 อ่านคู่กับ `PROJECT_HANDOFF.md` (สถานะงาน + TODO + สรุปรอบล่าสุด)
 
-**อัปเดตล่าสุด: 2026-08-20** — รอบนี้ (08-18→08-20): **ยกเครื่องการเดินลูกค้า + เศรษฐกิจ + ชุดโมเดลห้องใหม่**
+**อัปเดตล่าสุด: 2026-10-11** — ตรวจเทียบเอกสารกับโค้ดใน repo ทั้งหมด (โค้ดล่าสุด = commit `2cdf5f5` · place v3940) แล้วแก้ทุกจุดที่ไม่ตรง
+> ช่วง 08-30 → 10-12 มีงานใหญ่หลายชุดที่เอกสารเดิมไม่ได้บันทึก — สรุปด้านล่าง · รายละเอียดราย commit ดู `git log` (body ของแต่ละ commit ละเอียดมาก)
 
-### 🚶 ระบบเดินลูกค้า — เดินเข้า-ออกห้องผ่านประตูจริง (ไม่มีวาร์ปให้เห็น)
-- **ขาเข้า:** เช็คอิน → `3-walkUp` **เดินตรงไปห้องเลย** (เลิกแวะกิ่งเป็นขั้นบังคับ — เหลือเป็น fallback ตอนติด) → `3c-enter` **`MoveTo` ทะลุบานประตูเข้ากลางห้อง** → `enterRoom` fade (ไม่วาร์ปแล้ว วาร์ปเฉพาะเข้าไม่ถึง >5 studs)
-- **ขาออก:** `exitRoom` **ปรากฏตัวกลางห้อง** (เลิกวาร์ปไปโผล่บนกิ่ง) → **`walkOutOfRoom`** เดินทะลุประตูออกมาหน้าห้อง → ลงทางเดิม (ลิฟต์ / `walkDownReversed`)
-- **ลำต้นทะลุได้:** `applyGuestPathModifiers` ตั้ง `CollisionGroup="TreeSolid"` ให้ **เฉพาะชิ้นชื่อ `ลำต้น`/`ใบไม้`** (ระบุชื่อชัดเจน) · ที่เหลือ reset เป็น `Default`
-  - 🔥 **แก้บั๊กใหญ่ 08-20:** เดิมใช้เงื่อนไข `cls == "OffPath"` ซึ่งกวาด **`แท่นวาปชั้นN` (จุดจอดลิฟต์) + `ฐาน` + Part/Union** เข้าไปด้วย → ลูกค้าวาร์ปขึ้นลิฟต์แล้วยืนไม่ได้ **ตกทันที** (17/31 ครั้งกระจุกที่ Y ของแท่นวาปพอดี) · หลังแก้ **hotspot ลิฟต์ = 0** — memory `fulltest-l1-l5-2026-08-20`
-  - ⚠️ บันได/กิ่ง/ราว/แท่นวาป **ต้องคงชนไว้** · `OffPath` ใช้เป็น pathfinding cost อย่างเดียว **ห้ามผูกกับ collision group อีก**
-- **`AgentRadius=2.0` `AgentHeight=5`** (วัดตัวจริง: กว้าง 3.2-4.2 สูง 5.1-6.0) · **stuck-detect 4 วิ** · **หา path ไม่ได้ = retry ทุก 0.6 วิ ครบครั้งที่ 4 → จางหาย+Destroy** (ทั้งบนต้นไม้/บนพื้น)
-- **WalkSpeed ลูกค้า 12→16** · **`SPAWN_EDGE` 240→180** · **`Config.GuestStayByTree`** ตัวคูณเวลาพักตามระดับต้น {1.0, 1.15, 1.35, 1.6, 1.85}
-- 📈 **occupancy L5: 25.5% → 42%** (in-room fraction 28.7% → 48.1%) โดยไม่เพิ่ม NPC — ดู memory `guest-walk-system-2026`
+### 🆕 สิ่งที่เปลี่ยนตั้งแต่ปลาย ส.ค. (อ่านก่อน — ข้อมูลเก่าหลายจุดใช้ไม่ได้แล้ว)
+- 🏅 **ตัดเกรด SSS (2026-10-01)** → เหลือ **8 เกรด F..SS** · `RoomDefs.MaxTier = 10` · profile migration v3 ย้ายทุกอย่างที่เป็นเกรด 9 ลงเป็น 8
+- 🏠 **ห้องพักเปลี่ยนชื่อ + เพิ่มห้องคราฟ 90 แบบ** — ห้องสุ่ม = `StandardRoom1..7` (`pool="pull"`, ชื่อแสดง "Standard Room N") · ห้องโซน 90 ตัว (45 แบบ × ธรรมดา/VIP, `pool="craft"`) **ได้จากการคราฟเท่านั้น** · **มีห้อง VIP แล้ว** (id ลงท้าย `_vip`)
+- 🛠️ **Blueprint Craft (M1-M9, 2026-10-02→06)** — คราฟห้องด้วยวัตถุดิบ ×10 + Item Core ×1 + เงิน · ปลดสูตรด้วย blueprint ราย zone · `RoomCraftDefs` ถูกแทนด้วย `RecipeDefs`/`RoomDesignDefs`/`BlueprintDefs`/`CoreTierDefs`
+- 🌾 **วัตถุดิบ v3 (2026-09-26)** — **เลิกลานดรอปต่อแปลง** → ลานกลางลานเดียว `โซนทดสอบไอเทมดรอปทั้งหมด` (มีปุ่ม HUD วาร์ปไป) · ของดรอป = ชิ้นส่วนจริงของต้น (id = ชื่อ part) · 9 zone
+- ⛏️ **Item Core (OreService, 2026-10-08)** — ขุดหิน `F..SS Stone` ในโซน `โซนทดสอบดรอป Item Core` ได้ `Core_F..Core_SS` (ใช้คราฟ)
+- 🚶 **ระบบเดินลูกค้ารอบ 5-8 (ต.ค.)** — **วาร์ปที่ยอมให้มีได้มีแค่ลิฟต์** · ขาลงเดินย้อนรอยเท้าที่บันทึกตอนขึ้น (`followTrail`) แทน `walkDownReversed` · กันติดแบบใหม่ (ดู §GuestService)
+- 🎲 **แท่นสุ่ม = เสนอ 4 ห้องพร้อมกัน** (`DoRoll4` + ซื้อด้วย `BuyRoomPrompt`) · **`RollUI`/`RequestRoll`/`RequestBuyRoll` ถูกลบแล้ว** · มี **pity** (`Config.Pity`)
+- 🌳 **อัปต้นไม้ = เหยียบแท่น `แท่นเหยียบอัปเกรด` → popup ยืนยัน** (prompt ที่ลำต้นถูกปิด `Enabled=false`)
+- 🎒 **Inventory v2 (2026-10-11)** — 2 แท็บ Rooms / Items + ปุ่ม Archive · กระเป๋า **10 ระดับ** คิดความจุเป็น "ยูนิต" · hotbar ช่องไม่จำกัด (ScrollingFrame)
+- 💰 **`Config.StartingCash = IsStudio and 100B or 1000`** (2026-09-20) — 100B ใช้เฉพาะ Studio · เกมจริงเริ่ม 1,000
+- 🧰 **โมดูลใหม่:** `Remotes` (`Remotes.get` + timeout), `RateLimit` (throttle remote ส่วนกลาง), `UILifecycle` (ปิด panel ตอนตาย/เกิดใหม่), `ArchiveView` (หน้า Archive)
 
-### 💰 เศรษฐกิจ
-- **งบลูกค้าต่อแปลง** แทน cap ต่อชนิด — `Reputation.GuestBudget(rep, roomCount, treeLevel)` ผูกกับจำนวนห้อง+ระดับต้น · `TypeShareCap` กันชนิดเดียวยึดงบ · โหลด 616→480 NPC/เซิร์ฟเวอร์ — memory `guest-budget-2026`
-- **offline income ตาม occupancy จริง** — `estimatedOfflineRate` ใช้ `GuestBudget` ตัวเดียวกับ online (เลิกคิดเรตเต็ม 100%) — memory `offline-income-model`
-- **คู่รักเกิดเป็นคู่** (`spawnPartner=true`) 2 ตัวละคร **นับเป็น 1** ในทุกระบบ — memory `couple-pair-spawn`
+> 🟢 **สถานะ: L1-L5 ทำงานครบ** · ห้องชั้นบนใช้ลิฟต์ (L3+) · ⚠️ **L2 ไม่มีลิฟต์** (ผู้ใช้เลือก "ปล่อยเดินอย่างเดียว")
+> ⚠️ **ค่าเทสค้าง (ลบก่อนปล่อยจริง):** `DevCash_TEMP` (`/money` +500B ให้**ทุกคนในเซิร์ฟเวอร์** — มี guard แล้วแต่ยังทำงานในเกมจริงสำหรับ dev/เจ้าของเกม) · seed ห้องใน `DataService` + `DbgLoad` + แจก `FlyingCarpet` + `DebugCommands` = IsStudio-guard · `Config.TeleportToPlotOnSpawn=false` (มีผลเฉพาะ Studio)
 
-### 🏠 โมเดล/UI
-- **ชุดห้องใหม่ 7 แบบ** `ห้องพักธรรมดา-1..7` แทน `candy_*` 12 ตัว (backup ที่ `ServerStorage.RoomModels_OLD_candy`) · **ประตูทุกบาน `CanCollide=false`** · ⚠️ **ยังไม่มีห้อง VIP** — memory `room-model-set-2026-08`
-- **ถือไอเทม = โมเดลจริง** (weld โมเดลย่อติด Handle ล่องหน + ตัดชิ้นจิ๋ว <0.12) — memory `held-tool-real-model`
-- **`computeDoorAngle` ใช้ทิศที่ชิ้นประตูหันจริง** (ไม่ใช่เวกเตอร์ center→ประตู ที่เพี้ยนกับโมเดลไม่สมมาตร)
-- **ลบ `FACE_OVERRIDE`** (มุมโลกไม่หมุนตาม HotelFaceAngle) → ใช้ **`FACE_ROTATE`** (delta จาก auto) เท่านั้น · L2 15/15 · L3 33/33 — memory `face-override-removed-2026-08`
-- **แก้พนักงานต้อนรับซ้อน** (lock + double-check หลัง yield + Reposition ย้ายแทนสร้างใหม่) — memory `receptionist-duplicate-fix`
-- **`findWs(name)`** ใน PlotService — หาโมเดลใน workspace แบบทนต่อการจัดโฟลเดอร์ (ลูกตรง → ค้นลึก)
-- 🏪 **โมเดลจากโฟลเดอร์ `ตำแหน่งวางโมเดลต่างๆ` → clone ลงทุก plot อัตโนมัติ** (`cloneRef` ใน `Init` เก็บเป็น template → `placeFolderModel` ใน `createPlot`)
-  - 🔄 **โมเดลแท่นสุ่มเปลี่ยนเป็น `จุดสุ่มห้อง` (2026-08-22)** — `cloneRef("จุดสุ่มห้อง") or cloneRef("แท่นสุ่มห้อง")` · **instance ที่วางลง plot ยังชื่อ `แท่นสุ่มห้อง` เหมือนเดิม** จุดอื่นในโค้ด (getOfferPads / RollPrompt / spawn / FindFirstAncestor) จึงไม่ต้องแก้ · ชิ้นข้างใน: `ปุ่มสุ่ม` `แท่นสุ่ม` `แท่นแสดงห้อง 1-4` `ปุ่มอัปเกรด` `คอร์` `ฐาน`
-  - ปัจจุบัน: `จุดสุ่มห้อง`(-126,-166) · `แท่นคราฟไอเทม`(116,-166) · `เเท่นอัปเกรดต้นไม้ 1..5`(78,-78) · `Teleport`(-78,-78) · **`Shop`(-150,-82)** · **`ที่อัปเกรดกระเป๋า`(-139,-108)** · 🌾 **`จุดทดสอบดรอปวัตถุดิบ`(225,-200)** = ลานเก็บวัตถุดิบประจำแปลง (2026-08-23)
-  - ⚠️ **แก้ pivot ของโมเดลในโฟลเดอร์ = ต้องวัด offset ใหม่ทุกครั้ง** (Shop เปลี่ยนจาก -145,-88 → -150,-82 หลังจัด pivot มาไว้กลางโมเดล 2026-08-21)
-  - 🔑 **offset = ตำแหน่งจริงในโฟลเดอร์ เทียบ center ของ union `Plot`** — เพิ่มโมเดลใหม่ให้วัดค่านี้ ไม่ต้องเดา
-  - ⚠️ **`placeFolderModel` ต้องนับ `vis` ตัวเองด้วย ไม่ใช่แค่ `GetDescendants()`** — บางตัวเป็น **BasePart/UnionOperation เดี่ยว** (`ที่อัปเกรดกระเป๋า`) ถ้าวนแต่ descendants จะได้ว่าง → ไม่ align ความสูง **และไม่ถูก anchor → ตกจมใต้แท่น** (เจอจริง 2026-08-21) · การ anchor template ตอน `cloneRef` ก็ต้องเช็ค `IsA("BasePart")` ด้วย
-
-> 🟢 **สถานะ: L1-L5 ทำงานครบ · ค้างนิ่ง 0% · ตกจากจุดจอดลิฟต์ 0** (เหลือตกประปรายจากขอบทางเดิน/NPC ปีนทับกัน — ดู memory `fulltest-l1-l5-2026-08-20`) · ห้องชั้นบนใช้ลิฟต์ · ⚠️ **L2 ไม่มีลิฟต์** (ผู้ใช้เลือก "ปล่อยเดินอย่างเดียว")
-> ⚠️ **ค่าเทสค้าง:** SSS inject + DbgLoad + **`FlyingCarpet` แจกอัตโนมัติ** (IsStudio-guard ปลอดภัยทั้งหมด) · **dev cheat เงิน `/money` ไม่มี guard!** — ดู memory `test-values-to-revert` · ลบก่อนปล่อยจริง
-
-> ☁️ **เมฆลอยสูง 800-1100 studs (สุ่มต่อก้อน) แล้ว** — ผู้เล่นเดินพื้น/บนต้นไม้ (สูงสุด L5 = 430) ไม่ถูกดูดอีก
-> ⇒ **เทสต์ gameplay ได้เลยโดยไม่ต้องปิดเมฆ** (กลไกดูดยังอยู่ในโค้ด แต่จะทำงานเฉพาะถ้าตัวละครขึ้นไปถึงระดับเมฆ)
+> ☁️ **เมฆลอยสูง 800-1100 studs (สุ่มต่อก้อน)** — ผู้เล่นเดินพื้น/บนต้นไม้ (สูงสุด L5 = 430) ไม่ถูกดูด ⇒ เทส gameplay ได้เลยไม่ต้องปิดเมฆ
 
 > 🖥️ **ถ้าเพิ่งย้ายเครื่อง:** อ่าน `PROJECT_HANDOFF.md` §0 ก่อน — มีตารางตรวจว่าไฟล์จากเครื่องเก่ามาครบไหม
 
 ## ภาพรวมโปรเจกต์
 
-เกม Roblox แนว **Tycoon**: `ต้นไม้เก่าเเก่ เเละ โรงเเรม` (ชื่อภายใน "MANAGE tree house")
+เกม Roblox แนว **Tycoon**: `ต้นไม้เก่าเเก่ เเละ โรงเเรม` (ชื่อภายใน "MANAGE tree house") · placeId `136109169657302`
 - ผู้เล่นสร้างโรงแรมบน **ต้นไม้** โดยแต่ละ plot มีต้นไม้ 1 ต้น (มี 8 plots)
 - อัปเกรดต้นไม้ได้ 5 ระดับ (Level 1-5) ยิ่งระดับสูงยิ่งมีช่องวางห้องมาก
-- วางห้องพัก (**7 โมเดล `ห้องพักธรรมดา-1..7`** — ชุด candy 12 ตัวเก่าย้ายไป backup แล้ว) แต่ละห้องมีเกรด (F→SSS) และระดับ (tier)
+- ห้องพักมี 2 แหล่ง: **สุ่มจากแท่นสุ่ม** (`StandardRoom1..7`) และ **คราฟ** (ห้องโซน 90 แบบ รวม VIP) · แต่ละห้องมีเกรด (F→SS, 8 เกรด) และระดับ (tier 1-10)
 - ลูกค้า (NPC) เดินมาเข้าพัก จ่ายเงินตามรายได้ห้อง × ตัวคูณชนิดลูกค้า
-- **ภาษาในเกม: UI ที่แสดง = อังกฤษ** (แปลครบ 2026-08-15) · **คอมเมนต์โค้ด + ชื่อ instance (ที่โค้ดใช้ค้นหา เช่น `ลำต้น` `ใบไม้` `แท่นวาปชั้นN` `แท่นสุ่มห้อง`) = ไทย (ห้ามแตะ)** · 🔑 สร้างข้อความ UI ใหม่ = เขียนอังกฤษ
+- เก็บวัตถุดิบที่ลานกลาง + ขุด Item Core → คราฟห้อง
+- **ภาษาในเกม: UI ที่แสดง = อังกฤษ** · **คอมเมนต์โค้ด + ชื่อ instance (ที่โค้ดใช้ค้นหา เช่น `ลำต้น` `ใบไม้` `แท่นวาปชั้นN` `แท่นสุ่มห้อง`) = ไทย (ห้ามแตะ)** · 🔑 สร้างข้อความ UI ใหม่ = เขียนอังกฤษ
+  - ข้อยกเว้น: โมเดลชุดใหม่ (ห้อง/วัตถุดิบ/ประตู `Door`) ตั้งชื่อเป็นอังกฤษแล้ว — โค้ดค้นทั้งชื่อใหม่และชื่อไทยเดิม (fallback)
 
-พัฒนาผ่าน **Roblox Studio MCP tools** ทั้งหมด (แก้โค้ด/ทดสอบใน Studio โดยตรง)
+พัฒนาผ่าน **Roblox Studio MCP tools** (แก้โค้ด/ทดสอบใน Studio โดยตรง) แล้ว export โค้ดขึ้น git (`src/`, โครงแบบ Rojo)
 
 ---
 
@@ -64,6 +50,7 @@
    - state table ของ GuestService (activeByPlot ฯลฯ) ดู**ว่าง**
    - การอ่าน **instance/workspace** (attributes, `GetBoundingBox`, `Reputation.ComputeFromPlot` ที่อ่าน plot สด) **ทำงานได้ปกติ**
    - ⇒ เทสต์ที่พึ่ง profile/state ให้ทำผ่าน gameplay จริง หรือ workspace attributes ไม่ใช่ผ่าน require
+   - 🧪 ทางลัดใน Studio: `ServerStorage.DebugInvoke` (BindableFunction จาก `DebugCommands`) เรียกคำสั่ง debug ฝั่ง server ได้
 
 3. **Server datamodel context: `Players.LocalPlayer` = nil** → ใช้ `Players:GetPlayers()[1]`
 
@@ -72,9 +59,9 @@
    ```
    actions=[{keyDown F},{wait 1200ms},{keyUp F},{wait 1500ms}]
    ```
-   ⇒ **ไม่ต้องตั้ง `PROFILE_TEMPLATE` ชั่วคราวเพื่อเทสต์อัปเกรดต้นไม้อีกแล้ว** (ยังใช้วิธีนั้นได้ถ้าต้องการข้ามไป L5 ทันที)
+   ⚠️ อัปเกรดต้นไม้ไม่ได้ใช้ prompt แล้ว — ต้องเดินไป**เหยียบ** `แท่นเหยียบอัปเกรด` แล้วกดยืนยันใน popup
 
-5. **console baseline ที่ไม่ใช่ error:** `DataStoreService: StudioAccessToApisNotAllowed` + `[ProfileStore]: Roblox API services unavailable` = ปกติของ Studio (ไม่มี API access)
+5. **console baseline ที่ไม่ใช่ error:** `DataStoreService: StudioAccessToApisNotAllowed` + `[ProfileStore]: Roblox API services unavailable` = ปกติของ Studio (ไม่มี API access) · `[GuestWalk]`/`[GuestTelemetry]` = log telemetry ของลูกค้า (ปกติ — พิมพ์ทุกครั้งที่ลูกค้าจบวงจร)
 
 6. **execute_luau JSON encode fail กับ Color3/CFrame/Instance** → แปลงเป็นสตริงก่อน (`tostring`)
 
@@ -86,7 +73,7 @@
 
 10. **execute_luau `task.wait()` ยาวเกิน ~60 วิ = timeout** → แบ่งเป็นหลายคอลล์ ถ้าต้องส่ง state ข้ามคอลล์ให้เก็บใส่ attribute บน instance (VM แยกกันทุกครั้ง)
 
-10. **วัด FPS ฝั่ง client ผ่าน MCP ไม่ได้** — Studio throttle เป็น 15.0 เป๊ะตอนหน้าต่างไม่ focus (ทดสอบยืนยันแล้ว: เอาเมฆ 1,152 parts + NPC ออกหมดก็ยัง 15.0) ⇒ ใช้ `RunService.Heartbeat` ฝั่ง **server** วัดแทน, ปัญหา FPS ฝั่ง client ต้องให้ผู้ใช้ดูเอง
+11. **วัด FPS ฝั่ง client ผ่าน MCP ไม่ได้** — Studio throttle เป็น 15.0 เป๊ะตอนหน้าต่างไม่ focus (ทดสอบยืนยันแล้ว: เอาเมฆ 1,152 parts + NPC ออกหมดก็ยัง 15.0) ⇒ ใช้ `RunService.Heartbeat` ฝั่ง **server** วัดแทน, ปัญหา FPS ฝั่ง client ต้องให้ผู้ใช้ดูเอง
 
 ---
 
@@ -97,13 +84,14 @@
   Plot = { Slots = {}, UnlockedSlots = Config.StartingSlots, TreeLevel = 1 }
   ```
   แล้ว **ยืนยันด้วย** `script_grep "UnlockedSlots = Config.StartingSlots, TreeLevel = 1"`
-- **`Config.StartingCash = 100000000000` (100B) เป็นเงินของผู้เจ้าของเกมเอง — ห้ามเปลี่ยนเอง** (ผู้ใช้ปรับเป็น 100B เมื่อ 2026-08-07; เปลี่ยนได้เฉพาะเมื่อผู้ใช้สั่งตรงๆ)
+- **`Config.StartingCash = RunService:IsStudio() and 100000000000 or 1000`** — 100B = เงินเทสใน Studio ของเจ้าของเกม · 1,000 = ทุนตั้งตัวผู้เล่นจริง (แยกสองค่า 2026-09-20 หลัง 100B หลุดเข้าเกมจริง) · **ห้ามเปลี่ยนทั้งสองค่าเอง** (เปลี่ยนได้เฉพาะเมื่อผู้ใช้สั่งตรงๆ)
 - **หยุด Play mode** ก่อนแก้ไฟล์ (แก้ไม่ได้ตอน Play — จะขึ้น "Edit datamodel is not available in Play mode")
 - **เตือนผู้ใช้ให้กด Ctrl+S** ทุกครั้งหลังจบงาน (การเปลี่ยนแปลงจาก MCP ต้อง save เอง)
 - 🔄 **เตือน "Update Repo" คู่กับ Ctrl+S ทุกครั้ง** (ผู้ใช้สั่ง 2026-08-23) — โค้ดที่แก้ผ่าน MCP อยู่แค่ในเพลส ต้อง export ขึ้น git ด้วย
-  - repo: **https://github.com/Thanakrit-Bank/roblox-hoteltree** (private) · remote `origin` ตั้งไว้แล้วที่ `E:\Roblox-Project\roblox-hoteltree`
-  - **วิธีอัปเดต (Claude ทำให้ได้เอง ~30 วินาที):** รัน `scripts/export_from_studio.py` เป็น background → `execute_luau` ให้ Studio POST ทุกสคริปต์มาที่ `http://127.0.0.1:34873/write` → ปิดเซิร์ฟเวอร์ → `git add -A && git commit && git push`
+  - repo: **https://github.com/Thanakrit-Bank/roblox-hoteltree** (private)
+  - **วิธีอัปเดต (Claude ทำให้ได้เอง ~30 วินาที):** รัน `scripts/export_from_studio.py [root] [port=34873]` เป็น background → `execute_luau` ให้ Studio POST `{path, source}` ของทุกสคริปต์มาที่ `http://127.0.0.1:34873/write` → ปิดเซิร์ฟเวอร์ → `git add` **เฉพาะไฟล์ที่เนื้อหาเปลี่ยนจริง** (ไฟล์อื่นมักต่างแค่ line ending) → commit → push
   - **ไฟล์เพลส `place/HotelTree.rbxl` (Git LFS)** อัปเดตอัตโนมัติไม่ได้ — ผู้ใช้ต้อง `Ctrl+S` แล้ว `File → Save to File As...` ทับไฟล์เดิมเอง (จำเป็นเฉพาะตอนที่**แก้โมเดล/instance** ไม่ใช่แค่แก้โค้ด)
+  - ⚠️ `ServerStorage._Backup_*` / `*_pre_m*` ในเพลส**ไม่ export** (ไฟล์ backup ใน `src/ServerStorage/` เป็นชุดเก่าที่ export ไว้ก่อนหน้า)
 - หลังแก้โค้ดทุกครั้ง เช็ค `loadstring(script.Source) ~= nil` เพื่อยืนยัน compile ผ่าน
 - **📋 ต้องแสดง "รายการที่ต้องทำในอนาคต" ท้ายทุกคำตอบที่จบงาน** — คู่กับการเตือน Ctrl+S เสมอ
   - อ่าน/อัปเดตรายการจริงที่ `PROJECT_HANDOFF.md` §4 (ที่เดียว เป็น source of truth)
@@ -114,114 +102,141 @@
 
 ## โครงสร้าง / Path สำคัญ
 
+> repo จัดแบบ Rojo (`default.project.json`): `src/ReplicatedStorage/Modules`, `src/ServerScriptService`, `src/ServerStorage` (ทั้งโฟลเดอร์), `src/StarterGui`, `src/StarterPlayer/StarterPlayerScripts`, `src/StarterPack`, `src/Workspace` (สคริปต์มด 3 ตัว) · `.luau` = ModuleScript · `.server.luau` = Script · `.client.luau` = LocalScript
+
 ### ReplicatedStorage/Modules
-`Config`, `RoomDefs`, `RoomModelDefs`, `SlotUpgradeDefs`, `GuestDefs`, `GuestAppearance`, `Economy`, `NumberFormat`, `MaterialDefs`, `Reputation`, `RoomCraftDefs`, `RoomIconBuilder`, **`ShopDefs`**
+- **ข้อมูลเกม:** `Config`, `RoomDefs` (เกรด), `RoomModelDefs` (ทะเบียนโมเดลห้อง), `RoomDesignDefs` (45 แบบห้องคราฟ), `SlotUpgradeDefs`, `GuestDefs`, `GuestAppearance`, `MaterialDefs`, `CoreTierDefs`, `BlueprintDefs`, `RecipeDefs`, `ShopDefs`
+- **สูตร/ตัวช่วย:** `Economy`, `Reputation`, `NumberFormat`, `RoomIconBuilder`, `Remotes` (`Remotes.get(name)` รอ+warn), `RateLimit` (throttle remote ส่วนกลาง), `UILifecycle` (ปิด panel ตอนตาย/เกิดใหม่), `ArchiveView` (หน้า Archive ฝั่ง client)
+- ❌ `RoomCraftDefs` **ถูกลบแล้ว** (เหลือแค่ใน `ServerStorage/_Backup_*`)
 
 ### ServerScriptService
-- `Main` (Script) — require + `.Init()` ทุก service ตามลำดับ
-- `ProfileStore` (ModuleScript) — ระบบเซฟ
-- `Services/` — `DataService`, `PlotService`, `GuestService`, `EconomyService`, `CharacterService`, `MaterialService`, `CraftService`, `ToolService`, `CloudService`, **`ShopService`**
-  - 🏪 **`ShopService`** — ร้านค้า 6 ไอเทม (`ShopDefs`) + กระเป๋า (`Config.BagLevels`) · **ยาถือแล้วคลิกใช้ได้** (`Tool.Activated` → `ShopService.UseItem` · ยิงถึง server เองไม่ต้องมี LocalScript) · `StackCap`/`SlotCap` แทน `MaterialStackCap` คงที่เดิม · `HarvestMultiplier` (โบนัสจอบ/ขวาน เช็คจาก attribute `ShopItemId` บน Tool ที่ถืออยู่) · UI = `StarterGui.ShopUI` · effect ฝั่ง client = `StarterPlayerScripts.ShopEffectsController` — memory `shop-and-bag-system-2026-08-21`
-  - ทุก service เป็น ModuleScript ที่มี `.Init()` (บาง service มี `.OnPlayerReady`)
-  - **`CharacterService`** — fall damage + **safe zone = box ตามแท่น `Plot1..8` (พื้นที่เล่น 500×500)** ไม่ใช่รัศมี (แก้ 2026-08-12): `inOwnSafeZone` เช็ค `|pos-marker|<=Size/2` · ในโซน = ไม่ fall damage + stamina ไม่จำกัด (StaminaController) · fallback รัศมี `SafeZoneRadius` ถ้าหา marker ไม่เจอ — ดู memory `safezone-plot-box`
+- `Main` (Script) — require + `.Init()` ทุก service ตามลำดับ: **Data → Economy → Plot → Character → Material → Craft → Tool → Guest → Cloud → Shop → Ore** (Ore ห่อ `pcall`) · ตอนผู้เล่นเข้า: `AssignPlot` → `OnPlayerReady` ของ Economy/Material/Craft/Tool/Guest/Shop (ห่อ `safe()` ทุกตัว)
+- `ProfileStore` (ModuleScript) — ระบบเซฟ (third-party)
+- `DebugCommands` (Script, **Studio-only** — `return` ทันทีถ้าไม่ใช่ Studio) — `/setcash /givemat /mats /givebp /bpdrop /snap /craft /recycle /bag /fillitems` + `ServerStorage.DebugInvoke` + `_G.DebugCommands`
+- `DevCash_TEMP` (Script) — ⚠️ `/money` +500B ให้ผู้เล่น**ทุกคน** · guard = Studio หรือ `DEV_IDS` หรือ `game.CreatorId` · **ยังทำงานในเกมจริง → ลบก่อนปล่อย**
+- `Services/` — `DataService`, `PlotService`, `GuestService`, `EconomyService`, `CharacterService`, `MaterialService`, `OreService`, `CraftService`, `CraftRoll`, `ToolService`, `CloudService`, `ShopService`
+  - ทุก service เป็น ModuleScript ที่มี `.Init()` (บาง service มี `.OnPlayerReady`) · `CraftRoll` = ตัวสุ่มผลคราฟล้วน (ไม่มี Init)
+  - 🏪 **`ShopService`** — ร้านค้า (`ShopDefs`) + กระเป๋า (`Config.BagLevels`) · **ยาถือแล้วคลิกใช้ได้** (`Tool.Activated` → `ShopService.UseItem`) · `StackCap` (= `BagLevels[].cap` = 9999) · **`SlotCap = math.huge`** (ช่องพกไม่จำกัด — ฟิลด์ `slots` ไม่ถูกใช้แล้ว) · **`ItemUnits/ItemCap/FreeUnits`** = ความจุแท็บ Items เป็นยูนิต (วัตถุดิบ+ไอเทมร้าน · ไม่นับห้อง) · `HarvestMultiplier` (จอบ/ขวาน ถือมือขวาหรือ off-hand ก็ได้) · ShopSync โดน rate-limit จะส่งซ้ำให้ 1 ครั้งหลัง 1 วิ · UI = `StarterGui.ShopUI` · effect ฝั่ง client = `StarterPlayerScripts.ShopEffectsController`
+  - **`CharacterService`** — fall damage + **safe zone = box ตามแท่น `Plot1..8`** (`|pos-marker|<=Size/2`) · ในโซน = ไม่ fall damage + stamina ไม่จำกัด · fallback รัศมี `SafeZoneRadius` (270) ถ้าหา marker ไม่เจอ
 
-### ServerStorage/PlotModels
-`Hotel Tree Level 1` .. `Hotel Tree Level 5` — **template** ต้นไม้ (โคลนไปสร้าง plot)
+### ServerStorage
+- `PlotModels/Hotel Tree Level 1..5` — **template** ต้นไม้ (โคลนไปสร้าง plot)
+- `Animations.OffHandHold` (ท่าถือมือซ้าย), `ItemDropModels` (เทมเพลตของดรอป — สร้างตอน Init), backup ต่างๆ (`_Backup_*`, `RoomModels_OLD_candy`)
+- `RoomPlaceHandler` (LocalScript เก็บไว้เฉยๆ)
 
 ### workspace
 - `Hotel Tree Level 1..5` — **โมเดลต้นฉบับที่ผู้ใช้อัปเดตเอง** (ต้อง re-sync เข้า ServerStorage เมื่อผู้ใช้แก้)
-- **`พื้นที่เล่น` (Model)** — โซนผู้เล่น + แท่น `Plot1..8` (Union 500×500, solid) = ตำแหน่งวาง Hotel Tree · `PlotService.Init` อ่านตำแหน่ง XZ + ผิวบนของแท่นมาวางต้น (ไม่ใช่แถว PlotSpacing เดิม) · **โรงแรมหันหน้า (แท่นสุ่ม+โต๊ะคราฟ) เข้าหากลางแมพ** (centroid ของ Plot1-8) **snap 90°** (4 ทิศหลัก แบบห้องพัก) ผ่าน `HotelFaceAngle` attr (rebuild/upgrade ใช้ซ้ำ) · SpawnLocation อยู่กลางโซน (2026-08-02)
-- `Plots` — สร้างตอน **runtime** โดย `PlotService` (ไม่มีใน Edit mode)
-- `Clouds` — folder เมฆ (สร้างโดย CloudService ตอน Init)
+- **`พื้นที่เล่น` (Model)** — แท่น `Plot1..8` (Union 500×500) = ตำแหน่งวาง Hotel Tree · `PlotService.Init` อ่าน XZ + ผิวบน · **โรงแรมหันหน้าเข้ากลางแมพ** (centroid ของ Plot1-8) **snap 90°** ผ่าน `HotelFaceAngle` attr
+- **`Hotel Room`** — ต้นฉบับห้องทั้งหมด: `"Pull Room"` (StandardRoom1..7 · fallback ชื่อเก่า `"Standard Room"`) · `"Craft Room".<zone>.Room|"VIP Room".<src>` (ห้องโซน 90 ตัว)
+- **`Hotel Material`** — `"Base Drop"/<zone>` (ต้นเก็บวัตถุดิบ) · `"Item Drop"/<zone>` (ชิ้นส่วนที่ดรอป) · `"Core Material"."Stone Core"` (หิน F..SS Stone)
+- **`โซนทดสอบไอเทมดรอปทั้งหมด`** (Part 200×200) — **ลานเก็บวัตถุดิบกลางลานเดียวของทั้งเกม** · **`โซนทดสอบดรอป Item Core`** — โซนหิน Item Core
+- **`ตำแหน่งวางโมเดลต่างๆ`** — โมเดลต้นแบบที่ clone ลงทุก plot (ดู §PlotService)
+- `Plots` — สร้างตอน **runtime** โดย `PlotService` (ไม่มีใน Edit mode) · `Clouds` — สร้างโดย CloudService
 
-### ReplicatedStorage/RoomModels
-**7 โมเดล: `ห้องพักธรรมดา-1` .. `ห้องพักธรรมดา-7`** (เปลี่ยน 2026-08-15 · id ใน `RoomModelDefs` = ชื่อ instance เป๊ะ)
-- ต้นฉบับที่ผู้ใช้แก้ = `workspace["ห้องพักธรรมดาสำหรับสุ่ม"]` · ชุดเก่า candy 12 ตัว backup ที่ **`ServerStorage.RoomModels_OLD_candy`**
-- ชิ้นในโมเดล (โค้ดใช้ค้นหา): **`ประตู`** (หาทิศประตู + ทะลุได้) · `ห้อง` `กำแพง` `หน้าต่าง` `ระเบียง` `ไฟ` `ต้นไม้ใหญ่/เล็ก` `พุ่มไม้` `ดอกไม้` ฯลฯ
-- ⚠️ **ยังไม่มีห้อง VIP** (`padIsVip` เช็ค id ลงท้าย `_vip`) → Celebrity ไม่ spawn, VIP/Premium ต้องเจรจา
+### ReplicatedStorage/RoomModels (เติมตอน runtime โดย `PlotService.syncRoomModels`)
+- **ห้องสุ่ม 7 ตัว `StandardRoom1..7`** (`pool="pull"`, displayName "Standard Room N") — migration v2 แปลงชื่อเดิม `ห้องพักธรรมดา-N` ให้แล้ว
+- **ห้องคราฟ 90 ตัว** สร้างจาก `RoomDesignDefs` (45 แบบ = 9 zone × 5 ต้น · ธรรมดา + VIP) · id = `<Zone>_<Tree>` / `<Zone>_<Tree>_vip` (เช่น `Sweet_CandyTree_vip`) · `pool="craft"` · `RoomModelDefs.ByDesign[designId] = {normal, vip}`
+- `RoomModelDefs.RandomId(filter)` — แท่นสุ่มเรียก `{pool="pull"}` เสมอ ⇒ ห้องโซนได้จากคราฟเท่านั้น · `FindModel(id)` fallback: `RS.RoomModels` → `Hotel Room."Craft Room"...` / `"Pull Room"`
+- ชิ้นในโมเดลที่โค้ดค้นหา: **ประตู** = `DOOR_CANDIDATE_NAMES = {"Door","ประตู","DoorsideOrange","ส้มหน้าประตู"}` (หาทิศประตู · `Door`/`ประตู` ถูกตั้ง `CanCollide=false` ตอน clone)
+- ✅ **มีห้อง VIP แล้ว** (45 ตัว · `GuestService.padIsVip` = id มี `_vip`)
 
-### StarterGui (ทุก controller = LocalScript · UI แสดงเป็น**อังกฤษ**แล้ว)
-- `HUD/HUDController` — `CashPanel`(บนกลาง), `Toast`, + panel info **ฝั่งซ้าย**: `ReputationPanel`/`GuestPanel`/`QueuePanel` (anchor 0,0.5 · สลับมาจากขวา 2026-08-21)
-- `InventoryUI/InventoryController` — ปุ่มเปิด "🎒 Inventory" **ฝั่งขวา** (anchor 1,0.5 · สลับมาจากซ้าย 2026-08-21) + **กด B เปิด/ปิด (คลังอย่างเดียว — ไม่เปิดหน้าอัปเกรดกระเป๋า)** · tab **Materials / Rooms / Items** (Items = ไอเทมจากร้าน · ไอคอนโมเดลจริงผ่าน `RoomIconBuilder.CreateShop`) · drag ลง hotbar
-- `HotbarUI/HotbarController` — 8 ช่องคงที่ แต่ **ซ่อนช่องที่ยังไม่ปลดตามระดับกระเป๋า** (`max(BagSlots+1, ช่องที่มีของ)`) · **ล้างช่องที่ไม่มี Tool จริง** (ใช้ของหมด = ช่องว่าง) · ไอคอนไอเทมร้าน/พรม = โมเดลจริง (`RoomIconBuilder.CreateShop`)
-  - 🎒 **ผู้เล่นจัดช่องเอง** — `ToolService.Refresh` ยึด **`profile.Carried`** (ชุดที่พก · persist) + `profile.SeenItems` · **เติมช่องว่างให้เฉพาะไอเทมที่เพิ่งได้มาใหม่**เท่านั้น ที่เหลือลากจากคลังเอง ผ่าน remote **`RequestCarryItem(addKey, removeKey)`** → `ToolService.SetCarried` · ลากออกนอกบาร์ = เลิกพก (ของยังอยู่ในคลัง) · ช่องเต็ม = แจ้งเตือน ไม่ไล่ของเดิมออกเอง
-  - 🏷️ **`ShopDefs.tags` = `passive` / `active`** (ใส่ได้ทั้งสอง) — `passive` = ถือไว้ก็มีผล ⇒ **ใส่ off-hand ได้** · `active` = ต้องกดใช้ ⇒ ต้องอยู่มือขวา · เช็คด้วย `ShopDefs.HasTag(id, ShopDefs.PASSIVE)` **ห้ามกลับไปเดาจาก `kind`**
-  - 🤚 **ช่อง off-hand (มือซ้าย)** = ช่อง `OffHand` ซ้ายสุดของบาร์ · รับเฉพาะไอเทม tag `passive` · **ไม่ใช่ Tool** แต่เป็นโมเดล weld ติด `LeftHand` ⇒ **effect passive ทำงาน แต่กดใช้ไม่ได้** · `profile.OffHand` + attr `OffHandItem` + remote `RequestOffHand` · ไม่กินช่องกระเป๋า
-  - 🔴 **เทส Tool ที่กดใช้ ต้องคลิกด้วย `user_mouse_input`** — `Tool:Activate()` จากสคริปต์ client ทำให้ `Activated` ยิง **2 ครั้ง** ฝั่ง server (ของหายทีละ 2 ชิ้น = บั๊กผี)
-- `RollUI`, `RoomManageUI`, `CraftUI`, `TreeUpgradeUI`, `ElevatorUI`, `StaminaUI`, `HotbarUI`, `GuestUI`(checkout pop-up), **`RollerUpgradeUI`**(popup อัปเกรดแท่นสุ่ม) — controllers ครบ
-- 🎲 **อัปเกรดแท่นสุ่มห้อง** — กด E ที่ชิ้น `ปุ่มอัปเกรด` ในโมเดล `จุดสุ่มห้อง` · `Config.RollerLevels` 5 ระดับคุม **luck** (`weight × luck^(grade-1)`) · `Economy.Roll(RoomDefs, luck)` · `profile.RollerLevel` · เกรด A+ 4.8%→24.8% ที่ Lv5 — memory `roller-upgrade-2026-08-22`
-- **`StarterPlayer.StarterPlayerScripts.RoomStatusController`** — แถบสถานะห้อง (BillboardGui เหนือห้องเจ้าของ) · ฟัง `SyncGuests`+`SyncReserved`
-- 🔑 **สร้าง UI/ข้อความใหม่ = เขียนอังกฤษ** · remote ใหม่รอบนี้: `RequestRoomSync` (client ขอ sync คลังตอน join กัน x0), `SyncReserved` (ห้องถูกจอง)
+### StarterGui (ทุก controller = LocalScript · UI แสดงเป็น**อังกฤษ**)
+- `HUD/HUDController` — `CashPanel`(บนกลาง), `Toast`, panel info **ฝั่งซ้าย** (`ReputationPanel`/`GuestPanel`/`QueuePanel`) + ปุ่ม **"🧭 Teleport to my plot"** (`RequestTeleportToPlot`) และ **"🌳 Go to gathering yard"** (`RequestTeleportToGatherZone` → ลานกลาง)
+- `InventoryUI/InventoryController` — **Inventory v2** · ปุ่ม "🎒 Inventory" **ฝั่งขวา** + **กด B เปิด/ปิด** · **2 แท็บ: Rooms / Items** (Items = วัตถุดิบ + ไอเทมร้าน) · แบ่ง stack 99/ช่อง · แถบความจุกระเป๋า (ยูนิต) · ปุ่ม **"📚 Open Archive"** (`ArchiveView`) · drag ลง hotbar
+- `HotbarUI/HotbarController` — **ช่องไม่จำกัดใน ScrollingFrame** + ช่อง `OffHand` ซ้ายสุด (อยู่นอก scroll) · **ล้างช่องที่ไม่มี Tool จริง** · ไอคอนห้อง = `displayName` · ไอคอนไอเทมร้าน/พรม = โมเดลจริง (`RoomIconBuilder.CreateShop`)
+  - 🎒 **ผู้เล่นจัดช่องเอง** — `ToolService.Refresh` ยึด **`profile.Carried`** + `profile.SeenItems` · เติมช่องให้เฉพาะไอเทมที่เพิ่งได้มาใหม่ · remote **`RequestCarryItem(addKey, removeKey)`** → `ToolService.SetCarried` · ลากออกนอกบาร์ = เลิกพก (ของยังอยู่ในคลัง)
+  - 🏷️ **`ShopDefs.tags` = `passive` / `active`** — เช็คด้วย `ShopDefs.HasTag(id, ShopDefs.PASSIVE)` **ห้ามกลับไปเดาจาก `kind`**
+  - 🤚 **ช่อง off-hand (มือซ้าย)** รับเฉพาะ tag `passive` · โมเดล weld ติด `LeftHand` (ไม่ใช่ Tool) ⇒ effect passive ทำงาน แต่กดใช้ไม่ได้ · `profile.OffHand` + attr `OffHandItem` + remote `RequestOffHand` · ไม่กินความจุกระเป๋า
+  - 🔴 **เทส Tool ที่กดใช้ ต้องคลิกด้วย `user_mouse_input`** — `Tool:Activate()` จากสคริปต์ client ทำให้ `Activated` ยิง **2 ครั้ง** ฝั่ง server
+- `CraftUI/CraftController` — UI คราฟห้องแบบใหม่ (M6 · `RequestCraftRoom`) · ⚠️ คอมเมนต์หัวไฟล์ยังเขียนว่า "ยัง Enabled=false" แต่ตัวนี้ใช้งานจริงแล้วตั้งแต่ v3741
+- `RoomManageUI` (อัป tier / ทิ้งห้อง `RequestDiscardPlacedRoom` / ขาย), `TreeUpgradeUI` (popup ยืนยันอัปต้น — `ShowTreeUpgrade`/`ConfirmTreeUpgrade`), `ElevatorUI`, `StaminaUI`, `GuestUI` (checkout pop-up), `ShopUI` (ร้าน + popup อัปเกรดกระเป๋า), **`RollerUpgradeUI`** (popup อัปเกรดแท่นสุ่ม)
+- ❌ `RollUI`/`RollController` **ถูกลบแล้ว** (2026-09-19/23) — การสุ่มทำบนแท่น 3D ในโลก
+- 🎲 **อัปเกรดแท่นสุ่มห้อง** — กด E ที่ชิ้น `ปุ่มอัปเกรด` · `Config.RollerLevels` 5 ระดับคุม **luck** (`weight × luck^(grade-1)`) · `Economy.Roll(RoomDefs, luck)` · `profile.RollerLevel`
+
+### StarterPlayer/StarterPlayerScripts
+- `RoomStatusController` — แถบสถานะห้อง (BillboardGui) · ฟัง `SyncGuests`+`SyncReserved`
+- **`RoomGradeFxController`** — effect บอกเกรดห้องบน SlotPad (ย้าย `AuraRing` มาทำฝั่ง client แล้ว — M8 s6)
+- `ShopEffectsController` — effect คบเพลิง/เชือก/ยาความเร็ว (`BuffGui`)
+- `DevCashClient` — ฝั่ง client ของ `/money` (ลบคู่กับ `DevCash_TEMP`)
+
+### StarterPack
+- `FlyingCarpet` (Tool พรมบิน) — แจกเป็นไอเทมในคลังผ่าน `ToolService.giveTestCarpet` (**Studio-only**) · `ShopDefs` entry `hidden=true` + `readyTool=true`
 
 ---
 
-## Config หลัก (ค่าปัจจุบัน, ปรับได้ทั้งหมด)
+## Config หลัก (ค่าปัจจุบัน, ปรับได้ทั้งหมด — ดูฉบับเต็มที่ `src/ReplicatedStorage/Modules/Config.luau`)
 
 ```lua
 -- Plots / Tree
 Config.PlotCount = 8
-Config.SlotsPerPlot = 6
 Config.StartingSlots = 3
-Config.SlotSpacing = 42
 Config.PlotSpacing = 540               -- รองรับ L5 (กว้าง 460) + ช่องเดิน 80
-Config.StartingCash = 100000000000     -- 100B (ห้ามแก้เอง — ปรับเฉพาะเมื่อผู้ใช้สั่ง)
+Config.StartingCash = RunService:IsStudio() and 100000000000 or 1000  -- Studio 100B / เกมจริง 1,000 (ห้ามแก้เอง)
 Config.SellRefundRate = 0.5
+Config.IncomeGrowth = 1.15 ; Config.UpgradeGrowth = 1.18 ; Config.UpgradeCostMul = 0.6   -- เส้นโค้ง tier (Economy อ่าน)
 Config.TreeUpgradeCosts = { [2]=250000, [3]=25000000, [4]=500000000, [5]=10000000000 }
-Config.TreeUpgradeRepReq = { [2]=80, [3]=400, [4]=1200, [5]=3000 }  -- ต้องมีชื่อเสียงถึงเกณฑ์ด้วย (ได้จากการวางห้อง) — เช็คใน UpgradeTree
+Config.TreeUpgradeRepReq = { [2]=80, [3]=400, [4]=1200, [5]=3000 }
 Config.SlotsPerTreeLevel = { [1]=6, [2]=15, [3]=33, [4]=42, [5]=66 }
 
--- Reputation (ชื่อเสียงโรงแรม — model B: คำนวณจากสถานะปัจจุบัน)
--- ⚙️ ทุกค่าด้านล่างนี้ "ปรับได้อิสระ" (เกมยังอยู่ช่วงพัฒนา) — รวมถึง RoomBase/TierFactor/TreeBonus
---    และ minReputation ใน GuestDefs ด้วย; ไม่ใช่ค่าที่ล็อกไว้
+-- Reputation (model B: คำนวณจากสถานะปัจจุบัน) — ทุกค่า "ปรับได้อิสระ"
 Config.ReputationRoomBase = 2          -- rep/ห้อง = base * grade^2 * tierMult
-Config.ReputationTierFactor = 0.5      -- แต่ละ tier +50% (tier 1→9 = ×5; RoomRep(g9,t1)≈RoomRep(g4,t9))
+Config.ReputationTierFactor = 0.5      -- แต่ละ tier +50% (tier 1→10 = ×5.5)
 Config.ReputationTreeBonus = { [1]=0, [2]=60, [3]=200, [4]=500, [5]=1200 }
--- ผลของ rep = สเกล log2 ("ทุกครั้งที่ rep เท่าตัว ได้โบนัสคงที่") — ไม่ตันกลางเกม
 Config.ReputationRefScale = 100        -- rep 1 "ขั้น"; ขั้นถัดไป 300, 700, 1500, 3100, 6300...
 Config.ReputationSpawnPerDouble = 0.22 -- ทุกขั้น spawn เร็วขึ้น +22%
-Config.ReputationSpawnMax = 4.0        -- เพดานของ "ตัวคูณ" ตรงๆ (ปลายเกมจริง ≈2.84 จึงเป็นตัวกันพลาด)
-Config.ReputationCapBase = 4           -- เพดานลูกค้า/ชนิด ที่ rep 0
-Config.ReputationCapPerDouble = 0.85   -- (เดิม: cap ต่อชนิด — เลิกใช้แล้ว ดู GuestBudget* ด้านล่าง)
-Config.ReputationCapMax = 12           -- (เดิม — เลิกใช้แล้ว)
-Config.ReputationAffinityDoublings = 10 -- กี่ขั้น repAffinity ถึงมีผลเต็ม (≈ rep 102,300)
--- 🔑 หมุดจูน: โรงแรมเต็มสูบ (66 ห้อง SSS t9 + ต้น L5) = rep 54,660 ≈ 9.1 ขั้น (หลัง TierFactor 0.5)
+Config.ReputationSpawnMax = 4.0
+Config.ReputationAffinityDoublings = 10
+-- (ReputationCapBase/CapPerDouble/CapMax ถูกลบแล้ว 2026-09-19 — แทนด้วย GuestBudget*)
+-- 🔑 หมุดจูน: โรงแรมเต็มสูบ (66 ห้อง SS tier10 + ต้น L5) = 66×2×8²×5.5 + 1,200 = rep 47,664 ≈ 8.9 ขั้น
 
--- 🆕 งบลูกค้าต่อแปลง (2026-08-15) — แทน cap ต่อชนิด · ดู Reputation.GuestBudget
-Config.GuestBudgetBase = 6             -- NPC รวมต่อแปลง ที่ rep 0
-Config.GuestBudgetPerDouble = 6        -- ทุกขั้นชื่อเสียง +6 ตัว
-Config.GuestBudgetMax = 60             -- เพดานแข็งต่อแปลง (คุมโหลด: ×8 แปลง = 480)
-Config.GuestTargetOccupancy = 0.85     -- อยากให้ห้องมีคนพักกี่ % (ใช้คำนวณงบที่ห้องต้องการ)
-Config.GuestTypeShareMax = 0.35        -- ชนิดเดียวยึดงบได้ไม่เกินกี่ %
--- 📏 สัดส่วน NPC ที่อยู่ในห้องจริง (ที่เหลือเดิน/รอคิว) — **วัดจริง 2026-08-20** หลังยกเครื่องการเดิน
-Config.GuestInRoomByTree = { [1]=0.48, [2]=0.44, [3]=0.40, [4]=0.44, [5]=0.48 }
--- ⏱️ ตัวคูณเวลาพักตามระดับต้น — ต้นสูงเดินนาน จึงพักนานขึ้นชดเชย (ผลพลอยได้: รายได้/คนเพิ่ม)
+-- งบลูกค้าต่อแปลง — ดู Reputation.GuestBudget
+Config.GuestBudgetBase = 6 ; Config.GuestBudgetPerDouble = 6 ; Config.GuestBudgetMax = 60   -- ×8 แปลง = 480
+Config.GuestTargetOccupancy = 0.85
+Config.GuestTypeShareMax = 0.35
+Config.GuestInRoomByTree = { [1]=0.52, [2]=0.26, [3]=0.60, [4]=0.58, [5]=0.51 }  -- วัดจริง 2026-08-20 (ห้องจริง tier 1)
 Config.GuestStayByTree = { [1]=1.0, [2]=1.15, [3]=1.35, [4]=1.6, [5]=1.85 }
 
--- Offline income (คิดตาม occupancy จริง ไม่ใช่เรตเต็ม — ดู EconomyService.estimatedOfflineRate)
+-- Offline income
 Config.MaxOfflineSeconds = 8 * 60 * 60
-Config.OfflineMaxOccupancy = 0.9       -- เพดาน occupancy ตอนคำนวณออฟไลน์
+Config.OfflineMaxOccupancy = 0.9
 
--- Guest pipeline (กันห้องว่างเปล่าระหว่างคนถัดไปเดินขึ้น)
-Config.GuestPipelineLeadByTree = { [1]=12, [2]=16, [3]=20, [4]=26, [5]=34 }  -- เวลาเดินขึ้นถึงห้องโดยประมาณ (วิ)
-Config.GuestPipelineLead = 15          -- fallback ถ้าระดับต้นไม้ไม่อยู่ในตาราง
-Config.GuestPipelineWaitMax = 90       -- safety: ยืนรอหน้าห้องนานสุด → ปล่อยจอง + re-queue (const PIPELINE_WAIT_MAX ใน GuestService)
+-- Guest pipeline
+Config.GuestPipelineLeadByTree = { [1]=12, [2]=16, [3]=20, [4]=26, [5]=34 }
+Config.GuestPipelineLead = 15
+Config.GuestPipelineWaitMax = 90       -- ยังใช้อยู่ (PIPELINE_WAIT_MAX): รอหน้าห้องเกิน → ปล่อยจอง + กลับเข้าคิว
 
--- การเจรจาของพนักงานต้อนรับ (VIP/Premium ไม่มีห้อง VIP → สุ่มเข้าห้องธรรมดาเกรดสูงสุด)
-Config.NegotiateBaseChance = 0.05      -- โอกาสพื้นฐาน
-Config.NegotiatePerGrade = 0.06        -- +ต่อเกรดห้องธรรมดา (เกรด1≈11% เกรด9≈59%)
-Config.NegotiateMaxChance = 0.9        -- เพดานโอกาสสำเร็จ
+-- เจรจา (ลูกค้า class vip ที่ fallback=negotiate)
+Config.NegotiateBaseChance = 0.05 ; Config.NegotiatePerGrade = 0.06 ; Config.NegotiateMaxChance = 0.9  -- เกรด1≈11% เกรด8≈53%
 
--- Clouds (เมฆลอย)
+-- วัตถุดิบ
+Config.MaterialRespawn = 8
+Config.MaterialDropWeights = { 45, 30, 15, 7.5, 2.5 }   -- จำนวนต่อของดรอป 1-5 แบบถ่วงน้ำหนัก (Config.RollMaterialDropAmount)
+Config.MaterialDropLifetime = 60
+Config.HarvestAreaPerItem = 500 ; Config.HarvestMaxPerPlot = 64   -- 64 = เพดานของ "ลานกลาง" (ไม่ใช่ต่อแปลงแล้ว)
+Config.HarvestMinSpacing = 8
+Config.OffHandHoldAnimId = "rbxassetid://90148861923841"
+
+-- แท่นสุ่ม
+Config.RollerLevels = { {luck=1.00,cost=0}, {1.12,150K}, {1.24,3M}, {1.36,60M}, {1.50,1.2B} }
+Config.Pity = { threshold = 40, rareGrades = {"SS"}, bonusPerRoll = 0.05 }   -- การันตีที่ 80 ครั้ง · ตัวนับ profile.RollsSinceRare
+
+-- กระเป๋า (10 ระดับ · Inventory v2)
+Config.BagLevels = { {cap=9999, slots=3, units=100, cost=0}, ... {cap=9999, slots=5, units=1500, cost=400B} }
+--   units = ความจุรวมแท็บ Items (100/150/200/300/400/550/700/900/1200/1500) · cap ต่อชนิด 9999 · slots ไม่ถูกใช้แล้ว
+
+-- Fall / Safe zone / Sprint
+Config.SafeFallDistance = 16 ; Config.FallDamagePerStud = 4 ; Config.SafeZoneRadius = 270
+Config.TeleportToPlotOnSpawn = false   -- 🧪 ตอนนี้ false (มีผลเฉพาะ Studio)
+Config.WalkSpeed = 18 ; Config.SprintSpeed = 30 ; Config.MaxStamina = 100
+
+-- Clouds
 Config.CloudCount = 128
-Config.CloudHeightMin = 800            -- ความสูงลอยต่ำสุด (studs) — แต่ละก้อนสุ่มในช่วง Min..Max
-Config.CloudHeightMax = 1100           -- ความสูงลอยสูงสุด (studs)
-Config.CloudSpeed = 6                  -- studs/วิ (ซ้าย→ขวา)
-Config.CloudAreaMinX = -2200 ; Config.CloudAreaMaxX = 2100
-Config.CloudAreaMinZ = -300  ; Config.CloudAreaMaxZ = 700
-Config.CloudGrabTime = 1.5             -- สัมผัสกี่วิก่อนถูกดูด
-Config.CloudHoldTime = 1.5             -- ถูกดูดติดกี่วิก่อนปล่อย
-Config.CloudRadiusXZ = 30 ; Config.CloudRadiusY = 15
-Config.CloudReleaseCooldown = 3
+Config.CloudHeightMin = 800 ; Config.CloudHeightMax = 1100
+Config.CloudSpeed = 6
+Config.CloudAreaMinX = -2600 ; Config.CloudAreaMaxX = 600
+Config.CloudAreaMinZ = -6800 ; Config.CloudAreaMaxZ = -3400
+Config.CloudGrabTime = 1.5 ; Config.CloudHoldTime = 1.5
+Config.CloudRadiusXZ = 30 ; Config.CloudRadiusY = 15 ; Config.CloudReleaseCooldown = 3
 ```
 
 ---
@@ -241,123 +256,164 @@ Config.CloudReleaseCooldown = 3
 ## ระบบสำคัญ + จุดเชื่อมต่อ
 
 ### DataService — profile/save
-- `PROFILE_TEMPLATE.Plot = { Slots = {}, UnlockedSlots, TreeLevel }`
-- `Slots[slotId] = { grade, tier }`
+- `PROFILE_TEMPLATE.Plot = { Slots = {}, UnlockedSlots, TreeLevel }` · `Slots[slotId] = { grade, tier, modelId }`
+- ฟิลด์อื่น: `Cash`, `CashFrac`, `RoomItems`, `Inventory`, `ShopItems`, `BagLevel`, `RollerLevel`, `RollsSinceRare`, `Carried`, `SeenItems`, `OffHand=false`, `Learned` (เริ่ม `{bp_zone_Sweet=true}`), `Blueprints`, `CraftStats={Rooms,Vip,Recycled}`, `Version`
+- **`SCHEMA_VERSION = 5`** — migration: v2 ชื่อห้อง `ห้องพักธรรมดา-N`→`StandardRoomN` · v3 ตัด SSS (เกรด 9→8 รวมจำนวน) · v4 ล้างห้อง/blueprint ทั้งหมด (คง UnlockedSlots/TreeLevel) + Duckdilion→Duckdelion · v5 blueprint ในกระเป๋า → `Learned` + แจ้งเตือนครั้งเดียว
+- **Blueprint API:** `HasLearned`, `BlueprintCount`, `LearnBlueprint`, `LearnNotice`, `CraftBook` (`AddBlueprint/UseBlueprint/DiscardBlueprint` เหลือเป็น shim)
+- 🧪 **Studio-only seed** ตอน Load: `8_StandardRoom1` ≥66 · เกรด 1-7 อย่างละ ≥1 · `1_StandardRoom1` 150 · test seam `DataService._QA` (+ `_QA.LoadFromStore` Studio-only)
 - `DataService.Get(player)` → profile (⚠️ คืน nil ใน execute_luau context)
 
-### PlotService — ต้นไม้ + ช่องห้อง
-- `buildTreeAndPads` / `rebuildTreeForLevel` / `UpgradeTree` / `AssignPlot`
-- โคลน template → align bottom y=0 → แปลง room1..maxSlots เป็น `SlotPad` (attr: `SlotId`, `Grade`, `Tier`, `Locked`, `FaceAngle`)
-- `Grade` attr ตั้งตอนวางห้อง / เป็น nil ตอนขาย/reset
-- door-angle snap เป็น 90° (`computeDoorAngle`) แก้ห้องเอียง
-- **`UpgradeTree` เรียก `GuestService.ResetPlot(plot)` ก่อน `rebuildTreeForLevel`** (ล้างลูกค้าเก่ากันบัค)
-- **`UpgradeTree` เช็ค 3 เกณฑ์: (1) ปลดล็อกช่องครบทุกช่องของระดับปัจจุบัน (`UnlockedSlots >= SlotsPerTreeLevel[cur]`) (2) เงิน (`TreeUpgradeCosts`) (3) ชื่อเสียง (`TreeUpgradeRepReq` ผ่าน `Reputation.ComputeFromPlot`)** — ชื่อเสียงได้จากการวางห้อง ⇒ บังคับสร้าง+ปลดครบก่อนอัปต้น; prompt โชว์ครบ (`$250K ⭐80 🔓6`, 🔓=จำนวนช่องที่ต้องปลด)
-- **`ReleasePlot` (ผู้เล่นออก) เรียก `ResetPlot` + `rebuildTreeForLevel(plot, {ว่าง}, 1)`** — คืนต้นเป็น L1 กันคนถัดไปได้ต้น L5 ฟรี
-- **`applyGuestPathModifiers(tree)` (เรียกใน `buildTreeAndPads` ทุกครั้งที่โคลนต้น) — classify พื้นผิวเดินลูกค้าตอน runtime ทุกระดับ:**
-  ราวบันได/ราวกั้น/รั้ว→`Railing`800 · ลำต้น/ใบไม้→`OffPath`50 · **บันได/ทางเดิน/สะพาน→cost1 (ไม่มี modifier)** · **กิ่ง/แกน→`Branch`10** (ข้าม room#/SlotPad/EdgeCost/GuestRamp) — เช็คราว/รั้วก่อนบันไดเสมอ (ราวบันไดต้องเป็น Railing)
-  ⇒ **ครอบทุกระดับรวม L1/L2 ที่ template เดิมไม่มี modifier** · idempotent (ลบ modifier เดิมก่อนใส่ใหม่) · แทนที่การ bake ใน template
-  - **ลำต้น/ใบไม้ ตั้ง `CollisionGroup="TreeSolid"`** (ไม่ชนกับกลุ่ม `Guests` — ผู้เล่นยังชนปกติ) กันลูกค้าจม/ติด/สะดุดตอนเดินบันไดที่วนชิดลำต้น · setup group ที่หัวไฟล์ (pcall register `Guests`+`TreeSolid` + `CollisionGroupSetCollidable(false)`)
-    - 🔑 **เช็คด้วย `part.Name:find("ลำต้น") / ("ใบไม้")` เท่านั้น — ห้ามใช้ `cls == "OffPath"`** (กวาดแท่นวาปลิฟต์/ฐานเข้าไปด้วย = ลูกค้าตก) · `else` → `CollisionGroup = "Default"` เพื่อ reset ค่าค้าง (idempotent + กันชิ้นใหม่หลุดเข้ากลุ่มทะลุ)
-- 🚫 **ทางแก้ "ลูกค้าตกจากขอบ" ที่ลองแล้วและ<u>ถอดออกทั้งคู่</u> (2026-08-21) — อย่าเสนอซ้ำโดยไม่มีข้อมูลใหม่:**
-  - **fall guard** (จำจุดยืน → ดึงกลับตอนร่วง) — A/B: in-room 52.1% vs 52.6% = ไม่ต่าง ⇒ ไม่ได้ผล
-  - **ราวกันตกล่องหน (GuardRails)** บนขอบกิ่ง/สะพาน — A/B: in-room +18% **แต่ไม่ลดการตกเลย** (17.3 vs 11.7) · ผู้ใช้ประเมินว่าไม่คุ้ม (507 parts/ต้น) จึงสั่งถอด
-  - 🔑 **เหตุผลเชิงระบบ: การตกครึ่งหนึ่งเป็น `5-in` = ขาลงหลังจ่ายเงินแล้ว ⇒ ไม่กระทบรายได้** · อีกครึ่งขาขึ้นซึ่ง re-path เดิมพาขึ้นใหม่ได้ ⇒ การตกที่เหลือเป็นปัญหาเชิงภาพ ไม่ใช่เชิงตัวเลข
-  - รายละเอียดทั้งหมด + วิธี A/B ที่เชื่อถือได้ + 3 กับดักที่ทำ navmesh พัง — memory `guard-rails-2026-08-21`
-- **`makeEdgeStrips(pad, parent)` — generate EdgeCost strips กันตกขอบ (CanCollide=false CanQuery=true Transparency=1, PathfindingModifier Label=NoDrop) ตอน runtime**
-  เรียกใน `buildTreeAndPads` **ทุกระดับ L1-L5** — ลบ EdgeCost ที่ bake มาใน template ก่อน (L3/L4/L5 มี 4 ด้าน/pad) แล้ว gen ใหม่ 3 ด้าน/pad (เว้นประตู) ให้เหมือนกันหมด (**ไม่แตะ GuestRamp** — คนละชื่อ) · strip เป็น CanCollide=false = NoDrop cost ไม่บล็อก navmesh (reachability ไม่กระทบ) · strip parent เข้า `Slots` folder (ล้างตอน rebuild อัตโนมัติ)
-  - ⚠️ **เว้น strip ด้านประตู** (คำนวณจาก FaceAngle → local axis ของ pad) เหลือ **3 strip/pad** — ถ้าใส่ครบ 4 ด้าน NoDrop ด้านประตูจะบล็อกทางเข้า ทำลูกค้าติด/ยืนแช่ตอน final approach
+### PlotService — ต้นไม้ + ช่องห้อง + แท่นต่างๆ
+- `buildTreeAndPads` / `rebuildTreeForLevel` / `UpgradeTree` / `AssignPlot` / `ReleasePlot`
+- โคลน template → align bottom → แปลง room1..maxSlots เป็น `SlotPad` (attr: `SlotId`, `Grade`, `Tier`, `ModelId`, `Locked`, `FaceAngle`)
+- **วางห้อง:** จัดกลาง bbox ของโมเดลบน pad (XZ) + มุมต่ำสุดแตะ pad · footprint สูงสุด 32 · ขยาย +0.8%/tier
+- **ทิศประตู:** `computeDoorAngle` ใช้ LookVector ของชิ้นประตู (ถ้าขัดกับตำแหน่งประตูบนผนังเกิน 90° → เชื่อตำแหน่ง) snap 90° · ปรับราย pad ด้วย **`FACE_ROTATE[level][slot]`** (delta จาก auto · ทั้งหมด `-math.pi/2`: L3 s6 · L4 s6,19,25,30,42 · L5 s6,9,19,25,30,42) · `FACE_OVERRIDE` เหลือเป็นตารางว่าง (dead code) **ห้ามกลับไปใช้**
+- **`UpgradeTree` เช็ค 3 เกณฑ์:** (1) ปลดช่องครบระดับปัจจุบัน (2) เงิน (3) ชื่อเสียง — หักเงินแล้ว rebuild พังจะคืนเงิน · เรียก `GuestService.ResetPlot` ก่อน rebuild + `RepositionReceptionist` หลัง rebuild
+  - **ทางเข้า UI:** เหยียบ `แท่นเหยียบอัปเกรด` ใน `UpgradeStand` (โมเดล `เเท่นอัปเกรดต้นไม้ N` ตามระดับ) → `ShowTreeUpgrade` popup → `ConfirmTreeUpgrade` · `TreeUpgradePrompt` ที่ลำต้นยังสร้างแต่ `Enabled=false`
+- **`ReleasePlot`** → `ResetPlot` + `rebuildTreeForLevel(plot, {}, 1)` (คืนต้นเป็น L1)
+- **แท่นสุ่ม (`DoRoll4`):** สุ่ม 4 ห้องจาก pool `pull` ขึ้นแท่น `แท่นแสดงห้อง 1-4` · ซื้อด้วย `BuyRoomPrompt` (hold 0.5 วิ) → เข้า `RoomItems` · `rollBusy` lock ระหว่างอนิเมชัน ~3.7 วิ · pity (`Config.Pity`) นับต่อการ์ด
+- **ขาย/ทิ้ง:** ห้องสุ่ม (pull) **ขายไม่ได้** (`NOT_SELLABLE`) · `RequestDiscardPlacedRoom` (M7) ทิ้งห้องที่วางแล้วได้ทุกชนิด (ได้เงิน 0)
+- **`syncRoomModels`/`syncCraftRooms`** (ต้น `Init`) — clone ห้องจาก `workspace."Hotel Room"` เข้า `RS.RoomModels` (ดู §RoomModels)
+- 🏪 **โมเดลจากโฟลเดอร์ `ตำแหน่งวางโมเดลต่างๆ` → clone ลงทุก plot** (`cloneRef` ใน `Init` เก็บเป็น template → `placeFolderModel` ใน `createPlot`) · `findWs(name)` หาโมเดลแบบทนต่อการจัดโฟลเดอร์ (ลูกตรง → ค้นลึก)
+  - `จุดสุ่มห้อง`(-126,-166) — `cloneRef("จุดสุ่มห้อง") or cloneRef("แท่นสุ่มห้อง")` · **instance ใน plot ยังชื่อ `แท่นสุ่มห้อง`** · ชิ้นข้างใน: `ปุ่มสุ่ม` `แท่นสุ่ม` `แท่นแสดงห้อง 1-4` `ปุ่มอัปเกรด` `คอร์` `ฐาน`
+  - `แท่นคราฟไอเทม`(116,-166) · `เเท่นอัปเกรดต้นไม้ 1..5`(78,-78 · หมุนตาม yaw ของตัวที่ 5) · `Teleport`(-78,-78) · `Shop`(-150,-82) · `ที่อัปเกรดกระเป๋า`(-139,-108)
+  - ❌ `จุดทดสอบดรอปวัตถุดิบ` (ลานต่อแปลง) + `DropPadRef` **เลิกใช้แล้ว** (2026-09-26) — ลานกลาง `โซนทดสอบไอเทมดรอปทั้งหมด` ถูก anchor ตอน Init แทน
+  - ⚠️ **แก้ pivot ของโมเดลในโฟลเดอร์ = ต้องวัด offset ใหม่** · 🔑 offset = ตำแหน่งจริงในโฟลเดอร์ เทียบ center ของ union `Plot`
+  - ⚠️ **`placeFolderModel` ต้องนับ `vis` ตัวเองด้วย ไม่ใช่แค่ `GetDescendants()`** — บางตัวเป็น BasePart/Union เดี่ยว (`ที่อัปเกรดกระเป๋า`) · การ anchor template ตอน `cloneRef` ต้องเช็ค `IsA("BasePart")` ด้วย
+- **วาร์ปผู้เล่น:** `teleportCharToPlot` (ชื่อเก่า `teleportToPedestal`) วางผู้เล่น 3.5 studs หน้าโต๊ะคราฟ (`CraftPrompt`) หันเข้าโต๊ะ → fallback กึ่งกลางแท่นสุ่ม/โต๊ะคราฟ → Pedestal · `RequestTeleportToPlot` (debounce 2 วิ) · `RequestTeleportToGatherZone` (หาจุดยืนบนลานกลางที่ไม่มี ResourceNodes ใน 6 studs)
+- **ลิฟต์ (`setupTeleportStand`)** สร้างเฉพาะ level ≥ 3 · ลูกค้าไม่ชนกันเอง (collision group `Guests`)
+- **`applyGuestPathModifiers(tree)`** (เรียกใน `buildTreeAndPads` ทุกครั้ง) — classify ชิ้นต้นไม้:
+  ราว/รั้ว (ขึ้นต้นชื่อ)→`Railing`800 · ลำต้น/ใบไม้/ชิ้นประดับ→`OffPath`50 · **บันได/ทางเดิน/สะพาน→cost1** · **กิ่ง/แกน/เเกน→`Branch`10** (ข้าม room#/SlotPad/EdgeCost/GuestRamp/Base) · idempotent
+  - **`CollisionGroup="TreeSolid"` เฉพาะชิ้นชื่อ `ลำต้น`/`ใบไม้`** (ลูกค้าทะลุ ผู้เล่นยังชน) · ที่เหลือ reset เป็น `Default`
+  - 🔥 **ห้ามผูก TreeSolid กับ `cls == "OffPath"`** — เคยกวาด `แท่นวาปชั้นN` (จุดจอดลิฟต์) + `ฐาน` เข้าไป → ลูกค้าตกทันทีหลังขึ้นลิฟต์ (แก้ 2026-08-20) · บันได/กิ่ง/ราว/แท่นวาป **ต้องคงชน**
+- 🚫 **ทางแก้ "ลูกค้าตกจากขอบ" ที่ลองแล้วและถอดออกทั้งคู่ (2026-08-21) — อย่าเสนอซ้ำโดยไม่มีข้อมูลใหม่:** fall guard (A/B ไม่ต่าง) · ราวกันตกล่องหน GuardRails (ไม่ลดการตก, 507 parts/ต้น) · การตกครึ่งหนึ่งเป็นขาลงหลังจ่ายเงินแล้ว ⇒ ไม่กระทบรายได้
+- **`makeEdgeStrips(pad, parent)`** — EdgeCost strips (CanCollide=false, CanQuery=true, Transparency=1, `NoDrop`) **3 ด้าน/pad เว้นด้านประตู** (4 ด้านเฉพาะเมื่อ pad ไม่มี FaceAngle) · ลบ EdgeCost ที่ bake ใน template ก่อน · **ไม่แตะ GuestRamp** · parent เข้า `Slots` folder
 
 ### GuestService — ลูกค้า NPC + reputation spawn
-- state: `guestsByPlot`, `queueByPlot`, `activeByPlot`, `receptionQueue`, `reservedByPlot`, `guestModels[gid]`
-- guest models ชื่อ `Guest_G<n>`, attr `OwnerPlotIdx` + `GuestType`
-- **อวตารลูกค้า:** ดึงจาก user จริง (`GetHumanoidDescriptionFromUserId`) — **ล้างฟิลด์ animation ทิ้งก่อนสร้างโมเดล** (กัน spam error จาก animation pack ที่เกมไม่มีสิทธิ์) แล้วเล่น idle/walk เองที่ 507766388/507777826
-- **master spawn loop** (per-plot, ตาม reputation) — effect 1 (เร็วขึ้น), 2 (ปลดล็อกเกรดตาม minReputation), 3 (repAffinity ทำเกรดสูงมาถี่)
-- **การเดิน (`walkTo`) ใช้ `Costs = {Railing=800, Branch=10, OffPath=50, NoDrop=300}`** (3-tier priority) — บันได/ทางเดิน/สะพาน=cost1 (ชอบสุด) · กิ่ง/แกน=`Branch`10 (รอง) · ราว/รั้ว=`Railing`800 (จำเป็นเท่านั้น ⚠️ **ห้ามเป็น `math.huge`** = บล็อกแข็ง ทำ L2 เหลือ 3/15, L3 8/33) · ลำต้น/ใบไม้=`OffPath`50 · classify โดย `PlotService.classifyGuestPath`
-- **`AgentRadius=2.0` `AgentHeight=5`** (2026-08-19) — วัดตัวลูกค้าจริง: กว้าง **3.2-4.2** สูง **5.1-6.0** studs (อวตารผู้เล่นจริง ขนาดต่างกัน) ⇒ ค่าเก่า 1.5/3 เล็ก/เตี้ยกว่าตัวจริง → navmesh พา path ลอดช่องที่ตัวไม่ผ่าน · **reachability ไม่ลดเลย** (L3 33/33, L5 33/66 เท่าเดิม)
-- **กันติด (ทั้ง 2 ทิศ):** ไม่คืบเข้าจุดหมาย **4 วิ** → กระโดดหน้า 1 ครั้ง + สั่งเดิน path เดิมต่อ (ไม่คำนวณใหม่) · teleport เมื่อ **กระโดดครบ 15 ครั้ง** หรือ **`lastRealProg` เกิน 90 วิ**
-- **หา path ไม่ได้ → retry ทุก 0.6 วิ · ครบครั้งที่ 4 = จางหาย + `model:Destroy()`** (ทั้งบนต้นไม้และบนพื้น) — caller ทุกจุดเช็ค `model.Parent == nil` อยู่แล้ว จึงคืนห้องจอง/ล้าง state/คืนงบให้เอง
-- **เดินกลับลง = `walkDownReversed`** (คำนวณ path **ขาขึ้น** exit→doorPos แล้วเดิน **ย้อน**) — กัน AgentCanJump เลือก "กระโดดตกตรง" · **`AutoJumpEnabled=false`** + **WalkSpeed 16**
-- **`WaypointSpacing=6`** ใน walkTo — waypoint ห่างขึ้น เดินลื่น (trade-off เดินบนราว ตอนนี้แก้ด้วย 3-tier priority แล้ว)
-- 🔑 **`walkTo` วัด reachRadius ถึง waypoint แบบ "แนวราบ (XZ)" ไม่รวม Y** — HRP ลอยเหนือ navmesh ~2-3 studs ถ้าวัด 3D ระยะจะไม่ต่ำกว่า reachRadius → ไม่ break → stuck-detect เตะทุก waypoint = **เดินยึกๆยักๆ** (แก้แล้ว: พื้น 80%→0% หยุด) · **ห้ามเปลี่ยนกลับเป็น 3D**
-- **เช็คอิน:** เดินไปหน้าบันได (rel +16,-87 ห่างตีนบันได 10) ก่อน แล้วค่อย `walkToPadFront` ขึ้น
-- **`RepositionReceptionist(plot)`** เรียกหลัง `rebuildTreeForLevel` ใน `UpgradeTree` → พนักงานรีตำแหน่ง (raycast) ตามต้นระดับใหม่ทุกครั้งที่อัปเกรด
-- 🚪 **เข้า-ออกห้องผ่านประตูจริง (2026-08-20) — ไม่มีวาร์ปให้ผู้เล่นเห็น:**
-  - **`walkToPadFront`** = `3-walkUp` เดินตรงไปหน้าห้อง (8 รอบ cycle 4 ด้าน · ทุกรอบที่ 5 แวะ `branchPosForPad` เป็น fallback) → `3c-enter` **`MoveTo` ทะลุบานประตูเข้ากลางแท่น** (เส้นตรง ไม่ใช้ pathfinding · จัดแนวฝั่งประตูก่อนด้วย `onFrontSide` กรวย ±72°)
-  - **`enterRoom`** fade อย่างเดียว — **วาร์ปเฉพาะเข้าไม่ถึงจริง (`dxz > 5`)**
-  - **`exitRoom`** ปรากฏตัว **กลางแท่น** (เลิก raycast ไปโผล่บนกิ่ง) → **`walkOutOfRoom`** `MoveTo(doorPos)` เดินทะลุประตูออกมา → จบที่หน้าประตู = จุดเริ่มเดียวกับ `walkDownReversed`/ลิฟต์ ⇒ **ลงทางเดียวกับที่ขึ้นมา**
-  - ✅ เทส: เดินเข้า 14/14 · ปรากฏกลางแท่น 19/19 · เดินออก 19/19 · **วาร์ป 0 ทุกกรณี**
-- **ทิศประตูราย pad:** ❌ **`FACE_OVERRIDE` ถูกลบแล้ว** (มุมโลกไม่หมุนตาม `HotelFaceAngle` = เพี้ยน) → ใช้ **`FACE_ROTATE[level][slot]` (delta จาก auto)** เท่านั้น · ปัจจุบัน L3 s6 = `-math.pi/2`, L4/L5 หลาย slot · auto ถูกแล้ว L2 15/15 · L3 33/33
-- `ResetPlot(plot)` — กวาดลูกค้าทุกคนของ plot ผ่าน `OwnerPlotIdx` attribute + recreate receptionist
-- **จุดฐาน (spawn/queue/พนักงาน/หน้าบันได) ใช้ `scanClearGround(plot, x)`** — raycast สแกน -Z หา "พื้นโล่งจริง" (โดน Baseplate ไม่ใช่ต้น/EdgeCost/SlotPad) → **เลื่อนออกพ้นฐานต้นใหญ่อัตโนมัติทุกระดับ** (L5 ต้นใหญ่ ไม่ให้ spawn/รอในเนื้อบันได) · ⚠️ filter ต้อง exclude `Slots` folder ด้วย (ไม่งั้น raycast โดน EdgeCost strip → คืน z ผิด) · พนักงาน = scanClearGround(bp.X+34) หน้าบันไดขวา ~18 studs, spawn/หน้าบันได = scanClearGround(bp.X+16)
-- sync reputation ไป client ผ่าน `SyncData:FireClient(player, {Reputation=rep})` เมื่อค่าเปลี่ยน
-- **pipeline จองห้อง (P1)** — reception เลือกจาก 2 pool: `free` (ว่างจริง, มาก่อนเสมอ) และ `soon`
-  (คนในห้องเหลือ `checkoutAt - now <= pipelineLead(plot)`) → คนถัดไปเดินขึ้นไปรอ ถึงพอดีตอนคนเก่าออก
-  ⚠️ ถ้ามาถึงแล้วคนเก่ายังไม่ออก **รอจน `guestsByPlot[slot]` ว่างก่อนเขียน entry** ห้ามเขียนทับ
-  (checkout ของคนเก่าจะลบ entry ของคนใหม่) — **รอจนห้องว่างจริง ไม่มี timeout/ไม่คืนจอง** (ตามผู้เล่นสั่ง; `GuestPipelineWaitMax` เลิกใช้แล้ว) · กันค้างด้วย teleport-15/90วิ ตอนขาลงคนเก่า
-- **cap นับที่ `activeByPlot` ที่เดียว (P3)** — ครอบทั้งวงจรชีวิต (spawn→ทำลาย รวมคนเดินกลับ)
-  อย่าเรียก `cleanupActive()` ตอนเข้าห้อง และอย่าบวก `guestsByPlot` ซ้ำ ไม่งั้นนับผิด
+- state: `guestsByPlot`, `activeByPlot`, `receptionQueue`, `reservedByPlot`, `guestModels[gid]` (`queueByPlot` ต่อห้องเหลือแต่ชื่อ ไม่ถูกเติมแล้ว)
+- guest models ชื่อ `Guest_G<n>`, attr `OwnerPlotIdx` + `GuestType` + `GuestClass` + `UsedRealAvatar` + attr `Phase` (`1-stair`, `2-elev`, `3-walkUp`, `3c-enter`, `4-wait`, `5-in`, `6-out`, `7-exit`) + ตัวนับ telemetry (`TeleportCount`, `UnstuckCount`, `LiftCount`, `ExitRepathCount` …)
+- **อวตาร (CEO 11c):** ชนิดที่ class ไม่ใช่ `vip` → ใช้อวตารผู้เล่นจริง 50% (ที่เหลือใช้ `PALETTES`) · class `vip` ใช้ `PALETTES` เสมอ · ล้างฟิลด์ animation + ลบ `Animate` script แล้วเล่น idle/walk เอง
+- **master spawn loop** (per-plot, ตาม reputation) — จองโควตางบก่อน yield สร้างอวตาร · ชนิดที่ถึงคิวเรียงตามเวลารอ · งบเต็มไม่รีเซ็ตตัวจับเวลาของชนิดนั้น
+- **`walkTo`:** `AgentRadius=2.0` `AgentHeight=5` `AgentCanJump=true` `WaypointSpacing=6` `Costs={Railing=800, Branch=10, OffPath=50, NoDrop=300}` · ⚠️ `Railing` **ห้ามเป็น `math.huge`** (L2 เหลือ 3/15, L3 8/33)
+  - 🔑 **reachRadius วัดแนวราบ (XZ)** (3 · waypoint สุดท้าย 2.5) — **ห้ามเปลี่ยนกลับเป็น 3D** (เดินยึกๆยักๆ)
+  - **กันติด:** ไม่คืบ **4 วิ** → กระโดดไปทาง waypoint ปัจจุบัน สูงสุด `JUMP_TRIES=3` ครั้ง (ห่าง ≥2 วิ) → ยังติด = **`unstuckTo`** ย้าย HRP ไป waypoint ปัจจุบัน +3 · **edge probe (A1):** ยิง ray 4 ทิศรอบตัว ถ้าอยู่ริมขอบในขาออก (`6-out`/`7-exit`) ข้ามการกระโดดไป unstuck เลย (ขาขึ้นยังกระโดด แต่นับ `EdgeJumpSkippedUp`)
+  - **หา path ไม่ได้:** retry ทุก 0.6 วิ · ครั้งที่ 4-5 กระโดดไปทางเป้า+รอ 2 วิ · ครั้งที่ 6 คืน `false` ให้ caller วนใหม่ (**ไม่ fade/Destroy แล้ว**)
+  - ❌ teleport ตอนกระโดดครบ 15 ครั้ง / 90 วิ **ถูกลบแล้ว** — 🔑 **นโยบาย (รอบ 5, ต.ค.): วาร์ปที่ยอมได้มีแค่ลิฟต์**
+- **WalkSpeed 16** ขาขึ้น · **12** ขาออก/ขาลง · คู่รัก (partner) 18 · **`AutoJumpEnabled=false`** · ฟิลด์ `walkSpeed` ใน GuestDefs **ไม่ถูกอ่าน**
+- **จุดฐาน:** `groundAtLocal(plot, lx, lz)` (raycast จาก local offset หมุนตาม `HotelFaceAngle`) + `stairFootLocal(plot)` (หาตีนบันไดจริงต่อต้น · fallback (16,-93)) · พนักงาน = ตีนบันได + `RECEP_SIDE=29`/`RECEP_AHEAD=7` · หน้าบันได = ตีนบันได + `STAIRFRONT_AHEAD=20` · จุดเกิด/ทางออก = local (`SPAWN_ALIGN=16`, `-SPAWN_EDGE=-180`) · ❌ `scanClearGround` ไม่มีแล้ว
+- 🚪 **ขาเข้า:** เช็คอิน → `walkToPadFront` (`3-walkUp` เดินไปหน้าห้อง · ชั้นสูงใช้ลิฟต์ ตาม `guestElevatorPlan` threshold -50) → `3c-enter` **`walkStraight` เข้ากลางห้อง** (ถ้าไม่ได้อยู่ฝั่งประตูจะ `walkTo` ไปฝั่งประตูก่อน · ไม่มีวาร์ปจัดแนว) → ต้องผ่าน `isAtRoomCentre` ถึงจะเช็คอิน (ไม่จำกัดรอบ · ทุก 3 รอบที่ไม่ถึง respawn ที่ประตู/จุด trail ใกล้ pad — `CentreRespawnCount`) → `enterRoom` fade อย่างเดียว (**ไม่วาร์ป**)
+- 🚪 **ขาออก:** `exitRoom` คง XZ เดิม แค่ snap Y กับผิว pad → **`walkOutOfRoom`** (`walkStraight` ทะลุประตูออก) → **`walkExit` → `followTrail`** = เดินย้อน**รอยเท้า (breadcrumb)** ที่บันทึกตอนขึ้น (`startTrail`: ทุก 3 studs, cap 400, ตัด loop, แยก segment หลังขึ้นลิฟต์ · A2: crumb ใกล้ขอบเลื่อนเข้าพื้นแข็ง 2 studs/ทิ้ง) · ตก/หลุด trail → re-path ด้วย `walkTo` · ล้ม 3 รอบ → respawn ที่ crumb ใกล้สุด · จบเมื่อถึงทางออกภายใน `EXIT_REACH=14` · ❌ `walkDownReversed` ยังมีในไฟล์แต่**ไม่มีใครเรียก**
+  - `followTrail` แยก "ตกจริง" (ΔY ≤ -10 ใน 0.2 วิ หรือลอย ≥0.2 วิ) ออกจากการเดินลงทางลาด
+  - `leaveWithoutRoom` (เจรจาไม่สำเร็จ ฯลฯ) ใช้ `walkExit` เดินกลับเหมือนกัน
+- 💕 **คู่รัก (`spawnPartner=true`)** — partner เดินตามรอยเท้าตัวหลัก (B-k2) · หยุดรอที่ประตู (`PartnerHold`) ระหว่างตัวหลักอยู่ในห้อง · ขึ้นลิฟต์พร้อมกัน · **ไม่นับใน `activeByPlot`** (2 ตัวละคร = ลูกค้า 1 คน)
+- **pipeline จองห้อง (P1)** — reception เลือก `directFree` (ว่างจริง) ก่อนเสมอ แล้วค่อย `directSoon` (คนในห้องเหลือ `checkoutAt-now <= pipelineLead(plot)`) · ⚠️ ถึงแล้วคนเก่ายังไม่ออก **รอจน `guestsByPlot[slot]` ว่างก่อนเขียน entry** (ห้ามเขียนทับ) · รอเกิน `PIPELINE_WAIT_MAX` (= `Config.GuestPipelineWaitMax` 90 วิ) → ปล่อยจอง + กลับเข้าคิว
+- **cap นับที่ `activeByPlot` ที่เดียว (P3)** — ครอบทั้งวงจรชีวิต อย่าเรียก `cleanupActive()` ตอนเข้าห้อง และอย่าบวก `guestsByPlot` ซ้ำ
+- **checkout:** `EconomyService.AddCash` + ส่ง `IncomePerSec` (dl-016/017)
+- `ResetPlot(plot)` — กวาดลูกค้าทุกคนของ plot ผ่าน `OwnerPlotIdx` + recreate receptionist · `RepositionReceptionist(plot)` ย้ายตัวเดิม (lock + double-check กันซ้อน)
+- `DbgLoad` (remote สร้างเฉพาะ Studio · dl-018) — วางห้อง `8_<modelId>` ผ่าน `PlotService.RequestPlaceRoom` จริง
+- sync reputation ไป client ผ่าน `SyncData:FireClient(player, {Reputation=rep})`
 
-### Reputation (module ใหม่) — model B
-- `RoomRep(grade, tier)` = base × grade² × (1+(tier-1)×tierFactor)
-- `TreeRep(treeLevel)` = ตาราง bonus
-- `ComputeFromPlot(plot)` = Σ RoomRep (pad ที่มี Grade attr) + TreeRep — **อ่าน plot สด (model B: ขายห้อง→rep ลด)**
-- `Doublings(rep)` = log2(1 + rep/RefScale) — หัวใจของสเกล log ทุกสูตรอ้างอิงตัวนี้
-- `SpawnMult(rep)`, `AffinityMult(rep, affinity)` (effect 3 โตตาม rep ไม่ใช่ค่าคงที่)
-- 🆕 **`GuestBudget(rep, roomCount, treeLevel)` = งบ NPC "รวมทุกชนิด" ต่อแปลง** = `min(repCeil, need)` · `need = roomCount × GuestTargetOccupancy / InRoomFraction(lv)` — **แทน `GuestCap` (cap ต่อชนิด) ที่เลิกใช้แล้ว**
-- 🆕 **`TypeShareCap(budget)`** = โควตาต่อชนิด (กันชนิดเดียวยึดงบ) · **`InRoomFraction(treeLevel)`** · **`RoomCountFromPlot(plot)`** (cache ร่วมกับ rep)
-- **จุดฉีด decoration ในอนาคต = ที่ `ComputeFromPlot` จุดเดียว**
+### EconomyService
+- passive income tick **ปิดแล้ว** — เงินเข้าตอน checkout (`AddCash`) · `AddCash` เก็บเศษใน `profile.CashFrac` + ปฏิเสธ NaN/inf/ติดลบ
+- **offline income** = `fullRate × occupancy × avgPay` · `occupancy = clamp(GuestBudget × InRoomFraction / rooms, 0, OfflineMaxOccupancy)` · `avgPay` ถ่วงด้วย 1/spawnInterval (cap ต่อชนิดตาม TypeShareCap, ใช้ `payStandard`) · เพดาน 8 ชม. · แจ้ง "Welcome back" ตอนเข้าเกม
 
-### GuestDefs — 7 ชนิดลูกค้า (ยกเครื่อง 2026-08-14) — ดู memory `guest-types-matching-2026`
-`payMult` เดี่ยว **เลิกใช้** → `payStandard`/`payVip` (จ่ายตามคลาสห้อง) · `class`="any"/"vip" · `fallback` (class vip): `direct`(รับธรรมดา≥stdMinGrade)/`negotiate`(สุ่มเข้าธรรมดา)/`none`(VIP เท่านั้น)
+### Reputation — model B
+- `RoomRep(grade, tier)` = base × grade² × (1+(tier-1)×tierFactor) · `TreeRep(treeLevel)`
+- `ComputeFromPlot(plot)` = Σ RoomRep + TreeRep — **อ่าน plot สด + cache weak-key** · `Invalidate(plot)` เรียกที่ วาง/อัป tier/ขาย/rebuild
+- `Doublings(rep)` = log2(1 + rep/RefScale) · `SpawnMult`, `AffinityMult`
+- **`GuestBudget(rep, roomCount, treeLevel)`** = `min(repCeil, need)` · `need = roomCount × GuestTargetOccupancy / InRoomFraction(lv)` · `TypeShareCap(budget)` · `InRoomFraction(lv)` · `RoomCountFromPlot(plot)` (cache ร่วม)
+- ❌ `GuestCap` **ถูกลบแล้ว** (2026-09-18)
+- **จุดฉีด decoration ในอนาคต = `ComputeFromPlot` จุดเดียว**
 
-| ชนิด (name EN) | เกรด | class/fallback | pay(std/vip) | stay | rep |
-|---|---|---|---|---|---|
-| Backpacker | 1-3 | any | 0.7/1.0 | 12-20 | 0 |
-| Regular | 1-9 | any | 1.0/1.0 | 18-30 | 0 |
-| Business | 3-9 | any | 1.2/1.5 | 90-150 | 100 |
-| Couple | 2-9 | vip/direct(std≥2) | 1.5/2.0 | 60-90 | 200 |
-| VIP | 2-9 | vip/negotiate | 2.0/3.0 | 25-45 | 400 |
-| Premium | 6-9 | vip/negotiate+bonus | 3.0/4.0 | 40-70 | 1500 |
-| Celebrity | 8-9 | vip/none | -/8.0 | 40-60 | 3000 |
+### GuestDefs — 7 ชนิดลูกค้า
+`payStandard`/`payVip` (จ่ายตามคลาสห้อง) · `class`="any"/"vip" · `fallback` (class vip): `direct` (รับห้องธรรมดาเกรด ≥ `stdMinGrade`) / `negotiate` (สุ่มเข้าห้องธรรมดา)
 
-⚠️ ฟิลด์ `weight` **ไม่ใช้** · ความถี่จริง = `spawnInterval`+`repAffinity`+`minReputation` · เพดานจำนวน = **`GuestBudget` รวมทุกชนิดต่อแปลง** (ไม่ใช่ cap ต่อชนิดแล้ว)
-- ⏱️ **เวลาพักจริง = `stayMin..stayMax × Config.GuestStayByTree[treeLevel]`** (ต้นสูงพักนานขึ้นชดเชยเวลาเดิน)
-- 💕 **`spawnPartner=true`** (ตอนนี้มีแค่ Couple) = เกิดเป็นคู่ 2 ตัวละคร แต่**นับเป็นลูกค้า 1 คน** ทุกระบบ
-- **เจรจา** (`Config.NegotiateBaseChance=0.05` + `NegotiatePerGrade=0.06` + `negotiateBonus`, cap 0.9): สุ่มครั้งเดียวกับห้องธรรมดาเกรดสูงสุดว่าง · สำเร็จ→เข้า(เรตธรรมดา) · ไม่สำเร็จ→เสียลูกค้า
-- ป้ายบนหัว = 2 บรรทัด (`GuestBB`: `LblType`=ชนิด, `Lbl`=สถานะ · `setGuestLabel` แก้แค่บรรทัด2) · `roomLabel(pad)` = ชื่อห้อง+เกรด+Lv (ต้อง require `RoomModelDefs`)
+| ชนิด | เกรด | class/fallback | pay(std/vip) | stay | minRep | affinity | interval |
+|---|---|---|---|---|---|---|---|
+| Backpacker | 1-3 | any | 0.7/1.0 | 12-20 | 0 | 0.9 | 6 |
+| Regular (`normal`) | 1-8 | any | 1.0/1.0 | 18-30 | 0 | 1.0 | 8 |
+| Business | 3-8 | any | 1.2/1.5 | 90-150 | 100 | 1.15 | 30 |
+| Couple | 2-8 | vip/direct(std≥2) · `spawnPartner` | 1.5/2.0 | 60-90 | 200 | 1.3 | 22 |
+| VIP | 2-8 | vip/negotiate | 2.0/3.0 | 25-45 | 400 | 1.5 | 18 |
+| Premium | 6-8 | vip/negotiate (+0.25) | 3.0/4.0 | 40-70 | 1500 | 1.8 | 35 |
+| Celebrity | 7-8 | vip/**direct(std≥7)** | 4.0/8.0 | 40-60 | 3000 | 2.2 | 60 |
 
-### RoomDefs.Grades — array tier 1-9
-F(1) E(2) D(3) C(4) B(5) A(6) S(7) SS(8) SSS(9), income 1→55000, weight 40→0.1
+- ⚠️ ฟิลด์ `weight` และ `walkSpeed` **ไม่ใช้** · ความถี่จริง = `spawnInterval`+`repAffinity`+`minReputation` · เพดานจำนวน = `GuestBudget` รวมต่อแปลง
+- ไม่มีชนิดไหนใช้ `fallback="none"` แล้ว (branch ใน GuestService เป็น dead code)
+- ⏱️ เวลาพักจริง = `stayMin..stayMax × Config.GuestStayByTree[treeLevel]`
+- **เจรจา**: โอกาส = 0.05 + 0.06×เกรด + `negotiateBonus` (cap 0.9) กับห้องธรรมดาเกรดสูงสุดที่ว่าง · สำเร็จ→เรตธรรมดา · ไม่สำเร็จ→เสียลูกค้า
+- ป้ายบนหัว 2 บรรทัด (`GuestBB`: `LblType`=ชนิด, `Lbl`=สถานะ)
 
-### CloudService (module ใหม่) — เมฆลอย
-- โคลนก้อนเมฆ (คลัสเตอร์ลูกกลม 8 puff ทรง Ball, transparency 0.5, CanCollide=false)
-- **ความสูงสุ่มต่อก้อนในช่วง `CloudHeightMin..CloudHeightMax` (800-1100)** ผ่าน helper `randomCloudY()` — ใช้ทั้งตอนสร้างและตอนวนกลับขอบซ้าย
-- Heartbeat loop: เลื่อน +X ตาม `CloudSpeed`, พ้นขอบขวาวนกลับ + สุ่ม Z + สุ่มความสูงใหม่
-- กลไกดูด: สัมผัส `CloudGrabTime` → `capturePlayer` (Anchored HRP + PlatformStand, ตาม cloud.center, ปล่อยหลัง `CloudHoldTime` → ตก) — **ตอนนี้เมฆสูง 800+ ผู้เล่นปกติเข้าไม่ถึง กลไกจึงแทบไม่ทำงาน (ตั้งใจ = เมฆเป็นฉากหลัง)**
+### RoomDefs.Grades — 8 เกรด (SSS ถูกตัด 2026-10-01) · `MaxTier = 10`
+| เกรด | F | E | D | C | B | A | S | SS |
+|---|---|---|---|---|---|---|---|---|
+| income | 1 | 4 | 15 | 55 | 220 | 900 | 3,600 | 14,000 |
+| price | 50 | 250 | 1.2K | 6K | 30K | 150K | 750K | 3.5M |
+| weight | 40 | 25 | 15 | 9 | 5.5 | 3 | 1.7 | 0.7 |
+
+### วัตถุดิบ — MaterialService + MaterialDefs (craft drop v3)
+- **ลานกลางลานเดียว** `โซนทดสอบไอเทมดรอปทั้งหมด` (Part 200×200) · ใครก็เก็บได้ · เพดาน `HarvestMaxPerPlot`=64 ต่อลาน · แต่ละ zone ได้ส่วนแบ่งเท่ากัน (1/9)
+- ต้นฉบับ: `Hotel Material."Base Drop"/<zone>` (ต้น) + `."Item Drop"/<zone>` (ชิ้นส่วน) — zone ใหม่ไม่ต้องแก้โค้ด · fallback โฟลเดอร์เก่า `Drop material`
+- `MaterialDefs.Trees` = 45 ต้นใน **9 zone** (Sweet, Bone, Duck, Cosmic, Garden, Beach, Mushroom, Cookie, Glass) · `MaterialDefs.List` = วัตถุดิบ (id = ชื่อ part เช่น `CandyStick`, `MacaronPink`) + `Core_F..Core_SS` (`group="core"`) · `TreePieces` = ชิ้นที่ต้นแต่ละต้นดรอปได้
+- กด E ที่ต้น → ต้นหาย + ดรอปชิ้นส่วนสุ่ม 1 ชิ้น (จำนวน 1-5 ตาม `MaterialDropWeights`) → เก็บ · ต้น respawn ตำแหน่งใหม่ · `MaxActivationDistance = รัศมีต้น + 4.5`
+- **Blueprint ดรอป 0.5%** (`BlueprintDefs.DropChance`) → ได้แล้ว**เรียนรู้ zone นั้นทันที**
+- `LEGACY_IDS` แปลง id เก่า (test1-5, macaron/cottoncandy/candy/mint/orangecake) เป็นชิ้นหลักของต้น
+- จอบ/ขวานให้โบนัสตาม `ShopDefs.MaterialGroup` (อ่านจาก `MaterialDefs.group` — ไม่ผูกกับ id ทดสอบแล้ว)
+
+### Item Core — OreService + CoreTierDefs
+- หิน `F Stone`..`SS Stone` (tier 1-8) จาก `Hotel Material."Core Material"."Stone Core"` → clone ลงโซน `โซนทดสอบดรอป Item Core` · prompt "Mine" (hold 0.3 วิ)
+- ขุดได้ `Core_<grade>` 1 ชิ้น · cooldown ต่อผู้เล่นต่อ tier `{30,60,120,300,600,1200,2400,5400}` วิ · เช็คความจุกระเป๋า (`ShopService.FreeUnits`)
+
+### คราฟห้อง — CraftService + RecipeDefs + RoomDesignDefs + BlueprintDefs + CraftRoll (Blueprint Craft M1-M9)
+- **`RoomDesignDefs`** — 45 แบบ (1 แบบต่อต้น) → 90 ห้อง (ธรรมดา + VIP)
+- **`RecipeDefs`** — วัตถุดิบของต้นนั้น ×10 + `Core_<tier>` ×1 + `CraftCash[tier]` · `VipChance` 3% · recycle คืนวัตถุดิบ floor(30%) (ไม่คืน Core/เงิน)
+- **`BlueprintDefs`** — blueprint ราย zone `bp_zone_<Slug>` 9 ตัว (Sweet ได้ตั้งแต่เริ่ม) · คราฟได้เฉพาะ zone ที่ `Learned`
+- **`CraftRoll`** — เกรดจาก `CoreTierDefs.GradeOdds` (ตาม tier ของ Core) + VIP จาก `RecipeDefs.VipChance`
+- remotes: `RequestCraftRoom(reqId, designId, coreTier)` → `CraftResult` · `RequestRecycleRoom` · `RequestDiscardItem` · `SyncCraftBook` (push) + `RequestCraftBookSync` (client ขอ, guard 1 วิ) · `RequestUseBlueprint` (no-op แค่ sync)
+
+### ร้านค้า / ไอเทม — ShopDefs + ToolService
+| id | tag | kind | หมายเหตุ |
+|---|---|---|---|
+| ยาเลือด | active | consumable | ใช้ได้แม้เลือดเต็ม |
+| ยาความเร็ว | active | consumable | กินซ้ำ = รีเซ็ตเวลา (`SpeedBoostLeft`) |
+| คบเพลิง | passive | equip | |
+| เชือก | passive | equip | |
+| จอบ | passive | equip | group ground · 400K |
+| ขวาน | passive | equip | group tree · 600K |
+| FlyingCarpet | active | tool | `hidden` + `readyTool` (clone Tool ทั้งตัว) |
+- **ToolService:** Tool ห้องชื่อ `"<displayName> (<grade>)"` (เช่น "Standard Room 1 (B)") · อื่นๆ `"<name> (xN)"` · โค้ดอ่าน attribute `Cat`/`Id` ไม่อ่านชื่อ Tool · ถือไอเทม = โมเดลจริง weld ติด Handle ล่องหน
+
+### CloudService — เมฆลอย
+- คลัสเตอร์ลูกกลม 8 puff (Ball, transparency 0.5, CanCollide=false) · ความสูงสุ่มต่อก้อน `randomCloudY()` (800-1100) ทั้งตอนสร้างและวนกลับ
+- Heartbeat loop (แบ่งงานเป็นช่วง 0.1 วิ): เลื่อน +X ตาม `CloudSpeed`, พ้นขอบขวาวนกลับ + สุ่ม Z/ความสูงใหม่
+- กลไกดูด: สัมผัส `CloudGrabTime` → `capturePlayer` (Anchored HRP + PlatformStand) ปล่อยหลัง `CloudHoldTime` — เมฆสูง 800+ ผู้เล่นปกติเข้าไม่ถึง (ตั้งใจ = ฉากหลัง) · ⚠️ **เมฆดูดเป็นระบบตั้งใจ ห้ามแนะนำให้เอาออก**
 - **cloud.center (Vector3 ภายใน) เป็น authoritative** — PivotTo จากภายนอกจะโดน override ทุกเฟรม
 
 ---
 
 ## แนวทางการทดสอบ (pattern ที่ใช้ได้)
 
-- **reachability probe** = `reachAnySide(pad)` — `PathfindingService:CreatePath({AgentRadius=2.0, AgentHeight=3, AgentCanJump=true, WaypointSpacing=6, Costs={Railing=800, Branch=10, OffPath=50, NoDrop=300}})` ลอง door-front 4 ด้าน → ให้ตรง `walkTo` จริง (⚠️ **AgentRadius=2.0** แก้ 08-12 · 1.5 เดิมแคบกว่าตัวจริง navmesh พา path ลอดช่องแคบที่ตัวไม่ผ่าน = ติดลำต้น · ใช้ `Railing=800` ไม่ใช่ math.huge)
-- **วัด "เดินบนราวไหม"** = วน guest ทุกคน raycast ลงจากเท้า -8 → เช็คชื่อชิ้นที่ยืน; นับ % ที่ขึ้นต้น ราว/รั้ว (เป้า ~0%; L2=3% L3=8% เพราะยังไม่มี GuestRamp)
+- **reachability probe** = `PathfindingService:CreatePath({AgentRadius=2.0, AgentHeight=5, AgentCanJump=true, WaypointSpacing=6, Costs={Railing=800, Branch=10, OffPath=50, NoDrop=300}})` ลอง door-front 4 ด้าน → ให้ตรง `walkTo` จริง (ใช้ `Railing=800` ไม่ใช่ math.huge)
+- **วัด "เดินบนราวไหม"** = วน guest ทุกคน raycast ลงจากเท้า -8 → เช็คชื่อชิ้นที่ยืน; นับ % ที่ขึ้นต้น ราว/รั้ว
+- 🔑 **วัด "ลูกค้าตก"** = `Humanoid.StateChanged` → `Freefall` แล้วยืนยัน `dy>15` หลัง 1.2 วิ · **ห้ามนับทุก sample ที่ `dy>15`** (นับเกินจริง) · หรือใช้ telemetry attributes บนลูกค้า/บน GuestService module
+- ⚠️ **วัดผลระบบลูกค้าต้องเก็บหลายจุดเวลา + warm-up ≥2 นาที** — in-room แกว่งแรงมาก ห้ามสรุปจากการวัดครั้งเดียว
 - ทดสอบระดับสูง: ตั้ง `PROFILE_TEMPLATE` `TreeLevel=N, UnlockedSlots=66` ชั่วคราว → play → วางห้อง → probe → **revert เสมอ**
-- 🧪 **`Config.TeleportToPlotOnSpawn = false`** → "Test Here"/Play ใน Studio ไม่วาร์ปไปแท่น plot (เกิดที่จุดที่ Test Here / SpawnLocation) สำหรับเทสจุดอื่น · **มีผลเฉพาะ Studio** (`RunService:IsStudio()` ใน `teleportToPedestal`) — เกมจริงวาร์ปเสมอ แม้ลืมตั้งกลับก็ไม่กระทบผู้เล่นจริง
-- วางห้องผ่าน client: `RequestRoll` → `RequestBuyRoll` → `RequestPlaceRoom("slot"..n, grade.."_"..modelId)`
-- Reputation/spawn: อ่าน `Reputation.ComputeFromPlot(plot)` ได้ตรงๆ (อ่าน plot สด)
+- 🧪 **`Config.TeleportToPlotOnSpawn = false`** (ค่าปัจจุบัน) → Play ใน Studio ไม่วาร์ปไปแปลง · มีผลเฉพาะ Studio
+- **วางห้องผ่าน client:** ใช้ห้องที่ seed ไว้ในคลัง (Studio) → `RequestPlaceRoom("slot"..n, grade.."_"..modelId)` เช่น `"8_StandardRoom1"` · หรือ `DbgLoad` · หรือคำสั่ง `/craft` ใน `DebugCommands`
+- **สุ่มห้อง:** กด E ที่ `ปุ่มสุ่ม` (`DoRoll4`) → hold `BuyRoomPrompt` บนแท่นแสดงห้อง
+- Reputation/spawn: อ่าน `Reputation.ComputeFromPlot(plot)` ได้ตรงๆ (อ่าน plot สด — แต่มี cache: เปลี่ยน attr เองต้อง `Reputation.Invalidate(plot)`)
+- 🧰 BagIdea Office: `tools/bagidea-office/playtest-harness` = harness playtest อัตโนมัติ (ดู README ในโฟลเดอร์)
 
 ---
 
-## re-sync template (เมื่อผู้ใช้อัปเดตโมเดล workspace)
+## re-sync template (เมื่อผู้ใช้อัปเดตโมเดลต้นไม้ใน workspace)
 
-โคลนโมเดลจาก `workspace["Hotel Tree Level N"]` → `ServerStorage.PlotModels` **แล้วใส่ EdgeCost strips + GuestRamp ใหม่ทุกครั้ง** (การโคลนลบ helper parts เดิม):
+โคลนโมเดลจาก `workspace["Hotel Tree Level N"]` → `ServerStorage.PlotModels` (การโคลนลบ helper parts เดิม):
 
-- ✅ **PathfindingModifier ไม่ต้องใส่มือแล้ว** — `PlotService.applyGuestPathModifiers` ทำ classify ให้อัตโนมัติทุกครั้งที่โคลนต้นตอน runtime (ดู §PlotService)
-  - กฎ classify: ราว/รั้ว→Railing · ลำต้น/ใบไม้/Part→OffPath · บันได/บันใด/ทางเดิน/กิ่ง/สะพาน/**แกน→เดินได้** (แกนย้ายจาก OffPath เดิมมาเป็นเดินได้ตามดีไซน์ใหม่)
-- **EdgeCost strips** ×4 รอบ pad (CanCollide=false, CanQuery=true, Transparency=1, Label=NoDrop) กันตกขอบ — **ยังต้องใส่มือตอน re-sync**
-- **GuestRamp** (ทางลาดล่องหน) = Part invisible เดินได้ (ไม่มี modifier) เชื่อมช่องที่ navmesh ปีนไม่ได้ — **ยังต้องใส่มือ** · ✅ **L1-L3 ไม่ต้องใช้แล้ว** (เข้าถึง 100%) · 🟡 **L4-L5 ชั้นบนใช้ลิฟต์แทน** (ไม่ต้อง ramp)
-- ⚠️ **ลำต้น/ใบไม้/ชิ้นประดับ (คลาส `OffPath`) ถูกตั้ง `CollisionGroup="TreeSolid"` ตอน runtime** = ลูกค้าเดินทะลุได้ (ผู้เล่นยังชนปกติ) · **บันได/กิ่ง/ราว ต้องคงชนไว้** ไม่งั้นลูกค้าตก
+- ✅ **PathfindingModifier ไม่ต้องใส่มือ** — `applyGuestPathModifiers` classify ให้ทุกครั้งที่โคลนต้นตอน runtime (ดู §PlotService)
+- ✅ **EdgeCost strips ไม่ต้องใส่มือ** — `makeEdgeStrips` gen ใหม่ 3 ด้าน/pad ทุกระดับตอน runtime (และลบตัวที่ bake มาใน template ทิ้ง)
+- **GuestRamp** (ทางลาดล่องหน, Part invisible เดินได้, ชื่อ `GuestRamp` เป๊ะ) — **ต้องใส่มือ** ถ้า navmesh ปีนไม่ได้ · L1-L3 ไม่ต้องใช้แล้ว · L4-L5 ชั้นบนใช้ลิฟต์แทน
+- ⚠️ เฉพาะชิ้นชื่อ `ลำต้น`/`ใบไม้` ได้ `CollisionGroup="TreeSolid"` (ลูกค้าทะลุ) · **บันได/กิ่ง/ราว/แท่นวาป ต้องคงชน** ไม่งั้นลูกค้าตก
 
 **หมายเหตุ:** navmesh ของ Roblox ปีนพื้นผิวชัน >~45° ไม่ได้ ("บันใดลิง" ชัน 88-89° = ปีนไม่ได้, "บันได" ลาด 0-1° = เดินได้)
 
@@ -368,3 +424,4 @@ F(1) E(2) D(3) C(4) B(5) A(6) S(7) SS(8) SSS(9), income 1→55000, weight 40→0
 - ใช้ทางลาดล่องหนแทนการแก้โมเดล เมื่อ navmesh เดินไม่ถึง
 - ตัวเลขบาลานซ์ทั้งหมดอยู่ใน `Config` (จูนง่าย)
 - คอมเมนต์โค้ดเป็นภาษาไทยตามสไตล์เดิมของโปรเจกต์
+- remote ใหม่: ใช้ `Remotes.get` ฝั่ง client + `RateLimit` ฝั่ง server แทนการเขียน cooldown เองในแต่ละไฟล์
