@@ -134,8 +134,13 @@ local pages = Instance.new("Frame")
 pages.Name="Pages"; pages.Position=UDim2.fromOffset(0,74); pages.Size=UDim2.new(1,0,1,-74); pages.BackgroundTransparency=1; pages.Parent=panel
 
 -- RoomsPage: ว่างไว้ก่อน (โซน = slice 5 · Core/ราคา/โอกาส = slice 6)
-local roomsPage = Instance.new("Frame")
-roomsPage.Name="RoomsPage"; roomsPage.Size=UDim2.fromScale(1,1); roomsPage.BackgroundTransparency=1; roomsPage.Visible=true; roomsPage.Parent=pages
+-- แท็บ Rooms = roomsTab ⊃ roomsPage (ScrollingFrame ของแถวทั้งหมด) + ปุ่มคราฟ (นอกส่วนเลื่อน · applyLayout ปักตำแหน่ง)
+local roomsTab = Instance.new("Frame")
+roomsTab.Name="RoomsTab"; roomsTab.Size=UDim2.fromScale(1,1); roomsTab.BackgroundTransparency=1; roomsTab.Visible=true; roomsTab.Parent=pages
+local roomsPage = Instance.new("ScrollingFrame")
+roomsPage.Name="RoomsPage"; roomsPage.Size=UDim2.fromScale(1,1); roomsPage.BackgroundTransparency=1; roomsPage.BorderSizePixel=0; roomsPage.Parent=roomsTab
+roomsPage.CanvasSize=UDim2.fromOffset(0,290); roomsPage.ScrollingDirection=Enum.ScrollingDirection.Y; roomsPage.ScrollBarThickness=6
+roomsPage.VerticalScrollBarInset=Enum.ScrollBarInset.ScrollBar   -- 290 = ล่างสุดของ OddsRow (264+22) + 4
 
 -- ItemsPage: ป้าย "Coming soon" อย่างเดียว
 local itemsPage = Instance.new("TextLabel")
@@ -144,7 +149,7 @@ itemsPage.Font=Enum.Font.GothamBold; itemsPage.Text="Coming soon"; itemsPage.Tex
 itemsPage.TextColor3=Color3.fromRGB(150,155,170); itemsPage.Parent=pages
 do local cc=Instance.new("UITextSizeConstraint"); cc.MaxTextSize=22; cc.Parent=itemsPage end
 
-local PAGES = { Rooms = roomsPage, Items = itemsPage }
+local PAGES = { Rooms = roomsTab, Items = itemsPage }
 local function setTab(name)
     if not PAGES[name] then return end
     curTab = name
@@ -168,15 +173,22 @@ local function closePanel()
 end
 closeBtn.MouseButton1Click:Connect(closePanel)
 
--- S9: มือถือ = ViewportSize.X < 700 (เกณฑ์เดียวกับ ArchiveView · Studio ทดสอบได้ด้วย attribute __TestViewportX บน CraftUI)
-local MOBILE_W = 700
+-- S9: มือถือ = ViewportSize.X < 700 (เกณฑ์เดียวกับ ArchiveView · Studio ทดสอบได้ด้วย attribute __TestViewportX/__TestViewportY บน CraftUI)
+-- ขนาดตามจอ (แพทเทิร์นเดียวกับ InventoryController): desktop = กล่อง 420×460 + UIScale หดเมื่อจอเตี้ย · มือถือ = เต็มพื้นที่ − 16 กว้าง ≤420
+local MOBILE_W, MOBILE_H = 700, 450   -- จอเตี้ยกว่า 450 (โทรศัพท์แนวนอน เช่น 740×360 / 932×430) ก็ใช้เลย์เอาต์มือถือ
+local DESK_W, DESK_H = 420, 460
+local CRAFT_Y, CRAFT_H = 294, 40   -- ตำแหน่งปุ่มคราฟบน desktop (เท่าเดิม) · มือถือปักล่างสุดของแท็บ
+local sizeCap = Instance.new("UISizeConstraint"); sizeCap.Parent = panel
+local uiScale = Instance.new("UIScale"); uiScale.Parent = panel
 local function applyLayout()
     local cam = workspace.CurrentCamera
     local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
     local testX = RunService:IsStudio() and tonumber(gui:GetAttribute("__TestViewportX")) or nil
     if testX and testX > 0 then vp = Vector2.new(testX, vp.Y) end
-    local mobile = vp.X < MOBILE_W
-    local shift = (mobile and archBtn.Visible) and 36 or 0   -- มือถือ: ปุ่ม Archive กินแถวใต้หัว ⇒ ดันแท็บ/หน้าลง + ขยาย panel เท่ากัน
+    local testY = RunService:IsStudio() and tonumber(gui:GetAttribute("__TestViewportY")) or nil
+    if testY and testY > 0 then vp = Vector2.new(vp.X, testY) end
+    local mobile = vp.X < MOBILE_W or vp.Y < MOBILE_H
+    local shift = (mobile and archBtn.Visible) and 36 or 0   -- มือถือ: ปุ่ม Archive กินแถวใต้หัว ⇒ ดันแท็บ/หน้าลง
     if not archBtn.Visible or mobile then
         header.Size = UDim2.new(1,-36,0,28)
         archBtn.AnchorPoint = Vector2.new(0,0); archBtn.Position = UDim2.fromOffset(0,36); archBtn.Size = UDim2.new(1,0,0,28)
@@ -184,7 +196,17 @@ local function applyLayout()
         header.Size = UDim2.new(1,-240,0,28)
         archBtn.AnchorPoint = Vector2.new(1,0); archBtn.Position = UDim2.new(1,-36,0,0); archBtn.Size = UDim2.fromOffset(196,28)
     end
-    panel.Size = UDim2.fromOffset(math.min(420, vp.X - 16), 460 + shift)   -- มือถือแคบ: กว้าง = จอ − 16 (ไม่ล้นขอบ) · จอ ≥ 436 = 420 เท่าเดิม
+    local cb = roomsTab:FindFirstChild("CraftBtn")   -- ยังไม่มีตอนเรียกครั้งแรก ⇒ บรรทัดสร้างปุ่มเรียก applyLayout ซ้ำ
+    if mobile then
+        panel.Size = UDim2.new(1,-16,1,-16); sizeCap.MaxSize = Vector2.new(DESK_W, math.huge); uiScale.Scale = 1
+        roomsPage.Size = UDim2.new(1,0,1,-(CRAFT_H + 6))   -- แถวเลื่อนได้ในพื้นที่ที่เหลือ ⇒ ปุ่มคราฟอยู่ในจอเสมอ
+        if cb then cb.AnchorPoint = Vector2.new(0,1); cb.Position = UDim2.fromScale(0,1) end
+    else
+        panel.Size = UDim2.fromOffset(DESK_W, DESK_H); sizeCap.MaxSize = Vector2.new(math.huge, math.huge)
+        uiScale.Scale = math.clamp((vp.Y - 58) / DESK_H, 0.6, 1)   -- 58 = GuiInset จริง (CraftUI ไม่ตั้ง IgnoreGuiInset)
+        roomsPage.Size = UDim2.fromScale(1,1)
+        if cb then cb.AnchorPoint = Vector2.new(0,0); cb.Position = UDim2.fromOffset(0,CRAFT_Y) end
+    end
     tabBar.Position = UDim2.fromOffset(0, 36 + shift)
     pages.Position = UDim2.fromOffset(0, 74 + shift); pages.Size = UDim2.new(1,0,1,-(74 + shift))
 end
@@ -197,6 +219,7 @@ local function bindCamera()
 end
 local camSwapConn = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
 gui:GetAttributeChangedSignal("__TestViewportX"):Connect(applyLayout)
+gui:GetAttributeChangedSignal("__TestViewportY"):Connect(applyLayout)
 bindCamera()
 
 -- คลิก: ซ่อนโต๊ะคราฟ → เปิด Archive · Back บน Archive เรียก openPanel คืน
@@ -403,7 +426,7 @@ local function refreshOdds()   -- จำนวนแถวตามที่ Gra
 end
 local craftBtn = Instance.new("TextButton")
 craftBtn.Name="CraftBtn"; craftBtn.Position=UDim2.fromOffset(0,294); craftBtn.Size=UDim2.new(1,0,0,40); craftBtn.BorderSizePixel=0
-craftBtn.Font=Enum.Font.GothamBold; craftBtn.TextScaled=true; craftBtn.TextColor3=Color3.new(1,1,1); craftBtn.Parent=roomsPage
+craftBtn.Font=Enum.Font.GothamBold; craftBtn.TextScaled=true; craftBtn.TextColor3=Color3.new(1,1,1); craftBtn.Parent=roomsTab; applyLayout()   -- นอก roomsPage (เลื่อน) ⇒ applyLayout ปักตำแหน่งตามจอ
 do local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,10); c.Parent=craftBtn
    local cc=Instance.new("UITextSizeConstraint"); cc.MaxTextSize=18; cc.Parent=craftBtn end
 -- เหตุผลที่กดไม่ได้ (nil = กดได้) · server เช็กซ้ำทุกข้อเสมอ
