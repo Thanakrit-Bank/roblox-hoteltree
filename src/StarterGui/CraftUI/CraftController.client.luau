@@ -184,7 +184,7 @@ local function applyLayout()
         header.Size = UDim2.new(1,-240,0,28)
         archBtn.AnchorPoint = Vector2.new(1,0); archBtn.Position = UDim2.new(1,-36,0,0); archBtn.Size = UDim2.fromOffset(196,28)
     end
-    panel.Size = UDim2.fromOffset(420, 460 + shift)
+    panel.Size = UDim2.fromOffset(math.min(420, vp.X - 16), 460 + shift)   -- มือถือแคบ: กว้าง = จอ − 16 (ไม่ล้นขอบ) · จอ ≥ 436 = 420 เท่าเดิม
     tabBar.Position = UDim2.fromOffset(0, 36 + shift)
     pages.Position = UDim2.fromOffset(0, 74 + shift); pages.Size = UDim2.new(1,0,1,-(74 + shift))
 end
