@@ -25,7 +25,7 @@ local Config       = require(RS.Modules.Config)
 local MaterialDefs = require(RS.Modules.MaterialDefs)
 local DataService  = require(script.Parent.DataService)
 local ToolService  = require(script.Parent.ToolService)  -- อัปเดต hotbar เมื่อเก็บวัตถุดิบ (ไม่ circular)
-local BlueprintDefs = require(RS.Modules.BlueprintDefs)  -- M4: ดรอปใบ Blueprint ตอนเก็บต้น อัตรา = BlueprintDefs.DropChance (อ่านสดทุกครั้ง) · TEMP 0.5 ตาม dl-043 ค่าจริง 0.005 ต้องคืนก่อน publish — ดู BlueprintDefs:25
+local BlueprintDefs = require(RS.Modules.BlueprintDefs)  -- M4: ดรอปใบ Blueprint ตอนเก็บต้น อัตรา = BlueprintDefs.DropChance (อ่านสดทุกครั้ง) · ค่าจริง 0.005 ถาวรตาม dl-048 (CEO 8 ธ.ค. 2026) — ดู BlueprintDefs:25
 local bpRng = Random.new()  -- M4: RNG แยกของการทอยใบ — ห้ามใช้ RNG สุ่มชิ้นดรอปเดิม
 
 local Notify         = RS.Remotes.Notify

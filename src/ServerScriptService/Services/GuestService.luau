@@ -1705,6 +1705,7 @@ local function spawnGuest(entry, guestType)
                 GuestPaid:FireClient(player, {
                     emoji=guestType.emoji, name=guestType.name,
                     amount=payment, grade=grade,
+                    guest=model,
                 })
                 Notify:FireClient(player, string.format(
                     "%s %s checkout — +$%s",
