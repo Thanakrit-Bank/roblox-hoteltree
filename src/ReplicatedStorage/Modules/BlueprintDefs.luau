@@ -22,8 +22,8 @@ BlueprintDefs.ZoneKey = {
 -- ลำดับแสดงผลของ List (slug ไม่เปลี่ยนตามชื่อโซน)
 local ORDER = { "Sweet", "Bone", "Duck", "Cosmic", "Garden", "Beach", "Mushroom", "Cookie", "Glass" }
 
-BlueprintDefs.DropChance    = 0.005   -- [CEO C2] 0.5% ต่อการเก็บต้นในโซนนั้น 1 ครั้งที่ server ยืนยันสำเร็จ
-BlueprintDefs.DropIfLearned = false   -- [CEO W1 · rev 2.2] โซนที่เรียนแล้วไม่ทอย/ไม่ดรอป
+BlueprintDefs.DropChance    = 0.005   -- [CEO 8 ธ.ค. 2026] ค่าจริงถาวร 0.5% (dl-048)
+BlueprintDefs.DropIfLearned = false   -- [CEO W1 · rev 2.2] โซนที่เรียนแล้วไม่ทอย/ไม่ดรอป · ใช้กับทุกโซนเท่ากัน รวม Sweet (CEO 12 ต.ค.: Sweet ไม่ฟรีแล้ว)
 
 -- สร้างอัตโนมัติจาก ZoneKey: เฉพาะ slug ที่มีอยู่ใน ZoneKey จริง
 local slugs = {}

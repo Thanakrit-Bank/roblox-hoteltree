@@ -21,6 +21,7 @@ if not (GuestPaid and SyncData and RoomDefsModule) then
     return
 end
 local RoomDefs = require(RoomDefsModule)
+local NumberFormat = require(RS:WaitForChild("Modules"):WaitForChild("NumberFormat"))
 
 local player = Players.LocalPlayer
 local gui = script.Parent
@@ -38,7 +39,7 @@ local function showCheckout(data)
     lbl.AnchorPoint=Vector2.new(0.5,0.5); lbl.Position=UDim2.new(0.5,0,0.42,0)
     lbl.Size=UDim2.fromOffset(320,48); lbl.BackgroundTransparency=1
     lbl.Font=Enum.Font.GothamBold; lbl.TextSize=24; lbl.TextColor3=Color3.fromRGB(120,220,150)
-    lbl.Text=string.format("%s +$%s", data.emoji, tostring(data.amount))
+    lbl.Text=string.format("%s +$%s", data.emoji, NumberFormat.Abbreviate(tonumber(data.amount) or 0))
     lbl.Parent=popLayer
     do local cc=Instance.new("UITextSizeConstraint"); cc.MaxTextSize=28; cc.Parent=lbl end
 

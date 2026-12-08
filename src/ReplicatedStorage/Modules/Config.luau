@@ -104,6 +104,7 @@ Config.GuestInRoomByTree = { [1]=0.52, [2]=0.26, [3]=0.60, [4]=0.58, [5]=0.51 } 
 Config.GuestPipelineLeadByTree = { [1] = 12, [2] = 16, [3] = 20, [4] = 26, [5] = 34 }
 Config.GuestPipelineLead = 15      -- fallback ถ้าระดับต้นไม้ไม่อยู่ในตาราง
 Config.GuestPipelineWaitMax = 90   -- safety: ยืนรอหน้าห้องนานสุดกี่วิ ก่อนถือว่าคนเก่าค้างผิดปกติ → ปล่อยจอง + re-queue กลับเข้าคิว (ไม่หาย ไม่บล็อก cap ถาวร)
+Config.GuestMoverV2 = false          -- mover switch; shipped default OFF; Studio override = attribute UseMoverV2 on GuestService
 
 -- การเจรจาของพนักงานต้อนรับ (ลูกค้าที่ต้องการห้อง VIP แต่ไม่มี → สุ่มครั้งเดียวกับห้องธรรมดาเกรดสูงสุดที่ว่าง)
 Config.NegotiateBaseChance = 0.05   -- โอกาสพื้นฐาน

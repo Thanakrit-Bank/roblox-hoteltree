@@ -550,7 +550,7 @@ local function telEnd(model, ext, countTotals)
     print(string.format("[GuestTelemetry] %s phaseAtEnd=%s tp=%d rj=%d stuckSec=%.1f exitedAt=%s pj=%d warp=%d ptp=%d last=%s ext=%s noRoom=%s",
         model.Name, tostring(phase), model:GetAttribute("TeleportCount") or 0, model:GetAttribute("RecoveryJumpCount") or 0,
         model:GetAttribute("StuckSec") or 0, p and string.format("%.1f,%.1f,%.1f", p.X, p.Y, p.Z) or "nil",
-        model:GetAttribute("PathJumpCount") or 0, model:GetAttribute("DesignWarpCount") or 0,
+        model:GetAttribute("PathJumpCount") or 0, (model:GetAttribute("DesignWarpCount") or 0) + (model:GetAttribute("V2LastResortWarpCount") or 0),   -- C4-G: warp= = lift warps + v2 last-resort warps (v1: V2 count nil = 0, unchanged)
         model:GetAttribute("PartnerTeleportCount") or 0, tostring(model:GetAttribute("LastTeleport") or "-"),
         tostring(ext), tostring(model:GetAttribute("LeftNoRoom") == true)))
 end
@@ -662,6 +662,41 @@ local function walkTo(model, targetPos, timeout, totalBudget, depth)
     end
     return true
 end
+
+-- ===== GuestMoverV2 bridge (C3, 15 Oct 2026) — defined here, wired at the call sites in C4 =====
+local MoverV2 = nil                                   -- lazy: V2 is never loaded while the flag is OFF
+local V2_CFG = { CollisionGroup = "Guests" }          -- keep V2 defaults AgentRadius 2.5 / WaypointSpacing 4 (INTEG §6)
+local movers = setmetatable({}, { __mode = "k" })     -- one mover per guest model
+local function v2Walk(model, target, timeoutSec)
+    if not MoverV2 then MoverV2 = require(script.Parent.Parent.GuestMoverV2) end
+    local mover = movers[model]
+    if not mover then mover = MoverV2.new(model, V2_CFG); movers[model] = mover end
+    local done, ok, reason = false, false, nil
+    local cA = mover.Arrived:Once(function() done, ok = true, true end)
+    local cF = mover.Failed:Once(function(r) done, reason = true, r end)
+    mover:MoveTo(target)
+    local t0 = os.clock()
+    while not done do
+        if model.Parent == nil then reason = "Gone"; break end             -- V2 fires nothing on removal (V2 _alive)
+        if os.clock() - t0 > (timeoutSec or 95) then reason = "Timeout"; mover:Stop(); break end
+        task.wait(0.1)
+    end
+    cA:Disconnect(); cF:Disconnect()
+    if reason == "NoPath" then telAdd(model, "NoPathCount")
+    elseif reason == "NoFloor" then telAdd(model, "V2NoFloorCount")
+    elseif reason == "Stuck" then telAdd(model, "V2StuckCount")          -- no warp on Stuck until the CEO picks A/B (INTEG §5)
+    elseif reason == "Timeout" then telAdd(model, "V2TimeoutCount") end
+    return ok, reason
+end
+local function walkV(model, pos, t)                   -- the single switch point; C4 routes the 8 call sites here
+    if model:GetAttribute("Mover") == "v2" then return v2Walk(model, pos) end
+    return walkTo(model, pos, t)
+end
+local function destroyMover(model)
+    local m = movers[model]
+    if m then movers[model] = nil; pcall(function() m:Destroy() end) end
+end
+-- ===== end GuestMoverV2 bridge =====
 
 -- เดินลงจากบนต้นไปจุดออก โดย "ย้อน path ขาขึ้น" (คำนวณ exit→targetTop = ใช้บันได แล้วเดินย้อน) —
 -- กัน pathfinding ขาลงเลือก "กระโดดตกลงตรงๆ" (AgentCanJump ทำให้ทางตกตรงถูกกว่าบันได → ตกต้นไม้ เช่น L1 slot5-6)
@@ -844,9 +879,9 @@ local function walkToPadFront(model, pad)
         if attempt % 5 == 0 then
             -- สำรองตอนติดจริง: แวะ "กิ่งของห้อง" ก่อน (จุดที่ navmesh เข้าถึงง่าย) แล้วค่อยลองใหม่
             local bp = branchPosForPad(model, pad)
-            if bp then walkTo(model, bp, 12) end
+            if bp then walkV(model, bp, 12) end
         else
-            walkTo(model, frontTarget(dirs[((attempt - 1) % #dirs) + 1]), 12)
+            walkV(model, frontTarget(dirs[((attempt - 1) % #dirs) + 1]), 12)
         end
         local d = padDistH()
         if d < bestDist - 3 then bestDist = d; noProgress = 0 else noProgress = noProgress + 1 end
@@ -863,7 +898,7 @@ local function walkToPadFront(model, pad)
     if hrpIn and humIn then
         -- 🚶 R1 (นโยบายเดิน 7 ต.ค.): ถอดวาร์ปจัดแนวแล้ว — ยังไม่อยู่ฝั่งประตู → เดิน (pathfinding อ้อมห้อง) ไปหน้าประตูเอง
         if not onFrontSide() then
-            walkTo(model, frontTarget(0), 8)
+            walkV(model, frontTarget(0), 8)
             if model.Parent == nil then return false end
         end
         -- 🚶 R4: เดินทะลุประตูเข้าไปถึง "กึ่งกลางห้อง" เอง (≤2 stud แนวราบ) — ติด → R2 กระโดด → R3 ก้าวข้ามทีละช่วง 4 stud
@@ -1132,16 +1167,39 @@ end
 --    ไม่มีเพดาน: path ใหม่ไม่คืบ 3 รอบติด → respawn ไป crumb ใกล้สุดที่เคยยืนจริง (≥4 stud จากจุดติด) แล้วย้อนรอยต่อ (ExitRespawnCount)
 --    คืนเมื่อ exitDistH ≤ EXIT_REACH เท่านั้น (หรือโมเดลหาย) — ไม่มีจางหายกลางทางแล้ว · ExitFar = ระยะตอนถึงจริง · ExitMode = "trail"/"repath"
 local function walkExit(model, exitPos, seg)
+    local isV2 = model:GetAttribute("Mover") == "v2"
     local function exitDistH()
         local h = model:FindFirstChild("HumanoidRootPart"); if not h then return math.huge end
         return Vector3.new(h.Position.X - exitPos.X, 0, h.Position.Z - exitPos.Z).Magnitude
     end
     local function repathed() telAdd(model, "ExitRepathCount"); telAdd(script, "TotalExitRepaths") end
+    -- C4-G: v2 last-resort warp target. nearestCrumb(seg, pos, 4) = closest crumb >= 4 studs in ANY direction, so it could land in the same pocket (C4-S3 G11: 7 studs) or behind the guest.
+    --   v2 rule: only crumbs further down the trail toward the exit (index below the stuck crumb AND below the last warp's crumb), >= V2W_OUT*(1+esc) studs flat from the stuck point.
+    --   A new stall within V2W_SAME studs (flat) of the last warp's stuck point or landing = esc + 1. No crumb qualifies = seg[1] (if >= 4 studs away), then exitPos once. Index 0 = exitPos.
+    local V2W_OUT, V2W_SAME = 12, 10
+    local v2Prev, v2PrevAt, v2PrevTo, v2Esc = math.huge, nil, nil, 0
+    local function v2WarpTarget(pos)
+        local function flat(a, b) return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude end
+        if v2PrevAt and (flat(pos, v2PrevAt) <= V2W_SAME or flat(pos, v2PrevTo) <= V2W_SAME) then v2Esc += 1 else v2Esc = 0 end
+        local n = seg and #seg or 0
+        local si, sd = n, math.huge
+        for i = 1, n do local dd = (seg[i] - pos).Magnitude; if dd < sd then si, sd = i, dd end end
+        local top, need, j = math.min(si, v2Prev) - 1, V2W_OUT * (1 + v2Esc), nil
+        for i = top, 1, -1 do if flat(seg[i], pos) >= need then j = i; break end end
+        if not j and top >= 1 and flat(seg[1], pos) >= 4 then j = 1 end
+        local to = j and seg[j] or nil
+        if not to and v2Prev ~= 0 then j = 0; to = exitPos + Vector3.new(0, 2, 0) end
+        if not to then return nil end
+        v2Prev, v2PrevAt, v2PrevTo = j, pos, to
+        return to
+    end
     local mode = "repath"
     if seg and #seg > 0 then
+        do   -- C4-F: v2 walks the trail back too, same followTrail as v1; was C4 'if not isV2 then'
         local r = followTrail(model, seg, "exitTrail")
         if r == "gone" or model.Parent == nil then return end
         if r == "ok" then mode = "trail" else repathed() end
+        end
     else
         repathed()   -- ไม่มีรอยเท้าให้ย้อน (เช่น ลิฟต์ลงไม่มี TeleportStand) → หาเส้นใหม่ตั้งแต่แรก
     end
@@ -1150,15 +1208,21 @@ local function walkExit(model, exitPos, seg)
         if not model:FindFirstChild("HumanoidRootPart") then return end
         rounds += 1
         mode = "repath"
-        walkTo(model, exitPos, 15)
+        walkV(model, exitPos, 15)
         if model.Parent == nil then return end
         local d = exitDistH()
         if d < bestD - 3 then bestD = d; fails = 0 else fails += 1 end
+        do   -- C4-F: v2 gets the exit respawn too (nearest crumb >= 4 studs) as its last-resort warp; was C4 'if not isV2 then'
         if fails >= 3 and d > EXIT_REACH then
             fails = 0
             local h2 = model:FindFirstChild("HumanoidRootPart")
             local p = h2 and nearestCrumb(seg, h2.Position, 4)
+            if isV2 and h2 then p = v2WarpTarget(h2.Position) end   -- C4-G: v2 picks a crumb further down the route (rule above walkExit loop), escalating on a repeat stall
             if h2 and p then
+                if isV2 then   -- C4-F: v2 last-resort warp (CEO 15 Oct item 2 = ข): count it + one log line for Rin
+                    telAdd(model, "V2LastResortWarpCount"); telAdd(script, "TotalV2LastResortWarps")
+                    print(string.format("[RRWARP] [V2Warp] %s phase=%s from=(%.1f,%.1f,%.1f) to=(%.1f,%.1f,%.1f) n=%d esc=%d crumb=%d/%d", model.Name, tostring(model:GetAttribute("Phase")), h2.Position.X, h2.Position.Y, h2.Position.Z, p.X, p.Y + 1, p.Z, model:GetAttribute("V2LastResortWarpCount") or 0, v2Esc, v2Prev, seg and #seg or 0))   -- C4-G: exactly one [RRWARP] line per warp (RR logger skips its own jump line on the tick this counter rises)
+                end
                 h2.CFrame = CFrame.new(p + Vector3.new(0, 1, 0))   -- respawn จุดใกล้เคียงบนรอยเท้าจริง (CEO 8 ต.ค.) — ไม่ใช่จุดออก
                 telAdd(model, "ExitRespawnCount"); telAdd(script, "TotalExitRespawns")
                 task.wait(0.3)
@@ -1167,6 +1231,7 @@ local function walkExit(model, exitPos, seg)
                 if r == "ok" then mode = "trail" else repathed() end
             end
             bestD = exitDistH()
+        end
         end
         if rounds % 10 == 0 then
             print(string.format("[GuestWalk] %s exit-loop round=%d respawn=%d dist=%d", model.Name, rounds, model:GetAttribute("ExitRespawnCount") or 0, math.floor(exitDistH())))
@@ -1282,6 +1347,9 @@ local function spawnGuest(entry, guestType)
     local spawnPos = (base and guestSpawnPos(plot) or Vector3.new(0,5,0)) + spawnJitter
 
     local model, gid = makeGuestModel(guestType, spawnPos)
+    local useV2 = script:GetAttribute("UseMoverV2")                  -- Studio override, no script edit needed
+    if useV2 == nil then useV2 = Config.GuestMoverV2 == true end      -- shipped default OFF
+    model:SetAttribute("Mover", useV2 and "v2" or "v1")               -- read once; a guest never changes mover mid-trip
     guestModels[gid] = model
     model:SetAttribute("OwnerPlotIdx", plotIdx)  -- ติดเจ้าของแปลงไว้บนโมเดล — ให้ ResetPlot กวาดลูกค้าทุกคนของแปลงได้แม้อยู่ระหว่างเดินกลับ (ไม่อยู่ใน state table แล้ว)
     model:SetAttribute("GuestType", guestType.id)  -- ชนิดลูกค้า (normal/vip/premium) — ใช้ดูสถิติ/ดีบัก
@@ -1417,7 +1485,7 @@ local function spawnGuest(entry, guestType)
                 local myIdx = table.find(rq, gid) or 1
                 if myIdx ~= lastQueueIdx then
                     lastQueueIdx = myIdx
-                    walkTo(model, receptionQueuePos(plot, myIdx), 6)
+                    walkV(model, receptionQueuePos(plot, myIdx), 6)
                 end
                 if myIdx == 1 then
                     -- หัวคิว: พนักงานเช็คห้องว่างที่เกรดตรงความต้องการ (ไม่มีคนพัก + ไม่ถูกจอง)
@@ -1504,7 +1572,7 @@ local function spawnGuest(entry, guestType)
             local baseP = plot:FindFirstChild("Base")
             if baseP then
                 model:SetAttribute("Phase", "1-stair")
-                walkTo(model, stairFrontPos(plot), 8)   -- หน้าบันได ห่างตีนบันได 20 studs (หมุนตาม faceAngle) ก่อน pathfinding ขึ้น
+                walkV(model, stairFrontPos(plot), 8)   -- หน้าบันได ห่างตีนบันได 20 studs (หมุนตาม faceAngle) ก่อน pathfinding ขึ้น
                 if model.Parent == nil then reservedByPlot[plotIdx][slotId] = nil; return end
             end
 
@@ -1512,7 +1580,7 @@ local function spawnGuest(entry, guestType)
             local elevUp = guestElevatorPlan(plot, pad)
             if elevUp then
                 model:SetAttribute("Phase", "2-elev")
-                if elevUp.ground then walkTo(model, elevUp.ground, 6) end
+                if elevUp.ground then walkV(model, elevUp.ground, 6) end
                 if model.Parent == nil then reservedByPlot[plotIdx][slotId] = nil; return end
                 local hrpUp = model:FindFirstChild("HumanoidRootPart")
                 if hrpUp then telLift(model); hrpUp.CFrame = CFrame.new(elevUp.stopPos); task.wait(0.2) end   -- 📊 ลิฟต์ = วาร์ปตามดีไซน์
@@ -1578,7 +1646,7 @@ local function spawnGuest(entry, guestType)
                 centreOk = isAtRoomCentre(model, pad)
                 if not centreOk then
                     cFails += 1
-                    if cFails % 3 == 0 then
+                    if cFails % 3 == 0 and not workspace:GetAttribute("RR_NoCentreRespawn") then   -- C4-G (CEO 15 Oct item 1 = A): test switch; attribute absent = unchanged
                         local hrpC = model:FindFirstChild("HumanoidRootPart")
                         local spot = (cFront >= 2) and trailCrumbNearPad(model, pad) or nil
                         if spot then
@@ -1675,11 +1743,13 @@ local function spawnGuest(entry, guestType)
             if elevDown then
                 -- ชั้นบน: ย้อนรอยเท้าช่วงหลังลิฟต์กลับไปจุดจอด → เดินเข้าจุดจอด → ลงลิฟต์ (วาร์ปที่อนุญาตจุดเดียว)
                 if #segs >= 2 then
+                    if model:GetAttribute("Mover") ~= "v2" then   -- C4: v2 skips the upper trail and walks straight to the stop
                     local r = followTrail(model, segs[#segs], "exitTrailUp")
                     if model.Parent == nil then return end
                     if r ~= "ok" then telAdd(model, "ExitRepathCount"); telAdd(script, "TotalExitRepaths") end   -- 📊 walkTo จุดจอดข้างล่าง = เส้นใหม่
+                    end
                 end
-                walkTo(model, elevDown.stopPos, 6)
+                walkV(model, elevDown.stopPos, 6)
                 if model.Parent == nil then return end
                 local hrpDn = model:FindFirstChild("HumanoidRootPart")
                 if hrpDn and elevDown.ground then telLift(model); hrpDn.CFrame = CFrame.new(elevDown.ground); task.wait(0.2) end   -- 📊 ลิฟต์ = วาร์ปตามดีไซน์
@@ -1708,6 +1778,7 @@ local function spawnGuest(entry, guestType)
             syncGuestsToPlayer(player, plotIdx)
         end
         pcall(telEnd, model, model.Parent == nil, true)   -- 📊 สรุป 1 บรรทัด + ยอดรวม (ext=true = ถูกทำลายจากข้างนอกก่อนถึงตรงนี้)
+        destroyMover(model)   -- C3: free the V2 mover (no-op for v1 guests)
         if model.Parent then model:Destroy() end
         guestModels[gid] = nil
     end)

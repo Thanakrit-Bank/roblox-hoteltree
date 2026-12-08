@@ -25,7 +25,7 @@ local Config       = require(RS.Modules.Config)
 local MaterialDefs = require(RS.Modules.MaterialDefs)
 local DataService  = require(script.Parent.DataService)
 local ToolService  = require(script.Parent.ToolService)  -- อัปเดต hotbar เมื่อเก็บวัตถุดิบ (ไม่ circular)
-local BlueprintDefs = require(RS.Modules.BlueprintDefs)  -- M4: ดรอปใบ Blueprint 0.5% ตอนเก็บต้น (อ่าน DropChance สดทุกครั้ง)
+local BlueprintDefs = require(RS.Modules.BlueprintDefs)  -- M4: ดรอปใบ Blueprint ตอนเก็บต้น อัตรา = BlueprintDefs.DropChance (อ่านสดทุกครั้ง) · TEMP 0.5 ตาม dl-043 ค่าจริง 0.005 ต้องคืนก่อน publish — ดู BlueprintDefs:25
 local bpRng = Random.new()  -- M4: RNG แยกของการทอยใบ — ห้ามใช้ RNG สุ่มชิ้นดรอปเดิม
 
 local Notify         = RS.Remotes.Notify
@@ -189,8 +189,8 @@ local function makeNode(pos, grade, modelName, isFlat, ptCF, ptSize, plotName)
 end
 
 -- หาตำแหน่งในพื้นที่ของจุด (raycast พื้น + เว้นระยะจาก node ที่มีอยู่จริง) แล้ววาง 1 ชิ้น · คืน node/nil
-local function trySpawnAt(ptCF, ptSize, grade, isFlat, plotName)
-    local pool = isFlat and MaterialDefs.HarvestModels or slopePool
+local function trySpawnAt(ptCF, ptSize, grade, isFlat, plotName, poolOverride)   -- poolOverride: ใช้เฉพาะ _debugRespawn (Studio) · ทางเกมส่ง 5 ตัว = เหมือนเดิม
+    local pool = poolOverride or (isFlat and MaterialDefs.HarvestModels or slopePool)
     if #pool == 0 then return nil end
     local gap = Config.HarvestMinSpacing or 3
     for _ = 1, 14 do
@@ -359,6 +359,85 @@ local function pickup(drop, player)
     ToolService.Refresh(player)
 end
 
+-- 📘 ทอยใบ Blueprint 1 ครั้ง (ย้ายออกจาก harvest ทั้งก้อน เงื่อนไขเดิมทุกตัว · 12 ต.ค. 2026 dl-043) — harvest และ /bproll (DebugCommands, Studio เท่านั้น) เรียกตัวเดียวกัน
+--    คืน status, learnedNow · status = "noprofile" (bpId/โปรไฟล์ไม่มี) | "blocked" (เรียนแล้ว + DropIfLearned=false ไม่ทอย) | "miss" | "hit"
+function MaterialService._rollBlueprint(player, bpId, bpTree)
+    local data = bpId and BlueprintDefs.ById[bpId] and DataService.Get(player)
+    if not data then return "noprofile", false end
+    if DataService.HasLearned(data, bpId) and BlueprintDefs.DropIfLearned == false then return "blocked", false end
+    if not (bpRng:NextNumber() < (tonumber(BlueprintDefs.DropChance) or 0)) then return "miss", false end
+    local ok, code = DataService.LearnBlueprint(data, bpId)   -- เรียนซ้ำ (DropIfLearned=true) = ALREADY_LEARNED ไม่มีของเข้า
+    local msg, kind = DataService.LearnNotice(bpId, code)
+    if msg then Notify:FireClient(player, msg, kind) end
+    if ok then
+        local sync = RS.Remotes:FindFirstChild("SyncCraftBook")   -- สร้างตอน CraftService.Init · ไม่มีก็ข้าม
+        if sync then sync:FireClient(player, DataService.CraftBook(data)) end
+        ToolService.Refresh(player)
+        print(string.format("[BPLearn] %d %s %s", player.UserId, tostring(bpTree), bpId))
+    end
+    return "hit", ok
+end
+
+-- 🧪 Studio เท่านั้น (/bprespawn ใน DebugCommands): บังคับเกิด node ของโซน zoneName (nil = ทุกโซน) บนลานกลาง count ชิ้นต่อโซน ผ่าน trySpawnAt ตัวเดิม (pool = ต้นของโซนนั้น)
+--    ลานเต็ม (~25 ต้นตามระยะห่าง) อาจได้น้อยกว่า count · คืน { [ชื่อโซน] = จำนวนที่เกิด }, ResourceNodes ก่อน, หลัง · เกมจริงคืน nil
+-- ต้นของโซน z ที่ลงจุดนี้ได้ (จุดชันตัด flatOnly ออก เหมือน slopePool) — Init (โซนละ 1 ต้นก่อน) และ _debugRespawn ใช้ตัวเดียวกัน
+local function zonePool(z, isFlat)
+    local pool = {}
+    for _, m in ipairs(MaterialDefs.ZoneTrees[z] or {}) do
+        if harvestTemplates:FindFirstChild(m) and (isFlat or not MaterialDefs.HarvestFlatOnly[m]) then pool[#pool+1] = m end
+    end
+    return pool
+end
+
+function MaterialService._debugRespawn(zoneName, count)
+    if not game:GetService("RunService"):IsStudio() then return nil end
+    local pad = workspace:FindFirstChild(DROP_ZONE_NAME)
+    if not (pad and pad:IsA("BasePart") and nodesFolder and nodesFolder.Parent and harvestTemplates) then return nil end
+    local isFlat = math.deg(math.acos(math.clamp(pad.CFrame.UpVector:Dot(Vector3.new(0,1,0)), -1, 1))) < (Config.HarvestFlatMaxAngle or 10)
+    local before, made = #nodesFolder:GetChildren(), {}
+    for _, z in ipairs(MaterialDefs.Zones) do
+        if zoneName == nil or z == zoneName then
+            local pool = zonePool(z, isFlat)
+            made[z] = 0
+            for _ = 1, 40 do
+                if made[z] >= count or #pool == 0 then break end
+                if trySpawnAt(pad.CFrame, pad.Size, Config.HarvestPlotGrade or 1, isFlat, nil, pool) then made[z] += 1 end
+            end
+        end
+    end
+    return made, before, #nodesFolder:GetChildren()
+end
+
+-- 🔁 TR-1 (15 ต.ค. 2026 · CEO ข้อ 4 = ก): respawn ที่ trySpawnAt ลงไม่ได้ (ลานเกือบเต็ม ~25 ต้น ลงได้แค่ 1.5–7% ต่อครั้ง) ลองใหม่ทุก RESPAWN_RETRY_EVERY วิ จนกว่าจะลง
+--    trySpawnAt/pool/ระยะห่างเดิมทุกตัว · 1 ต้นที่ถูกเก็บ = retry ค้าง 1 ตัว (task.delay ต่อกันทีละครั้ง ไม่วนถี่)
+--    หยุดเมื่อ ResourceNodes ถูกแทน/หาย, ลานกลางหาย หรือเซิร์ฟเวอร์กำลังปิด · log 1 บรรทัดต่อต้นที่ต้อง retry · ResourceNodes.TreeRespawnRetryCount = จำนวนครั้งที่ retry สะสม
+local RESPAWN_RETRY_EVERY = 5
+local shuttingDown = false
+
+local function respawnWithRetry(ptCF, ptSize, grade, isFlat, plotName)
+    local folder, t0, attempts = nodesFolder, os.clock(), 0
+    local function attempt()
+        if shuttingDown or folder ~= nodesFolder or not (folder and folder.Parent) or not workspace:FindFirstChild(DROP_ZONE_NAME) then
+            if attempts > 0 then
+                print(("[MaterialService] TreeRespawnRetry หยุด zone=%s attempts=%d secs=%.1f (ลาน/โฟลเดอร์หาย หรือเซิร์ฟเวอร์ปิด)"):format(DROP_ZONE_NAME, attempts, os.clock() - t0))
+            end
+            return
+        end
+        attempts += 1
+        local node = trySpawnAt(ptCF, ptSize, grade, isFlat, plotName)
+        if node then
+            if attempts > 1 then
+                local z = (MaterialDefs.HarvestZone and MaterialDefs.HarvestZone[node:GetAttribute("TreeModel")]) or "?"
+                print(("[MaterialService] TreeRespawnRetry zone=%s tree=%s attempts=%d secs=%.1f"):format(z, tostring(node:GetAttribute("TreeModel")), attempts, os.clock() - t0))
+            end
+            return
+        end
+        folder:SetAttribute("TreeRespawnRetryCount", (folder:GetAttribute("TreeRespawnRetryCount") or 0) + 1)
+        task.delay(RESPAWN_RETRY_EVERY, attempt)
+    end
+    attempt()
+end
+
 -- กด E ที่ต้น (ใครก็กดได้): ต้นหาย → ของดรอปตกพื้นรอบโคน (ยังไม่เข้ากระเป๋า) → ต้นเกิดใหม่ตำแหน่งสุ่ม
 local function harvest(node, player)
     local matId = node:GetAttribute("MaterialId")
@@ -390,25 +469,13 @@ local function harvest(node, player)
         local bpTree = node:GetAttribute("TreeModel") or def.model
         local tdef = bpTree and MaterialDefs.TreeByModel and MaterialDefs.TreeByModel[bpTree]
         local bpId = tdef and BlueprintDefs.ForZone(tdef.zone)   -- ผ่าน ZoneKey เท่านั้น → "bp_zone_"..key
-        local data = bpId and BlueprintDefs.ById[bpId] and DataService.Get(player)
-        if data and not (DataService.HasLearned(data, bpId) and BlueprintDefs.DropIfLearned == false)
-            and bpRng:NextNumber() < (tonumber(BlueprintDefs.DropChance) or 0) then
-            local ok, code = DataService.LearnBlueprint(data, bpId)   -- เรียนซ้ำ (DropIfLearned=true) = ALREADY_LEARNED ไม่มีของเข้า
-            local msg, kind = DataService.LearnNotice(bpId, code)
-            if msg then Notify:FireClient(player, msg, kind) end
-            if ok then
-                local sync = RS.Remotes:FindFirstChild("SyncCraftBook")   -- สร้างตอน CraftService.Init · ไม่มีก็ข้าม
-                if sync then sync:FireClient(player, DataService.CraftBook(data)) end
-                ToolService.Refresh(player)
-                print(string.format("[BPLearn] %d %s %s", player.UserId, tostring(bpTree), bpId))
-            end
-        end
+        MaterialService._rollBlueprint(player, bpId, bpTree)   -- gate HasLearned/DropIfLearned → ทอย DropChance → LearnBlueprint (เงื่อนไขเดิมทุกตัว)
     end
 
-    -- respawn: สุ่ม "ตำแหน่งใหม่" ในจุดเดิม (ไม่ซ้ำที่เดิม) + ชนิดตรงประเภทจุด
-    task.delay(Config.MaterialRespawn or 8, function()
-        if ptCF and ptSize then trySpawnAt(ptCF, ptSize, grade, isFlat, plotName) end
-    end)
+    -- respawn: สุ่ม "ตำแหน่งใหม่" ในจุดเดิม (ไม่ซ้ำที่เดิม) + ชนิดตรงประเภทจุด · ลงไม่ได้ = retry จนลง (TR-1 respawnWithRetry)
+    if ptCF and ptSize then
+        task.delay(Config.MaterialRespawn or 8, respawnWithRetry, ptCF, ptSize, grade, isFlat, plotName)
+    end
 end
 
 function MaterialService.PushInventory(player)
@@ -587,6 +654,11 @@ function MaterialService.Init()
         local isFlat = math.deg(math.acos(math.clamp(pad.CFrame.UpVector:Dot(Vector3.new(0,1,0)), -1, 1))) < flatMax
         local n = math.clamp(math.floor((pad.Size.X * pad.Size.Z) / areaPer + 0.5), 1, padMax)
         local nodeCount = 0
+        -- 🌱 (12 ต.ค. 2026 · Bone Zone เกิด 0/7) ลานจุได้แค่ ~25–31 ต้น (ระยะห่าง 8 + รัศมีจริง) โซนต้นใหญ่จึงแพ้การสุ่มจนได้ 0 ⇒ ลงโซนละ 1 ต้นตอนลานยังว่าง ที่เหลือสุ่ม uniform ตาม dl-027 เหมือนเดิม
+        for _, z in ipairs(MaterialDefs.Zones) do
+            local zp = zonePool(z, isFlat)
+            if #zp > 0 and trySpawnAt(pad.CFrame, pad.Size, dropGrade, isFlat, nil, zp) then nodeCount += 1 end
+        end
         for _ = 1, n do
             if trySpawnAt(pad.CFrame, pad.Size, dropGrade, isFlat, nil) then nodeCount += 1 end
         end
@@ -611,6 +683,7 @@ function MaterialService.Init()
     end
 
     PPS.PromptTriggered:Connect(onTriggered)
+    game:BindToClose(function() shuttingDown = true end)   -- TR-1: retry respawn หยุดตอนเซิร์ฟเวอร์ปิด
 end
 
 return MaterialService

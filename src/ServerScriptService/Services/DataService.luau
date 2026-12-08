@@ -29,10 +29,10 @@ local PROFILE_TEMPLATE = {
                                     --   ⚠️ ใช้ false ไม่ใช่ nil เพราะ template ของ ProfileStore เก็บค่า nil ไม่ได้ (เท่ากับไม่มี field)
                                     --   false เป็น falsy เหมือน nil ⇒ ทุกจุดที่เช็ค `if profile.OffHand` / `if id then` ทำงานเหมือนเดิมทุกประการ
     -- 📘 Blueprint craft (v4 · CEO W3/C2/C6 2 ต.ค. 2026) — ไม่มี nil (บทเรียน OffHand) · ไม่มีตัวนับ pity ใด ๆ
-    Learned = { bp_zone_Sweet = true },               -- สูตรที่ปลดแล้ว [bpId]=true ถาวร (ไม่มีทางกลับเป็น false) · Sweet ได้ตั้งแต่ต้น
+    Learned = {},                                     -- สูตรที่ปลดแล้ว [bpId]=true ถาวร (ไม่มีทางกลับเป็น false) · ทุกโซนรวม Sweet ต้องได้จากดรอป (CEO 12 ต.ค. 2026 · ขั้น v6)
     Blueprints = {},                                  -- ใบ Blueprint ที่ถือแต่ยังไม่ใช้ [bpId]=จำนวน · เหลือ 0 = ลบคีย์
     CraftStats = { Rooms = 0, Vip = 0, Recycled = 0 }, -- ตัวนับสถิติคราฟ/VIP/รีไซเคิล
-    Version = 5,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
+    Version = 6,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
 }
 
 -- 🔢 migration ตาม schema version — จุดเดียวของทั้งเกมที่ไต่เวอร์ชันข้อมูลผู้เล่น (เรียกหลัง Reconcile เสมอ)
@@ -40,9 +40,10 @@ local PROFILE_TEMPLATE = {
 -- ⚠️ ห้ามเปลี่ยนความหมาย field เดิม · ห้ามลบของผู้เล่นในนี้ เว้นแต่ CEO อนุมัติชัดแจ้งโดยระบุ field ทีละตัว — migration ที่ทำข้อมูลหาย กู้คืนไม่ได้
 --    ข้อยกเว้นที่อนุมัติแล้ว: v4 (CEO W3 2 ต.ค. 2026) ล้างห้อง + สูตร L1–L7 ตาม PLAN_FINAL_v2 §4.1 · field อื่นทั้งหมดคงค่าเดิม
 --                            v5 (dl-034 · CEO 11 ต.ค. 2026) ใบ Blueprint ในกระเป๋า → Learned แล้วล้าง Blueprints + คีย์ blueprint: ใน Carried/SeenItems · Learned เดิมไม่แตะ
+--                            v6 (CEO 12 ต.ค. 2026) ลบ Learned.bp_zone_Sweet ที่ได้ฟรีจาก template/v4 L5 · คีย์อื่นใน Learned ไม่แตะ
 -- หมายเหตุขอบเขตรอบแรก: โปรไฟล์ก่อนมี Version จะถูก Reconcile เติมเป็น 1 ไปแล้ว ⇒ แยกจากโปรไฟล์ใหม่ไม่ได้
 -- ซึ่งไม่เป็นไร เพราะ v0→v1 ไม่มีการย้ายข้อมูลเลย (เพิ่ม field ล้วน ๆ ซึ่ง Reconcile จัดการครบ) — ตั้งแต่ v2 ไปจะแยกได้ชัด
-local SCHEMA_VERSION = 5
+local SCHEMA_VERSION = 6
 
 -- 🔢 ขั้น v5 (dl-034 · Inventory v2 S4) แยกเป็นฟังก์ชันให้ harness เทสตรงได้ (_QA.MigrateV5) → learned, dropped, zones
 --    learned = โซนที่เพิ่งเรียน · dropped = ใบที่ถูกล้าง: ใบส่วนเกิน / ใบของโซนที่เรียนแล้ว / id ไม่ valid หรือจำนวนไม่ใช่เลข ≥ 1 (นับคีย์ละ 1) / คีย์ blueprint: ใน Carried+SeenItems
@@ -78,6 +79,16 @@ local function migrateV5(data)
         if newly[bp.id] then zones[#zones + 1] = bp.zone .. " Zone" end
     end
     return learned, dropped, zones
+end
+
+-- 🔢 ขั้น v6 (CEO 12 ต.ค. 2026 · Sweet ไม่ฟรีแล้ว) แยกเป็นฟังก์ชันให้ harness เทสตรงได้ (_QA.MigrateV6) → removed (0/1)
+--    ลบ bp_zone_Sweet ทุกโปรไฟล์ที่ < v6 โดยไม่แยกที่มา: ถึง v5 ไม่มีโปรไฟล์ไหนได้ Sweet จากดรอปจริงได้เลย
+--    (template + Reconcile ใส่ Sweet ให้ทุกคนตั้งแต่ v4 ⇒ harvest ข้ามการทอยเพราะ DropIfLearned=false · /givebp ตอบ ALREADY_LEARNED · v5 ข้ามโซนที่เรียนแล้ว)
+local function migrateV6(data)
+    if type(data.Learned) ~= "table" then data.Learned = {}; return 0 end
+    if data.Learned.bp_zone_Sweet == nil then return 0 end
+    data.Learned.bp_zone_Sweet = nil
+    return 1
 end
 
 local function migrateSchema(data)
@@ -171,8 +182,13 @@ local function migrateSchema(data)
         v5log = { learned = learned, dropped = dropped, zones = zones }
         v = 5
     end
+    local v6log   -- สรุปขั้น v6 (Load เอาไป print) · nil = ขั้น v6 ไม่ได้รัน
+    if v < 6 then   -- CEO 12 ต.ค. 2026: Sweet ไม่ฟรี ต้องดรอปเหมือนโซนอื่น · ลบเฉพาะ Learned.bp_zone_Sweet
+        v6log = { sweetRemoved = migrateV6(data) }
+        v = 6
+    end
     data.Version = math.max(v, SCHEMA_VERSION)   -- โปรไฟล์จากบิลด์ใหม่กว่า (v สูงกว่า) คงเลขเดิมไว้ ไม่ถอยหลัง
-    return v4log, v5log
+    return v4log, v5log, v6log
 end
 
 local PlayerStore = ProfileStore.New("PlayerData_v1", PROFILE_TEMPLATE)
@@ -199,7 +215,7 @@ local function loadFromStore(store, key, player)
 
     profile:AddUserId(player.UserId)   -- GDPR
     profile:Reconcile()                -- เติม field ใหม่ ๆ ที่เพิ่มภายหลัง
-    local v4log, v5log = migrateSchema(profile.Data)   -- 🔢 ไต่เวอร์ชันข้อมูล (ต้องอยู่หลัง Reconcile — ไม่งั้น field ใหม่ยังไม่มีให้ดู)
+    local v4log, v5log, v6log = migrateSchema(profile.Data)   -- 🔢 ไต่เวอร์ชันข้อมูล (ต้องอยู่หลัง Reconcile — ไม่งั้น field ใหม่ยังไม่มีให้ดู)
     if v4log then   -- 📝 หลักฐานการล้างบนเซิร์ฟเวอร์จริง (QA C11) — หนึ่งบรรทัดต่อผู้เล่นที่เพิ่งไต่ขึ้น v4
         print(("[DataService] migrate v%s→v4 user=%s rooms=%s slots=%s carriedRoom=%s seenRoom=%s duck=%s duckDrop=%s"):format(
             tostring(v4log.from), tostring(player.UserId), tostring(v4log.rooms), tostring(v4log.slots),
@@ -210,6 +226,9 @@ local function loadFromStore(store, key, player)
         if v5log.learned > 0 then
             pendingNotice[profile.Data] = { player = player, msg = ("Blueprints learned from your bag: %s"):format(table.concat(v5log.zones, ", ")) }
         end
+    end
+    if v6log then   -- 📝 หนึ่งบรรทัดต่อผู้เล่นที่เพิ่งไต่ขึ้น v6
+        print(("[migrate v5→v6] user=%d sweetRemoved=%d"):format(player.UserId, v6log.sweetRemoved))
     end
 
     -- 🧪 เทส (Studio เท่านั้น — มี guard IsStudio จึงไม่หลุดเข้าเกมจริง): เติมห้อง SS (grade 8 = เกรดสูงสุด) ในคลังให้พอเทส L1-L5 (สูงสุด 66 ช่อง)
@@ -333,7 +352,7 @@ end
 
 -- 🧪 test seam (QA Seam-A · การ์ด ③): ให้เทสเรียก migrate + template บน store ปลอม `ProfileStore.New("QA_V4_*", Template).Mock`
 --    อ่านอย่างเดียว ห้ามแก้ Template จากข้างนอก · ไม่มีผลกับเกม (ไม่มีโค้ดเกมเรียก)
-DataService._QA = { Template = PROFILE_TEMPLATE, Migrate = migrateSchema, MigrateV5 = migrateV5, SchemaVersion = SCHEMA_VERSION }
+DataService._QA = { Template = PROFILE_TEMPLATE, Migrate = migrateSchema, MigrateV5 = migrateV5, MigrateV6 = migrateV6, SchemaVersion = SCHEMA_VERSION }
 -- 🧪 Seam-B (QA): โหลดโปรไฟล์ผ่านเส้นทาง Load จริง (StartSession→Reconcile→migrate→handout) บน store ที่เทสส่งมา (`store.Mock`)
 --    มีเฉพาะใน Studio และเช็ค IsStudio ซ้ำตอนเรียก ⇒ เกมจริงไม่มีทางเรียกได้
 if game:GetService("RunService"):IsStudio() then

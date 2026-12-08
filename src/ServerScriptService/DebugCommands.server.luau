@@ -17,6 +17,7 @@ local ToolService    = require(SSS.Services.ToolService)      -- Refresh = อ�
 local BlueprintDefs  = require(RS.Modules.BlueprintDefs)       -- M4 หั่น 5: /givebp หา bpId · /bpdrop ตั้ง DropChance (MaterialService อ่านสดทุกครั้ง)
 local CoreTierDefs   = require(RS.Modules.CoreTierDefs)       -- /snap: Tiers (Core_F…Core_SS) + StoneCooldown
 local OreService     = require(SSS.Services.OreService)       -- /snap: CooldownLeft อ่าน cooldown Stone ต่อผู้เล่น (อ่านอย่างเดียว)
+local MaterialService = require(SSS.Services.MaterialService)  -- /bproll = _rollBlueprint ตัวเดียวกับ harvest · /bprespawn = _debugRespawn (instance เดียวกับที่ Main Init แล้ว)
 
 local Notify        = RS.Remotes.Notify
 local SyncInventory = RS.Remotes.SyncInventory
@@ -140,7 +141,7 @@ handlers.givebp = function(player, args)
 end
 
 -- /bpdrop <rate> — ตั้ง BlueprintDefs.DropChance สดในเซิร์ฟเวอร์นี้ (0..1 · MaterialService อ่านสดทุกครั้งที่เก็บต้น)
--- ไม่เขียนลงเซฟ ไม่แตะ ModuleScript · ปิด Play = กลับ 0.005 ตาม BlueprintDefs เอง · ไม่ใส่ค่า = บอกค่าปัจจุบัน
+-- ไม่เขียนลงเซฟ ไม่แตะ ModuleScript · ปิด Play = กลับเป็นค่าใน BlueprintDefs:25 · ไม่ใส่ค่า = บอกค่าปัจจุบัน
 handlers.bpdrop = function(player, args)
     local old = BlueprintDefs.DropChance
     if args[1] == nil then say(player, string.format("🎲 bpdrop ตอนนี้ = %s · ใช้: /bpdrop <0..1>", tostring(old))) return end
@@ -148,6 +149,88 @@ handlers.bpdrop = function(player, args)
     if not r or r ~= r or r < 0 or r > 1 then say(player, "❓ rate ต้องเป็นตัวเลข 0..1: " .. tostring(args[1])) return end
     BlueprintDefs.DropChance = r
     say(player, string.format("🎲 bpdrop %s → %s", tostring(old), tostring(r)))
+end
+
+-- 🎲 ตัวช่วยพิสูจน์ดรอปใบ (dl-043 · CEO 12 ต.ค. 2026): โซน = slug ("Bone") หรือ bpId เหมือน /givebp → bpId, slug, ชื่อโซนจริง ("Bone Zone")
+local function zoneArg(arg)
+    local bpId = arg and bpIdFor(arg)
+    if not bpId then return nil end
+    local slug = BlueprintDefs.ById[bpId].zone
+    for zoneName, s in pairs(BlueprintDefs.ZoneKey) do
+        if s == slug then return bpId, slug, zoneName end
+    end
+    return bpId, slug, nil
+end
+
+local function zoneList()
+    local zs = {}
+    for _, bp in ipairs(BlueprintDefs.List) do table.insert(zs, bp.zone) end
+    return table.concat(zs, ", ")
+end
+
+-- บรรทัดผลดิบของ /bproll /bpforget /bprespawn: print ขึ้นต้นด้วย [คำสั่ง] ตรงตัว (QA grep ได้) + เก็บเข้า capture ของ DebugInvoke · ไม่ยิง toast
+local function emit(line)
+    print(line)
+    if capture then table.insert(capture, line) end
+end
+
+-- /bproll <zone> <n> — ทอยใบโซนนั้น n ครั้ง (1..200) กับโปรไฟล์ผู้พิมพ์ ผ่าน MaterialService._rollBlueprint ตัวเดียวกับ harvest (gate → DropChance → LearnBlueprint + toast/SyncCraftBook เดิม)
+--    ไม่เก็บต้น ไม่ดรอปชิ้นส่วน · blockedAfterLearn = ครั้งที่ gate บล็อกเพราะเรียนแล้ว (พิสูจน์ "ไม่ดรอปซ้ำ")
+handlers.bproll = function(player, args)
+    local bpId, slug = zoneArg(args[1])
+    local n = tonumber(args[2])
+    if not bpId or not n or n < 1 or n > 200 or n % 1 ~= 0 then say(player, "Usage: /bproll <zone> <n 1..200> · zones: " .. zoneList()) return end
+    if not DataService.Get(player) then say(player, "Profile not loaded yet") return end
+    local firstHit, hits, blocked = nil, 0, 0
+    for i = 1, n do
+        local status, learnedNow = MaterialService._rollBlueprint(player, bpId, "debug:bproll")
+        if status == "noprofile" then say(player, "Profile not loaded yet") return end
+        if status == "blocked" then blocked += 1 end
+        if status == "hit" then hits += 1; firstHit = firstHit or i end
+        emit(string.format("[bproll] zone=%s try=%d hit=%s learnedNow=%s", slug, i, tostring(status == "hit"), tostring(learnedNow)))
+    end
+    emit(string.format("[bproll] zone=%s n=%d firstHitAt=%s hits=%d blockedAfterLearn=%d", slug, n, firstHit and tostring(firstHit) or "none", hits, blocked))
+end
+
+-- /bpforget <zone|all> — ลบ Learned ของโซนนั้นออกจากโปรไฟล์ผู้พิมพ์ (ตารางเดียวกับที่ /givebp เขียน) → ทอยโซนเดิมใหม่ได้ · SyncCraftBook ให้ UI ตาม
+handlers.bpforget = function(player, args)
+    local ids = {}
+    if args[1] and args[1]:lower() == "all" then
+        for _, bp in ipairs(BlueprintDefs.List) do table.insert(ids, bp.id) end
+    elseif zoneArg(args[1]) then
+        ids = { (zoneArg(args[1])) }
+    else
+        say(player, "Usage: /bpforget <zone|all> · zones: " .. zoneList())
+        return
+    end
+    local profile = DataService.Get(player)
+    if not profile then say(player, "Profile not loaded yet") return end
+    for _, id in ipairs(ids) do
+        local was = DataService.HasLearned(profile, id)
+        if type(profile.Learned) == "table" then profile.Learned[id] = nil end
+        emit(string.format("[bpforget] zone=%s wasLearned=%s learnedNow=%s", BlueprintDefs.ById[id].zone, tostring(was), tostring(DataService.HasLearned(profile, id))))
+    end
+    local sync = RS.Remotes:FindFirstChild("SyncCraftBook")
+    if sync then sync:FireClient(player, DataService.CraftBook(profile)) end
+    ToolService.Refresh(player)
+end
+
+-- /bprespawn [zone|all] [n] — บังคับเกิดต้นของโซนนั้น n ต้น (ค่าเริ่ม 1, สูงสุด 20) บนลานกลางทันที · ไม่ใส่/all = ทุกโซนโซนละ n · ผ่าน trySpawnAt ตัวเดิม
+--    ลานเต็ม = ได้น้อยกว่า n (เก็บต้นทิ้งก่อนแล้วสั่งใหม่) · ต้นที่เกิด respawn ตามปกติเหมือนต้นจาก Init
+handlers.bprespawn = function(player, args)
+    local zoneName, label = nil, "all"
+    if args[1] and args[1]:lower() ~= "all" then
+        local _, slug, zn = zoneArg(args[1])
+        if not zn then say(player, "Usage: /bprespawn [zone|all] [n 1..20] · zones: " .. zoneList()) return end
+        zoneName, label = zn, slug
+    end
+    local n = math.clamp(math.floor(tonumber(args[2]) or 1), 1, 20)
+    local made, before, after = MaterialService._debugRespawn(zoneName, n)
+    if not made then say(player, "bprespawn: drop pad or ResourceNodes not ready") return end
+    local parts = {}
+    for z, k in pairs(made) do table.insert(parts, (BlueprintDefs.ZoneKey[z] or z) .. "=" .. k) end
+    table.sort(parts)
+    emit(string.format("[bprespawn] zone=%s n=%d made=%s nodes=%d->%d", label, n, table.concat(parts, ","), before, after))
 end
 
 -- /snap [inv|rooms] — 📸 อ่านโปรไฟล์ของผู้พิมพแบบอ่านอย่างเดียว (QA rev2.3 PRE-SNAP · การ์ด wmuqtj4fx3)
@@ -323,5 +406,5 @@ DebugCommands.Invoke.OnInvoke = function(who, command)
     return ok, text
 end
 
-print("[Debug] DebugCommands พร้อม (Studio เท่านั้น) — /setcash <n> · /givemat <id> <n> · /mats · /givebp <zone|all> · /bpdrop <rate> · /snap [inv|rooms] · /bag · /fillitems <n>")
+print("[Debug] DebugCommands พร้อม (Studio เท่านั้น) — /setcash <n> · /givemat <id> <n> · /mats · /givebp <zone|all> · /bpdrop <rate> · /bproll <zone> <n> · /bpforget <zone|all> · /bprespawn [zone|all] [n] · /snap [inv|rooms] · /bag · /fillitems <n>")
 print("[Debug] ServerStorage.DebugInvoke พร้อม — Invoke(playerหรือชื่อ, \"/setcash 20\") → ok, text")

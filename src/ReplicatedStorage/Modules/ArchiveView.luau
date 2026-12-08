@@ -34,14 +34,13 @@ local COL = {
 	stroke = Color3.fromRGB(70, 75, 90), field = Color3.fromRGB(46, 49, 61), white = Color3.new(1, 1, 1),
 	title = Color3.fromRGB(255, 225, 130), green = Color3.fromRGB(70, 170, 90), learnedSub = Color3.fromRGB(168, 245, 187),
 	lockedTitle = Color3.fromRGB(138, 144, 176), lockedSub = Color3.fromRGB(108, 117, 125),
-	pink = Color3.fromRGB(255, 0, 127), starter = Color3.fromRGB(230, 170, 40), back = Color3.fromRGB(70, 130, 210),
+	pink = Color3.fromRGB(255, 0, 127), back = Color3.fromRGB(70, 130, 210),
 	close = Color3.fromRGB(180, 60, 60), muted = Color3.fromRGB(150, 155, 170),
 }
 local ICON = {
 	Sweet = "🍭", Bone = "🦴", Duck = "🦆", Cosmic = "🌌", Garden = "🌷",
 	Beach = "🏖️", Mushroom = "🍄", Cookie = "🍪", Glass = "🔮",
 }
-local STARTER_ZONE = "Sweet"
 
 -- state ระดับโมดูล (require ซ้ำจาก controller ไหนก็ได้ตารางเดิม)
 local learned: { [string]: boolean }? = nil      -- nil = ยังไม่ได้ Sync แรก ⇒ "Loading…"
@@ -205,8 +204,6 @@ local function render()
 		c.check.Visible = has
 		if isNew then
 			c.tag.Text = "NEW"; c.tag.BackgroundColor3 = COL.pink; c.tag.Visible = true
-		elseif has and c.bp.zone == STARTER_ZONE then
-			c.tag.Text = "STARTER"; c.tag.BackgroundColor3 = COL.starter; c.tag.Visible = true
 		else
 			c.tag.Visible = false
 		end
