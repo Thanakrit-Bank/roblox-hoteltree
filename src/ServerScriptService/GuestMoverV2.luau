@@ -9,7 +9,7 @@ local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
-local ANKLE_OFFSET = 0.5 -- probe origin height above the feet
+local ANKLE_OFFSET = 2.0 -- probe origin height above the feet; above a 1.6-stud stair riser (W2b-2h O2)
 local MAX_FRAME_STEP = 10 -- a larger per-frame jump is an outside warp, not walking
 local FILTER_REFRESH = 1 -- seconds between rebuilds of the probe exclude list
 local STUCK_LIMIT = 3 -- consecutive stuck windows before Failed("Stuck")
@@ -24,7 +24,7 @@ local DEFAULTS = {
 	-- GuestService makeGuestModel (L320) and accessory loop (L372)
 	CollisionGroup = "Guests",
 	ProbeAhead = 2.5,
-	ProbeDown = 6,
+	ProbeDown = 7.5, -- W2b-2h O2: +1.5 with ANKLE_OFFSET, so the lowest point reached stays feet - 5.9
 	StuckWindow = 2.0,
 	StuckDist = 0.5,
 	MaxRepathPerMove = 6,
@@ -36,6 +36,7 @@ local DEFAULTS = {
 	ArriveRadius = 1.5, -- horizontal distance that counts as reaching the final waypoint
 	RepathDelay = 0.25, -- wait before retrying a failed ComputeAsync
 	MoveToRefresh = 5, -- re-issue Humanoid:MoveTo before its built-in 8 s timeout
+	AnchorPoints = false, -- W2b-2a: { Vector3 } link-end world points; false/empty = no anchor re-path (as before)
 }
 
 ------------------------------------------------------------------------------
@@ -238,6 +239,7 @@ function Mover.MoveTo(self: any, target: Vector3)
 		stuckStreak = 0,
 		noFloorAt = nil :: Vector3?,
 		probeFrame = 0,
+		linkLogged = 0,
 	}
 	self._run = run
 	task.spawn(function()
@@ -299,6 +301,8 @@ function Mover._fail(self: any, run: any, reason: string)
 	self._run = nil
 	self._stats.failed += 1
 	self:_halt()
+	local p = self._root.Position
+	print(string.format("[V2Fail] guest=%s reason=%s pos=(%.1f,%.1f,%.1f) repaths=%d wp=%d/%d", self._character.Name, reason, p.X, p.Y, p.Z, run.repaths, run.wpIndex, #run.waypoints))
 	self.Failed:Fire(reason)
 end
 
@@ -318,6 +322,7 @@ end
 -- cancelled, character gone, or a Failed signal already fired.
 function Mover._compute(self: any, run: any): boolean
 	local cfg = self.Config
+	local anchorTried = false
 	while true do
 		if os.clock() - run.startedAt > cfg.MoveTimeout then
 			self:_fail(run, "Timeout")
@@ -360,11 +365,87 @@ function Mover._compute(self: any, run: any): boolean
 				fresh:Destroy()
 			end)
 		end
+		if not anchorTried and ok and self._path.Status == Enum.PathStatus.NoPath and type(cfg.AnchorPoints) == "table" and #cfg.AnchorPoints > 0 then
+			anchorTried = true -- W2b-2a: once per _compute call
+			if self:_nearestMeshAnchor(run, from) then
+				return true
+			end
+			if not self:_alive(run) then
+				return false
+			end
+		end
 		task.wait(cfg.RepathDelay)
 		if not self:_alive(run) then
 			return false
 		end
 	end
+end
+
+-- W2b-2a/2b: after a NoPath from the guest's own spot, try up to 6 candidates: AnchorPoints (link ends) within
+-- 32 studs nearest first, then 4 points 3 studs around with the tries left. Walk with MoveTo to the first one the
+-- target is reachable from, then load that path. Never teleports. Returns false on none/timeout so the caller
+-- carries on exactly as before.
+function Mover._nearestMeshAnchor(self: any, run: any, from: Vector3): boolean
+	local cfg = self.Config
+	local function nearestFirst(a: Vector3, b: Vector3): boolean
+		return (a - from).Magnitude < (b - from).Magnitude
+	end
+	local links: { Vector3 } = {}
+	for _, p in ipairs(cfg.AnchorPoints) do
+		if typeof(p) == "Vector3" and (p - from).Magnitude <= 32 then
+			table.insert(links, p)
+		end
+	end
+	table.sort(links, nearestFirst)
+	local cands: { { p: Vector3, kind: string } } = {}
+	for _, p in ipairs(links) do
+		table.insert(cands, { p = p, kind = "link" })
+	end
+	for _, o in ipairs({ Vector3.new(3, 0, 0), Vector3.new(-3, 0, 0), Vector3.new(0, 0, 3), Vector3.new(0, 0, -3) }) do
+		table.insert(cands, { p = from + o, kind = "ring" })
+	end
+	local tried, picked, kind = 0, nil :: Vector3?, cands[1].kind
+	for _, c in ipairs(cands) do
+		if tried >= 6 or not self:_alive(run) then
+			break
+		end
+		tried += 1
+		run.computing = true
+		local ok = pcall(function()
+			self._path:ComputeAsync(c.p, run.target)
+		end)
+		run.computing = false
+		if ok and self._path.Status == Enum.PathStatus.Success and #self._path:GetWaypoints() > 0 then
+			picked, kind = c.p, c.kind
+			break
+		end
+	end
+	local result = "none"
+	local shown = picked or cands[1].p
+	local dist = (shown - from).Magnitude
+	if picked then
+		local waypoints = self._path:GetWaypoints()
+		local limit = dist / math.max(self._humanoid.WalkSpeed, 1) * 2 + 1
+		local t0 = os.clock()
+		result = "timeout"
+		self._humanoid:MoveTo(picked)
+		while self:_alive(run) and os.clock() - t0 <= limit do
+			local pos = self._root.Position
+			if flat(picked - pos).Magnitude <= cfg.ReachRadius and math.abs(pos.Y - picked.Y) <= cfg.AgentHeight then
+				result = "ok"
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+		if result == "ok" then
+			run.waypoints = waypoints
+			run.wpIndex = math.min(2, #waypoints)
+			run.issuedIndex = 0
+			run.repathReason = nil
+		end
+	end
+	print(string.format("[V2Anchor] guest=%s result=%s cand=%d dist=%.1f dY=%.1f kind=%s", self._character.Name, result, tried, dist, shown.Y - from.Y, kind))
+	return result == "ok"
 end
 
 function Mover._refreshFilter(self: any)
@@ -416,8 +497,18 @@ function Mover._floorAhead(self: any, run: any, pos: Vector3): boolean
 	else
 		forward = Vector3.zero
 	end
-	local down = workspace:Spherecast(origin + forward, cfg.ProbeRadius, Vector3.new(0, -cfg.ProbeDown, 0), self._params)
-	return down ~= nil
+	local probe = origin + forward
+	local down = workspace:Spherecast(probe, cfg.ProbeRadius, Vector3.new(0, -cfg.ProbeDown, 0), self._params)
+	if down then
+		return true
+	end
+	-- W2b-2k fix A: a sphere that starts inside a step ignores that whole part, so cast once more
+	-- from root height at the same ahead point, lengthened so the lowest point reached is unchanged.
+	local lift = pos.Y - ankleY
+	if lift <= 0 then
+		return false
+	end
+	return workspace:Spherecast(Vector3.new(probe.X, pos.Y, probe.Z), cfg.ProbeRadius, Vector3.new(0, -(cfg.ProbeDown + lift), 0), self._params) ~= nil
 end
 
 function Mover._loop(self: any, run: any)
@@ -447,6 +538,19 @@ function Mover._loop(self: any, run: any)
 			run.noFloorAt = nil
 		end
 
+		-- W2b-2h O1: while the current waypoint is a StairLink one, the guest is walking the link itself (no navmesh)
+		-- toward its far end: no floor probe, no re-path on Path.Blocked. The stuck check below stays the safety net.
+		local curWp = run.waypoints[run.wpIndex]
+		local onLink = curWp ~= nil and curWp.Action == Enum.PathWaypointAction.Custom and curWp.Label == "StairLink"
+		if onLink then
+			if run.repathReason == "blocked" then
+				run.repathReason = nil
+			end
+			if run.linkLogged ~= run.wpIndex then
+				run.linkLogged = run.wpIndex
+				print(string.format("[V2Link] guest=%s commit wp=%d/%d pos=(%.1f,%.1f,%.1f)", self._character.Name, run.wpIndex, #run.waypoints, pos.X, pos.Y, pos.Z))
+			end
+		end
 		local trigger: string? = run.repathReason
 		if not trigger then
 			local waypoints = run.waypoints
@@ -469,7 +573,7 @@ function Mover._loop(self: any, run: any)
 				run.issuedIndex = run.wpIndex
 				run.lastIssue = now
 			end
-			if run.probeFrame % cfg.ProbeEvery == 0 and not self:_floorAhead(run, pos) then
+			if not onLink and run.probeFrame % cfg.ProbeEvery == 0 and not self:_floorAhead(run, pos) then
 				trigger = "nofloor"
 			end
 			run.probeFrame += 1
@@ -487,6 +591,8 @@ function Mover._loop(self: any, run: any)
 
 		if trigger then
 			self:_halt()
+			local wpNow = run.waypoints[run.wpIndex]
+			print(string.format("[V2Replan] guest=%s trigger=%s pos=(%.1f,%.1f,%.1f) wp=%d/%d action=%s repaths=%d", self._character.Name, trigger, pos.X, pos.Y, pos.Z, run.wpIndex, #run.waypoints, if wpNow then wpNow.Action.Name else "none", run.repaths))
 			if trigger == "nofloor" then
 				self._stats.noFloorStops += 1
 				if run.noFloorAt then
