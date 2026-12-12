@@ -20,7 +20,10 @@ local GuestService   = require(Services.GuestService)
 local CloudService   = require(Services.CloudService)
 local ShopService    = require(Services.ShopService)
 local OreService = require(Services.OreService)
+local EquipService = require(Services.EquipService)   -- TAG-3b: equipment slots + remotes
+local HotbarService = require(Services.HotbarService)   -- SM-2b: single owner of Hotbar/Carried (SAVE-MIG 2.4)
 
+HotbarService.Init()   -- SM-2b: first, so the hotbar remotes exist before any client asks (Remotes.get waits 10 s)
 DataService.Init()
 EconomyService.Init()
 PlotService.Init()
@@ -33,6 +36,7 @@ CloudService.Init()
 ShopService.Init()
 local okOre, errOre = pcall(OreService.Init)
 if not okOre then warn("[OreService] Init failed:", errOre) end
+EquipService.Init()
 
 -- เรียก fn แบบกันพัง: service ตัวใดตัวหนึ่ง error จะไม่ตัด service ถัดไป (โปรไฟล์โหลดมาแล้ว)
 local function safe(label, fn, ...)
@@ -47,9 +51,11 @@ local function onPlayerAdded(player)
     safe("Economy", EconomyService.OnPlayerReady, player, profile)
     safe("Material", MaterialService.OnPlayerReady, player, profile)
     safe("Craft", CraftService.OnPlayerReady, player, profile)
+    safe("Hotbar", HotbarService.OnPlayerReady, player)   -- SM-2b: SyncHotbar after the profile loads, before Tools are built
     safe("Tool", ToolService.OnPlayerReady, player, profile)
     safe("Guest", GuestService.OnPlayerReady, player, profile)
     safe("Shop", ShopService.OnPlayerReady, player, profile)
+    safe("Equip", EquipService.OnPlayerReady, player)
 end
 
 local function onPlayerRemoving(player)

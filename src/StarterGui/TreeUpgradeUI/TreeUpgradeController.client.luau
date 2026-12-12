@@ -23,6 +23,8 @@ if not (ShowTreeUpgrade and ConfirmTreeUpgrade and NumberFormatModule) then
 end
 local NumberFormat = require(NumberFormatModule)
 local UILifecycle = UILifeM and require(UILifeM)
+local UIFitM = ModulesF and waitFor(ModulesF, "UIFit") -- 📱 RESP-1c: fit the panel to phone/tablet (missing = desktop size)
+local UIFit = UIFitM and require(UIFitM)
 
 local gui = script.Parent   -- ScreenGui TreeUpgradeUI
 
@@ -35,6 +37,10 @@ panel.Name = "Panel"; panel.AnchorPoint = Vector2.new(0.5,0.5); panel.Position =
 panel.Size = UDim2.fromOffset(440, 360); panel.BackgroundColor3 = Color3.fromRGB(38,32,50); panel.ZIndex = 2; panel.Parent = dim
 Instance.new("UICorner", panel).CornerRadius = UDim.new(0,16)
 local stroke = Instance.new("UIStroke", panel); stroke.Color = Color3.fromRGB(120,90,200); stroke.Thickness = 2
+panel.Active = true -- 📱 RESP-1c: a drag on the bare panel must not move the character
+if UIFit then
+    UIFit.fit(panel, 440, 360, { mobileFull = true }) -- phone: 440 x usable height at scale 1; Cond and buttons follow
+end
 
 local title = Instance.new("TextLabel")
 title.BackgroundTransparency = 1; title.Size = UDim2.new(1,-20,0,50); title.Position = UDim2.fromOffset(10,12)
@@ -45,8 +51,10 @@ local sub = Instance.new("TextLabel")
 sub.Name = "Sub"; sub.BackgroundTransparency = 1; sub.Size = UDim2.new(1,-20,0,32); sub.Position = UDim2.fromOffset(10,62)
 sub.Font = Enum.Font.GothamMedium; sub.TextScaled = true; sub.TextColor3 = Color3.fromRGB(230,230,240); sub.ZIndex = 3; sub.Parent = panel
 
-local cond = Instance.new("Frame")
-cond.Name = "Cond"; cond.BackgroundTransparency = 1; cond.Size = UDim2.new(1,-40,0,150); cond.Position = UDim2.fromOffset(20,102); cond.ZIndex = 3; cond.Parent = panel
+local cond = Instance.new("ScrollingFrame") -- 📱 RESP-1c: scrolls only when rows overflow; no bar while they fit
+cond.Name = "Cond"; cond.BackgroundTransparency = 1; cond.BorderSizePixel = 0; cond.Size = UDim2.new(1,-40,0,150); cond.Position = UDim2.fromOffset(20,102); cond.ZIndex = 3; cond.Parent = panel
+cond.ScrollingDirection = Enum.ScrollingDirection.Y; cond.ScrollBarThickness = 6; cond.CanvasSize = UDim2.new()
+cond.AutomaticCanvasSize = Enum.AutomaticSize.Y; cond.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
 local layout = Instance.new("UIListLayout", cond); layout.Padding = UDim.new(0,8); layout.SortOrder = Enum.SortOrder.LayoutOrder
 
 local function makeRow(order)
@@ -61,6 +69,19 @@ end
 local rowCash = makeRow(1)
 local rowRep  = makeRow(2)
 local rowSlot = makeRow(3)
+
+-- 📱 RESP-1c: desktop (panel 360 high) rows 40 / gap 8 in a 150 box; shorter panel = rows 36 / gap 4,
+-- box = space between Sub and the buttons (cond top 102, buttons top h-64, 8 gap)
+local function applyDensity()
+    local h = panel.Size.Y.Offset
+    local compact = h < 360
+    local rowH = compact and 36 or 40
+    layout.Padding = UDim.new(0, compact and 4 or 8)
+    for _, r in ipairs({ rowCash, rowRep, rowSlot }) do r.Size = UDim2.new(1, 0, 0, rowH) end
+    cond.Size = UDim2.new(1, -40, 0, math.clamp(h - 174, 0, 150))
+end
+panel:GetPropertyChangedSignal("Size"):Connect(applyDensity)
+applyDensity()
 
 local btnConfirm = Instance.new("TextButton")
 btnConfirm.Name = "Confirm"; btnConfirm.Size = UDim2.new(0.5,-24,0,52); btnConfirm.Position = UDim2.new(0,16,1,-64)

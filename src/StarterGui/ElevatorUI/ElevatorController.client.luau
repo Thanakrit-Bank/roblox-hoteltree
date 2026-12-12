@@ -14,6 +14,9 @@ end
 local Remotes = waitFor(RS, "Remotes")
 local ShowElevator = waitFor(Remotes, "ShowElevator")
 local RequestElevatorGo = waitFor(Remotes, "RequestElevatorGo")
+local Modules = waitFor(RS, "Modules")
+local UIFitM = Modules and waitFor(Modules, "UIFit") -- 📱 RESP-1b: fit the panel to phone/tablet (missing = desktop size)
+local UIFit = UIFitM and require(UIFitM)
 if not (ShowElevator and RequestElevatorGo) then
     warn("[ElevatorController] ของที่จำเป็นไม่ครบ — หยุดทำงาน (เมนูลิฟต์จะไม่เด้ง)")
     return
@@ -30,6 +33,10 @@ panel.Name = "Panel"; panel.AnchorPoint = Vector2.new(0.5,0.5); panel.Position =
 panel.Size = UDim2.fromOffset(300, 400); panel.BackgroundColor3 = Color3.fromRGB(32,36,48); panel.ZIndex = 2; panel.Parent = dim
 Instance.new("UICorner", panel).CornerRadius = UDim.new(0,16)
 local stroke = Instance.new("UIStroke", panel); stroke.Color = Color3.fromRGB(90,150,220); stroke.Thickness = 2
+panel.Active = true -- 📱 RESP-1c (O1): a drag on the bare panel edge must not move the character
+if UIFit then
+    UIFit.fit(panel, 300, 400, { mobileFull = true }) -- phone: 300 x usable height at scale 1; list (1,-120) and Close (1,-52) follow
+end
 
 local title = Instance.new("TextLabel")
 title.BackgroundTransparency = 1; title.Size = UDim2.new(1,-20,0,50); title.Position = UDim2.fromOffset(10,10)
