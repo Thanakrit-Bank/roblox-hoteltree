@@ -253,7 +253,7 @@ local function refreshPrompt(pad, slot)
         prompt.Enabled = true
         local def = RoomDefs.Get(slot.grade)
         prompt.ActionText = "Manage Room"
-        prompt.ObjectText = string.format("%s Lv.%d", def.name, slot.tier or 1)
+        prompt.ObjectText = string.format("%s Lv.%d", def and def.name or "?", slot.tier or 1)
     end
 end
 
@@ -554,6 +554,7 @@ end
 local function tryUpgrade(player, pad, slot)
     local profile = DataService.Get(player); if not profile then return end
     local def = RoomDefs.Get(slot.grade)
+    if not def then Notify:FireClient(player, "This room can't be upgraded"); return end   -- [PLOT-256] grade ไม่มีใน RoomDefs (เช่น 9 เก่า): ไม่อัปเกรด ไม่หักเงิน
     local tier = slot.tier or 1
     if tier >= RoomDefs.MaxTier then Notify:FireClient(player, "Already at max upgrade"); return end
     local cost = Economy.UpgradeCost(def, tier)
