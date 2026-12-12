@@ -9,8 +9,12 @@ local RoomModelDefs  = require(RS.Modules.RoomModelDefs)
 local DataService    = require(script.Parent.DataService)
 local ShopDefs       = require(RS.Modules.ShopDefs)
 local RateLimit      = require(RS.Modules.RateLimit)   -- 🛡️ กันยิง remote รัว (ตัวกลางตัวเดียวทั้งเกม)
+local ItemTags       = require(RS.Modules.ItemTags)
+local EquipLooks     = require(script.Parent.EquipLooks)   -- TAG-5: left-hand look sized like the back look
+local HotbarService  = require(script.Parent.HotbarService)   -- SM-2b: single owner of Hotbar/Carried
 
 local ToolService = {}
+local HOTBAR_MAX = 5   -- TAG-5 (CEO items 27/46): 5 hotbar slots on keys 3-7, filled only by the player
 
 
 -- 🏷️ Tool ห้องใช้ป้ายชื่อแบบเดียวกับ hotbar: "<displayName> (<เกรด>)" เช่น "Standard Room 1 (B)" — ไม่มีสคริปต์ไหนอ่านชื่อนี้ (ทุกตัวใช้ Attribute Cat/Id)
@@ -154,48 +158,29 @@ function ToolService.ApplyOffHand(player)
     if old then old:Destroy() end
 
     local profile = DataService.Get(player); if not profile then return end
-    local id = profile.OffHand
+    -- TAG-3b: the slot lives in profile.Equipment (EquipService). The item has left ShopItems, so no count check.
+    local EquipService = require(script.Parent.EquipService)
+    player:SetAttribute("OffHandItem", EquipService.EffectItemId(profile))   -- light/stamina/hold-anim, spare included (items 58/64)
+    local id = EquipService.OffHandShopId(profile)
     local def = id and ShopDefs.Get(id)
-    local count = id and ((profile.ShopItems or {})[id] or 0) or 0
-    if not def or count <= 0 then
-        if id then profile.OffHand = nil end     -- ของหมด/ไม่มีจริง → ล้างช่อง
-        player:SetAttribute("OffHandItem", nil)
+    if not def then
         setOffHandPose(char, false)              -- คืนท่าแขนเดิม
         return
     end
 
-    player:SetAttribute("OffHandItem", id)       -- ตั้งไว้ก่อน — effect ต้องทำงานแม้ตัวละครยังไม่เกิด
     local limb = leftHandOf(char); if not limb then return end
     setOffHandPose(char, true)                   -- 🙌 ยกแขนก่อนค่อย weld — ของจะอยู่ในมือที่ยกขึ้นแล้ว
-    attachVisual(char, { cat = "shop", id = id, name = def.name, color = def.color }, limb, 1.8, OFFHAND_NAME)
+    if not EquipLooks.MountOffHand(char, ItemTags.Get("shop:" .. id) or def, id, char, OFFHAND_NAME) then
+        -- R6 rig (no LeftHand/LeftGripAttachment): old hand-centre placement, same body-scaled length
+        attachVisual(char, { cat = "shop", id = id, name = def.name, color = def.color }, limb, 1.8 * EquipLooks.BodyScale(char), OFFHAND_NAME)
+    end
 end
 
 -- itemId = nil คือเอาออกจากมือซ้าย
+-- TAG-3b: old RequestOffHand path, routed into EquipService (OffHand slot) until TAG-6 / v8
 function ToolService.SetOffHand(player, itemId)
-    local profile = DataService.Get(player); if not profile then return end
-    if itemId then
-        local def = ShopDefs.Get(itemId)
-        local count = (profile.ShopItems or {})[itemId] or 0
-        if not def or count <= 0 then return end
-        -- 🏷️ ช่อง off-hand รับเฉพาะไอเทมที่มี tag "passive" (ถือไว้ก็มีผล)
-        if not ShopDefs.HasTag(def, ShopDefs.PASSIVE) then
-            local Notify = RS.Remotes:FindFirstChild("Notify")
-            if Notify then
-                Notify:FireClient(player, string.format("🤚 %s has no passive effect — hold it in your main hand.", def.name))
-            end
-            return
-        end
-        profile.OffHand = itemId
-        -- มีชิ้นเดียว จะโผล่สองมือพร้อมกันไม่ได้ → เอาออกจากชุดที่พก (hotbar)
-        local key = "shop:" .. itemId
-        if profile.Carried and profile.Carried[key] then profile.Carried[key] = nil end
-    else
-        profile.OffHand = nil
-    end
-    ToolService.ApplyOffHand(player)
-    ToolService.Refresh(player)
-    local ShopService = require(script.Parent.ShopService)
-    ShopService.PushSync(player)
+    local EquipService = require(script.Parent.EquipService)
+    EquipService.LegacyOffHand(player, itemId)
 end
 
 -- 🧪 เทส (Studio เท่านั้น): FlyingCarpet เป็นไอเทมเริ่มต้นให้อัตโนมัติ เหมือนการเติมห้อง SS (เกรด 8) ใน DataService
@@ -283,6 +268,13 @@ local function makeTool(spec)
     return tool
 end
 
+-- SM-2b: the 5 slots as one string, to tell whether reconcileHotbar changed the bar
+local function barText(profile)
+    local t = {}
+    for i, key in ipairs(HotbarService.Snapshot(profile)) do t[i] = tostring(key) end
+    return table.concat(t, "|")
+end
+
 local function existingTools(player)
     local found = {}
     local conts = { player:FindFirstChild("Backpack"), player.Character }
@@ -303,38 +295,35 @@ end
 -- 🔑 กติกา (ผู้ใช้กำหนด 2026-08-23): **ระบบเติมช่องว่างให้เฉพาะไอเทมที่เพิ่งได้มาใหม่เท่านั้น**
 --    ของอื่นในคลังผู้เล่นลากใส่ช่องเอง (`RequestCarryItem`) — ห้ามดูดของขึ้น hotbar เองโดยไม่ได้สั่ง
 --    Backpack ถูกล้างทุกครั้งที่ตัวละครเกิด ⇒ สร้าง Tool กลับจากชุดที่พกไว้
+-- TAG-5 (CEO item 67): the fresh-item auto-fill described above is removed; only RequestCarryItem adds to Carried.
 function ToolService.Refresh(player)
     local profile = DataService.Get(player); if not profile then return end
     local backpack = player:FindFirstChild("Backpack"); if not backpack then return end
     local desired = desiredTools(profile)
     local existing = existingTools(player)
 
-    local ShopService = require(script.Parent.ShopService)
-    local slotCap = ShopService.SlotCap(profile)
-
-    local carried = profile.Carried or {}   ; profile.Carried   = carried
     local seen    = profile.SeenItems or {} ; profile.SeenItems = seen
-
-    -- ของที่หมดไปแล้ว → เอาออกจากชุดที่พก (ช่องว่างไว้ ไม่ดึงของอื่นมาแทน)
-    for key in pairs(carried) do if not desired[key] then carried[key] = nil end end
     for key in pairs(seen)    do if not desired[key] then seen[key]    = nil end end
 
-    local n = 0 ; for _ in pairs(carried) do n = n + 1 end
-
-    -- ของที่ "เพิ่งได้มาใหม่จริง ๆ" (ไม่เคยเห็นในคลังมาก่อน) → ใส่ช่องที่ว่างให้เลย
-    -- ⚠️ ของเก่าที่ไม่ได้พก จะไม่ถูกดึงขึ้นมาเอง (ทั้งตอน join และตอนช่องว่างลง) — ผู้เล่นจัดสรรเอง
-    local fresh = {}
-    for key in pairs(desired) do
-        if not seen[key] and not carried[key] then fresh[#fresh+1] = key end
-        seen[key] = true
+    -- SM-2b (SAVE-MIG 2.6, CEO items 59/65/67): HotbarService owns Hotbar + Carried. A key no longer owned, or an
+    -- equipment key, empties its slot (false + SyncHotbar; nothing slides in). reconcileHotbar then keeps the invariant
+    -- (Carried = set(Hotbar), at most HOTBAR_MAX keys, no equipment); extra keys leave Carried, the units stay in the bag.
+    local EquipService = require(script.Parent.EquipService)
+    local gone = {}
+    for _, key in ipairs(HotbarService.Snapshot(profile)) do
+        if key and (not desired[key] or EquipService.IsEquipmentKey(key)) then gone[#gone + 1] = key end
     end
-    table.sort(fresh)
-    local overflow = 0
-    for _, key in ipairs(fresh) do
-        if n < slotCap then carried[key] = true ; n = n + 1 else overflow = overflow + 1 end
+    for key in pairs(type(profile.Carried) == "table" and profile.Carried or {}) do
+        if not desired[key] or EquipService.IsEquipmentKey(key) then gone[#gone + 1] = key end
     end
+    for _, key in ipairs(gone) do HotbarService.RemoveKey(player, key) end
+    local barBefore = barText(profile)
+    HotbarService.Reconcile(profile)
+    if barText(profile) ~= barBefore then HotbarService.Push(player) end
+    local carried = profile.Carried
+    for key in pairs(desired) do seen[key] = true end
 
-    -- จัด Tool ให้ตรงกับชุดที่พก (สร้างกลับให้เองหลังตัวละครเกิดใหม่)
+    -- Tools match Carried (rebuilt after a respawn)
     for key, tool in pairs(existing) do
         local spec = carried[key] and desired[key]
         if not spec then
@@ -349,47 +338,42 @@ function ToolService.Refresh(player)
             makeTool(desired[key]).Parent = backpack
         end
     end
-
-    -- ⚠️ Refresh ถูกเรียกบ่อยมาก — เตือนเฉพาะตอน "ของใหม่ที่ค้างเพิ่มขึ้น" ไม่งั้นสแปม
-    local prev = player:GetAttribute("BagOverflow") or 0
-    if overflow > prev then
-        local Notify = game:GetService("ReplicatedStorage").Remotes:FindFirstChild("Notify")
-        if Notify then Notify:FireClient(player, string.format("🎒 Bag full (%d slots) — %d new item(s) left in storage. Upgrade your bag!", slotCap, overflow)) end
-    end
-    player:SetAttribute("BagOverflow", overflow)
 end
 
 -- 🎒 ผู้เล่นลากไอเทมจากคลังใส่ช่อง / ลากออกจากช่อง → เปลี่ยนชุดที่พก
 --    addKey = ไอเทมที่จะพก · removeKey = ไอเทมที่เลิกพก (คีย์รูปแบบ "<cat>:<id>" เดียวกับ desiredTools)
+-- SM-2b (SAVE-MIG 2.4): the old RequestCarryItem path, kept as a shim for one version (removed at v9).
+--    removeKey -> HotbarService.Clear on that key's slot; addKey -> HotbarService.Place into the freed slot, else the first empty one.
 function ToolService.SetCarried(player, addKey, removeKey)
     local profile = DataService.Get(player); if not profile then return end
-    local desired = desiredTools(profile)
-    local carried = profile.Carried or {} ; profile.Carried = carried
     local seen    = profile.SeenItems or {} ; profile.SeenItems = seen
 
-    if removeKey then carried[removeKey] = nil end
-
-    -- ดึงของชิ้นที่อยู่มือซ้ายกลับมาพกใน hotbar → ออกจากมือซ้าย (มีชิ้นเดียว)
-    if addKey and profile.OffHand and addKey == ("shop:" .. profile.OffHand) then
-        profile.OffHand = nil
-        ToolService.ApplyOffHand(player)
+    -- TAG-3b (CEO items 59/65): equipment keys never go on the hotbar; they live in Equipment slots
+    if addKey and require(script.Parent.EquipService).IsEquipmentKey(addKey) then
+        local Notify = RS.Remotes:FindFirstChild("Notify")
+        if Notify then Notify:FireClient(player, "🤚 Equipment goes in an equipment slot, not the hotbar.") end
+        ToolService.Refresh(player)
+        return
+    end
+    local freed = nil
+    if removeKey then   -- TAG-5: after the equipment refusal, so a refused swap changes nothing
+        freed = table.find(HotbarService.Snapshot(profile), removeKey)
+        if freed then HotbarService.Clear(player, freed) end
     end
 
-    if addKey and not carried[addKey] then
-        if not desired[addKey] then return end        -- ไม่มีของชนิดนี้ในคลัง
-        local ShopService = require(script.Parent.ShopService)
-        local slotCap = ShopService.SlotCap(profile)
-        local n = 0 ; for _ in pairs(carried) do n = n + 1 end
-        if n >= slotCap then
+    if addKey and not table.find(HotbarService.Snapshot(profile), addKey) then
+        if not desiredTools(profile)[addKey] then return end   -- not owned
+        local slot = freed or table.find(HotbarService.Snapshot(profile), false)
+        if not slot then
             local Notify = RS.Remotes:FindFirstChild("Notify")
             if Notify then
-                Notify:FireClient(player, string.format("🎒 Bag full (%d slots) — drag an item out of the hotbar first.", slotCap))
+                Notify:FireClient(player, string.format("🎒 Hotbar full (%d slots) — drag an item out of the hotbar first.", HOTBAR_MAX))
             end
             ToolService.Refresh(player)
             return
         end
-        carried[addKey] = true
-        seen[addKey] = true        -- นับเป็น "เห็นแล้ว" กันเด้งขึ้นซ้ำอีกรอบ
+        HotbarService.Place(player, addKey, slot)
+        seen[addKey] = true
     end
 
     ToolService.Refresh(player)
@@ -449,6 +433,16 @@ function ToolService.Init()
         if not RateLimit.check(plr, "OffHand", 0.2) then return end
         if itemId ~= nil and type(itemId) ~= "string" then return end
         ToolService.SetOffHand(plr, itemId)
+    end)
+    -- SM-2b: a hotbar change (Place / Clear / RemoveKey) rebuilds Tools once, deferred and coalesced per player
+    local refreshPending = {}
+    HotbarService.Changed:Connect(function(plr)
+        if refreshPending[plr] then return end
+        refreshPending[plr] = true
+        task.defer(function()
+            refreshPending[plr] = nil
+            pcall(ToolService.Refresh, plr)
+        end)
     end)
     -- event-driven: บริการที่เปลี่ยนคลัง (Craft/Material/Plot) เรียก ToolService.Refresh เองทันที
     -- ลูปนี้เหลือไว้เป็น "ตาข่ายนิรภัย" คาบช้า ๆ เผื่อมีจุดแก้คลังที่ตกหล่นไม่ได้เรียก Refresh

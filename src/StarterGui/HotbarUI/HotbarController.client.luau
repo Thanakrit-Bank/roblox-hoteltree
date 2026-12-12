@@ -51,41 +51,39 @@ if not invDragBegin then
     invDragBegin.Parent = gui
 end
 
--- 🎒 ขอพก/เลิกพกไอเทม — server เป็นคนสร้าง/ลบ Tool จริง (ลากเข้าช่องเฉยๆ ไม่มี Tool จะกดไม่ขึ้น)
-local RequestCarryItem = Remotes.get("RequestCarryItem")
+-- SM-3: the server owns the hotbar order (HotbarService); the client only asks, and SyncHotbar is the truth
+local RequestHotbarPlace = Remotes.get("RequestHotbarPlace")
+local RequestHotbarClear = Remotes.get("RequestHotbarClear")
+local RequestHotbarSync  = Remotes.get("RequestHotbarSync")
+local SyncHotbar         = Remotes.get("SyncHotbar")
 local RequestOffHand   = Remotes.get("RequestOffHand")   -- 🤚 ช่องมือซ้าย
 local offKey = nil        -- key ของไอเทมที่ถือมือซ้าย (รูปแบบ "shop:<id>")
 local function requestOffHand(itemId)
     if RequestOffHand then RequestOffHand:FireServer(itemId) end
 end
-local pendingCarry = {}   -- key → เวลาหมดอายุ: เพิ่งขอพก รอ Tool จาก server (อย่าเพิ่งล้างช่อง)
-local suppress    = {}   -- key → เวลาหมดอายุ: เพิ่งสั่งเลิกพก (อย่าให้ autofill ดูดกลับขึ้นมา)
-local reconcile   -- fwd: เก็บกวาดช่องหลัง pendingCarry/suppress หมดอายุ (ตัวจริงอยู่หลัง autofill)
-local function requestCarry(addKey, removeKey)
-    if not RequestCarryItem then return end
-    -- 📜 ใบ Blueprint ไม่มี Tool — อย่าส่ง key ใบให้ server สร้าง/ลบ Tool
-    if addKey and addKey:match("^blueprint:") then addKey = nil end
-    if removeKey and removeKey:match("^blueprint:") then removeKey = nil end
-    if not addKey and not removeKey then return end
-    if addKey    then pendingCarry[addKey]    = os.clock() + 3 end
-    if removeKey then suppress[removeKey]     = os.clock() + 3 ; pendingCarry[removeKey] = nil end
-    RequestCarryItem:FireServer(addKey, removeKey)
-    -- ⏳ ไม่มีลูปโพลคอยทุก 0.6 วิแล้ว — นัดเก็บกวาดครั้งเดียวตอน pending/suppress หมดอายุ
-    --    (Tool ที่ขอไม่มาจริง = ล้างช่อง · เลิกพกไม่สำเร็จ = ดูดขึ้นช่องเดิม)
-    task.delay(3.05, function() if reconcile then reconcile() end end)
+local function requestPlace(key, slot)
+    if not (RequestHotbarPlace and type(key) == "string") then return false end
+    if key:match("^blueprint:") or key:match("^named:") then return false end   -- no Tool for these; the server refuses them
+    RequestHotbarPlace:FireServer(key, slot)
+    return true
+end
+local function requestClear(slot)
+    if RequestHotbarClear then RequestHotbarClear:FireServer(slot) end
 end
 
 -- ♾️ (2026-10-01) กระเป๋าไม่จำกัดช่อง — สร้างช่องเพิ่มตามของจริง (ensureSlots) เกิน VISIBLE_MAX ช่องเลื่อนดูใน ScrollingFrame
 local SLOTS = 0                 -- จำนวนช่องที่สร้างแล้ว (โตขึ้นเรื่อยๆ ไม่มีเพดาน)
 local MIN_SHOWN = 3             -- โชว์อย่างน้อยเท่านี้ + เผื่อช่องว่างท้ายสุด 1 ช่องเสมอ (ไว้ลากของจากคลังมาใส่)
-local VISIBLE_MAX = 8           -- กว้างสุดที่เห็นพร้อมกัน เกินนี้เลื่อนแนวนอน
+local VISIBLE_MAX = 5           -- กว้างสุดที่เห็นพร้อมกัน เกินนี้เลื่อนแนวนอน
 local SyncShop = Remotes.get("SyncShop")
 if not SyncShop then
     warn("[HotbarController] ไม่พบ SyncShop — ช่องตามระดับกระเป๋าจะไม่อัปเดต")
     return
 end
 local bagSlots = nil            -- ช่องที่ปลดแล้วตามระดับกระเป๋า (nil = ยังไม่ sync → แสดงครบ)
-local slots, known = {}, {}
+local slots = {}                -- SM-3: written only by the SyncHotbar handler and the optimistic drag update
+local hotbarRev = 0             -- last SyncHotbar rev applied; an older or equal rev is ignored
+local hotbarReady = false       -- first-render gate: until the first SyncHotbar the bar draws empty slots
 local equippedSlot = nil
 local mats, roomItems = {}, {}
 local slotFrames = {}
@@ -161,7 +159,7 @@ local function makeSlot(i)
     local corner=Instance.new("UICorner"); corner.CornerRadius=UDim.new(0,9); corner.Parent=sf
     local stroke=Instance.new("UIStroke"); stroke.Color=Color3.fromRGB(70,75,90); stroke.Thickness=2; stroke.Parent=sf
     local numLbl=Instance.new("TextLabel"); numLbl.Size=UDim2.fromOffset(14,14); numLbl.Position=UDim2.fromOffset(3,2); numLbl.BackgroundTransparency=1
-    numLbl.Font=Enum.Font.GothamBold; numLbl.TextScaled=true; numLbl.TextColor3=Color3.fromRGB(150,155,170); numLbl.Text=tostring(i); numLbl.TextXAlignment=Enum.TextXAlignment.Left; numLbl.Parent=sf
+    numLbl.Font=Enum.Font.GothamBold; numLbl.TextScaled=true; numLbl.TextColor3=Color3.fromRGB(150,155,170); numLbl.Text=tostring(i + 2); numLbl.TextXAlignment=Enum.TextXAlignment.Left; numLbl.Parent=sf
     local sw=Instance.new("Frame"); sw.AnchorPoint=Vector2.new(0.5,0); sw.Position=UDim2.new(0.5,0,0,15); sw.Size=UDim2.fromOffset(20,20); sw.BackgroundColor3=Color3.fromRGB(60,63,75); sw.BorderSizePixel=0; sw.Visible=false; sw.Parent=sf
     do local cc=Instance.new("UICorner"); cc.CornerRadius=UDim.new(0,6); cc.Parent=sw end
     local iconHolder=Instance.new("Frame"); iconHolder.Name="IconHolder"; iconHolder.AnchorPoint=Vector2.new(0.5,0); iconHolder.Position=UDim2.new(0.5,0,0,6); iconHolder.Size=UDim2.fromOffset(32,32); iconHolder.BackgroundTransparency=1; iconHolder.Visible=false; iconHolder.Parent=sf
@@ -180,6 +178,7 @@ local function makeSlot(i)
 end
 -- สร้างช่องให้ครบ n ช่อง (ไม่ลดลง — ช่องที่เกินแค่ซ่อนใน applyBagSlots)
 local function ensureSlots(n)
+    n = math.min(n, VISIBLE_MAX)   -- TAG-5: hard cap, 5 slots (server refuses a 6th)
     while SLOTS < n do SLOTS += 1; makeSlot(SLOTS) end
 end
 ensureSlots(VISIBLE_MAX)
@@ -235,18 +234,8 @@ function render()
     renderOff()
     for i=1,SLOTS do
         local sfi=slotFrames[i]; local key=slots[i]
-        -- 🎒 ของหมดหรือ Tool ถูกลบไปแล้ว → ล้างช่องทิ้ง
-        --    (infoForKey อ่านจาก "คลัง" ไม่ใช่ Tool ที่พกจริง ถ้าไม่ล้างช่องจะค้างโชว์ x0 แล้วกดไม่ขึ้น)
-        if key and not toolForKey(key) then
-            local waiting = pendingCarry[key]
-            if waiting and os.clock() < waiting then
-                -- เพิ่งลากเข้าช่อง — รอ server สร้าง Tool ก่อน อย่าเพิ่งล้าง
-            else
-                pendingCarry[key] = nil
-                slots[i] = nil ; known[key] = nil ; key = nil   -- ล้าง known ด้วย — ถ้าซื้อชนิดนี้ใหม่ autofill จะได้วางช่องให้อีก
-                if equippedSlot == i then equippedSlot = nil end
-            end
-        end
+        if not hotbarReady then key = nil end   -- SM-3 first-render gate: nothing drawn before the first SyncHotbar
+        local missing = key ~= nil and toolForKey(key) == nil   -- SM-3: no Tool yet/anymore = draw greyed; only SyncHotbar clears a slot
         local inf=infoForKey(key)
         if inf then
             sfi.nameLbl.Text=inf.name
@@ -277,6 +266,9 @@ function render()
             end
             if inf.count~=nil then sfi.countLbl.Text="x"..tostring(inf.count); sfi.countLbl.TextColor3 = inf.count>0 and Color3.fromRGB(120,220,150) or Color3.fromRGB(200,90,90)
             else sfi.countLbl.Text="" end
+            local dim = missing and 0.6 or 0   -- SM-3 greyed slot: item drawn faded until its Tool arrives
+            sfi.nameLbl.TextTransparency = dim; sfi.countLbl.TextTransparency = dim; sfi.swatch.BackgroundTransparency = dim
+            if typeof(sfi.iconObj) == "Instance" and (sfi.iconObj:IsA("ViewportFrame") or sfi.iconObj:IsA("ImageLabel")) then sfi.iconObj.ImageTransparency = dim end
         else
             sfi.swatch.Visible=false; sfi.iconHolder.Visible=false; sfi.nameLbl.Text=""; sfi.countLbl.Text=""
             if sfi.iconObj then sfi.iconObj:Destroy(); sfi.iconObj=nil; sfi.iconKey=nil end
@@ -289,19 +281,8 @@ function render()
 end
 
 local function slotOfKey(key) for i=1,SLOTS do if slots[i]==key then return i end end end
-local function firstEmpty()
-    for i=1,SLOTS do if not slots[i] then return i end end
-    ensureSlots(SLOTS+1) ; return SLOTS   -- ♾️ ไม่มีช่องว่าง = เพิ่มช่องใหม่ (ไม่มี "กระเป๋าเต็ม")
-end
-local function autofill()
-    for _, cont in ipairs(containers()) do if cont then for _, t in ipairs(cont:GetChildren()) do
-        if t:IsA("Tool") then local key=keyOfTool(t)
-            local hushed = suppress[key] and os.clock() < suppress[key]
-            if not known[key] and not hushed then known[key]=true; local e=firstEmpty(); if e then slots[e]=key end end
-        end end end end
-    render()
-end
-function reconcile() autofill() end   -- autofill เรียก render() ท้ายสุดอยู่แล้ว (ต้องอยู่หลัง autofill — จะมองเห็น upvalue)
+-- SM-3: a Tool arriving or leaving never moves a slot; autofill only re-renders (name kept for its callers)
+local function autofill() render() end
 
 local function slotUnderPoint(x, y)
     for i=1,SLOTS do
@@ -322,28 +303,30 @@ function startDrag(key, source, x, y)
     ghost.Visible = true; moveGhost(x,y)
 end
 local function endDrag() drag=nil; ghost.Visible=false end
+-- SM-3 optimistic update, same rule as HotbarService.Place: key on the bar = swap; otherwise it replaces the target
+local function placeOptimistic(key, target)
+    local from = slotOfKey(key)
+    if from == target then return end
+    if from then slots[from] = slots[target] end
+    slots[target] = key
+end
 local function resolveDrop(x,y)
     local target = slotUnderPoint(x,y)
+    if not hotbarReady then render() ; return end   -- SM-3 first-render gate: nothing is placed before the first SyncHotbar
 
-    -- 🤚 ลากจากช่องมือซ้าย
+    -- off-hand slot dragged out
     if drag.source=="off" then
         local key = offKey
-        if target == "off" then render() ; return end          -- วางที่เดิม = ไม่เกิดอะไร
+        if target == "off" then render() ; return end
         offKey = nil ; requestOffHand(nil)
-        if type(target)=="number" and key then                 -- ย้ายมามือขวา (สร้าง Tool ให้)
-            local prev = slots[target]
-            requestCarry(key, prev)
-            if prev then known[prev] = nil end
-            slots[target] = key ; known[key] = true
-        end
+        if type(target)=="number" and key and requestPlace(key, target) then placeOptimistic(key, target) end
         render() ; return
     end
 
-    -- 🤚 ลากมาลงช่องมือซ้าย (รับเฉพาะไอเทมร้านที่ถือแล้วมีผล — server เป็นคนตรวจซ้ำ)
+    -- dropped on the off-hand slot (passive Shop items only; the server checks again)
     if target == "off" then
         local key = drag.key
         local itemId = key and key:match("^shop:(.+)$")
-        -- 🏷️ รับเฉพาะ tag "passive" (server ก็ตรวจซ้ำ — ที่นี่เพื่อบอกเหตุผลทันที)
         if itemId and not ShopDefs.HasTag(itemId, ShopDefs.PASSIVE) then
             local d = ShopDefs.Get(itemId)
             showToast((d and d.name or "This item") .. " has no passive effect")
@@ -352,10 +335,8 @@ local function resolveDrop(x,y)
         if itemId then
             requestOffHand(itemId)
             offKey = key
-            if drag.source ~= "inv" then                        -- มาจากช่อง hotbar → ช่องนั้นว่าง (server เอาออกจากชุดที่พกให้)
-                local i = tonumber(drag.source:match("^hotbar:(%d+)$"))
-                if i then slots[i] = nil ; known[key] = nil ; suppress[key] = os.clock() + 3 end
-            end
+            local i = drag.source ~= "inv" and tonumber(drag.source:match("^hotbar:(%d+)$"))
+            if i then requestClear(i) ; slots[i] = nil end
         else
             showToast("Only passive Shop items can go in the off-hand")
         end
@@ -363,29 +344,15 @@ local function resolveDrop(x,y)
     end
 
     if drag.source=="inv" then
-        -- ลากจากคลังมาลงช่อง
-        if target then
-            local newKey, prev = drag.key, slots[target]
-            local onBar = slotOfKey(newKey)
-            if onBar then
-                -- มีอยู่บนบาร์อยู่แล้ว = แค่สลับตำแหน่ง (ไม่ต้องยุ่ง server)
-                slots[onBar] = prev ; slots[target] = newKey
-            else
-                -- ของใหม่เข้าช่อง — ถ้าช่องนั้นมีของอยู่ก็เอาออกจากชุดพกแทนกัน
-                requestCarry(newKey, prev)
-                if prev then known[prev] = nil end
-                slots[target] = newKey ; known[newKey] = true
-            end
-        end
+        if type(target)=="number" and requestPlace(drag.key, target) then placeOptimistic(drag.key, target) end
     else
         local i = tonumber(drag.source:match("^hotbar:(%d+)$"))
         if i then
-            if target and target~=i then slots[i],slots[target] = slots[target],slots[i]
-            elseif not target then
-                -- ลากออกนอกบาร์ = เลิกพก (ของยังอยู่ในคลัง) ⇒ ช่องว่างให้ของชิ้นอื่น
-                local key = slots[i]
-                slots[i] = nil
-                if key then known[key] = nil ; requestCarry(nil, key) end
+            local key = slots[i]
+            if type(target)=="number" and target~=i then
+                if key and requestPlace(key, target) then placeOptimistic(key, target) end
+            elseif not target and key then
+                requestClear(i) ; slots[i] = nil   -- dragged off the bar: the item stays in the bag
             end
         end
     end
@@ -432,7 +399,8 @@ function equipSlot(i)
     else local tool=toolForKey(key); if tool then hum:EquipTool(tool) else showToast("You no longer have this item") end end
 end
 
-local keyMap={Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six,Enum.KeyCode.Seven,Enum.KeyCode.Eight}
+-- TAG-5: keys 3-7 -> slots 1-5 (keys 1/2 are the hand slots, bound in TAG-6)
+local keyMap={Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six,Enum.KeyCode.Seven}
 for i,kc in ipairs(keyMap) do
     CAS:BindAction("HBSlot"..i, function(_,st) if st==Enum.UserInputState.Begin then equipSlot(i) end return Enum.ContextActionResult.Sink end, false, kc)
 end
@@ -484,7 +452,8 @@ function applyBagSlots()
     for k = 1, SLOTS do
         if slots[k] then used = k end          -- ช่องสุดท้ายที่มีของอยู่จริง
     end
-    local shown = math.max(MIN_SHOWN, used + 1)
+    if not hotbarReady then used = VISIBLE_MAX end   -- SM-3 first-render gate: 5 empty slots until the first SyncHotbar
+    local shown = math.min(math.max(MIN_SHOWN, used + 1), VISIBLE_MAX)
     ensureSlots(shown)
     for k = 1, SLOTS do
         local sf = slotFrames[k]
@@ -516,4 +485,27 @@ do
     if RequestShopSync then
         pcall(function() RequestShopSync:FireServer() end)
     end
+end
+
+-- SM-3: the hotbar order comes only from the server; a payload with an older or equal rev is ignored
+local function applySyncHotbar(payload)
+    if type(payload) ~= "table" or type(payload.slots) ~= "table" or type(payload.rev) ~= "number" then return end
+    if payload.rev <= hotbarRev then return end
+    hotbarRev = payload.rev
+    local nextSlots = {}
+    for i = 1, VISIBLE_MAX do
+        local k = payload.slots[i]
+        if type(k) == "string" and k ~= "" then nextSlots[i] = k end
+    end
+    slots = nextSlots
+    hotbarReady = true
+    updateEquippedHighlight()
+end
+if SyncHotbar then
+    SyncHotbar.OnClientEvent:Connect(applySyncHotbar)
+else
+    warn("[HotbarController] SyncHotbar missing - the hotbar stays empty")
+end
+if RequestHotbarSync then
+    pcall(function() RequestHotbarSync:FireServer() end)
 end

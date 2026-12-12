@@ -319,6 +319,36 @@ handlers.recycle = function(player, args)
 end
 
 -- /bag — ความจุแท็บ Items (Inventory v2 S2): ระดับกระเป๋า + ยูนิตที่ใช้ / ความจุ · ตัวนับเดียวกับด่านเก็บของ (ShopService.ItemUnits/ItemCap)
+-- /giveitem <itemId> [n] (TAG-4): grant any item def for tests, Hammer included. Weapon ids get per-copy uids
+--    via EquipService.GrantCopy; ShopDefs ids go to ShopItems. Studio only: the script returns at the top when
+--    not IsStudio, and this handler checks again so a live server can never grant. Not sold in the shop.
+handlers.giveitem = function(player, args)
+    if not RunService:IsStudio() then return end
+    local id = args[1]
+    local n = math.clamp(math.floor(tonumber(args[2]) or 1), 1, 20)
+    if not id then say(player, "Usage: /giveitem <itemId> [n]  (weapons: MintSword, Hammer; or any ShopDefs id)") return end
+    local profile = DataService.Get(player)
+    if not profile then say(player, "Profile not loaded yet") return end
+    local EquipService = require(SSS.Services.EquipService)
+    local WeaponDefs = require(RS.Modules.WeaponDefs)
+    local ShopDefs = require(RS.Modules.ShopDefs)
+    if WeaponDefs.Get(id) then
+        local uids = {}
+        for _ = 1, n do table.insert(uids, EquipService.GrantCopy(player, id, 1)) end
+        say(player, string.format("giveitem %s x%d -> Weapons %s", id, n, table.concat(uids, ",")))
+    elseif ShopDefs.Get(id) then
+        profile.ShopItems = profile.ShopItems or {}
+        profile.ShopItems[id] = (profile.ShopItems[id] or 0) + n
+        say(player, string.format("giveitem %s x%d -> ShopItems %d", id, n, profile.ShopItems[id]))
+    else
+        say(player, "Unknown item id: " .. tostring(id))
+        return
+    end
+    ShopService.PushSync(player)
+    ToolService.Refresh(player)
+    EquipService.Push(player)
+end
+
 handlers.bag = function(player)
     local profile = DataService.Get(player)
     if not profile then say(player, "Profile not loaded yet") return end

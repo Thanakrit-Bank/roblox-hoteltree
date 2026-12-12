@@ -87,7 +87,7 @@ function ShopService.PushSync(player)
         NextCap  = nxt and nxt.cap or nil,
         NextSlots= nxt and nxt.slots or nil,
         NextUnits= nxt and nxt.units or nil,
-        OffHand  = profile.OffHand or false,   -- 🤚 ไอเทมในมือซ้าย (false = ว่าง — ส่ง nil ผ่าน remote ไม่ได้)
+        OffHand  = require(script.Parent.EquipService).OffHandShopId(profile) or false,   -- 🤚 TAG-3b: Equipment.OffHand (shop id) · false = ว่าง
     })
 end
 
@@ -97,10 +97,11 @@ local function buy(player, itemId)
     local profile = DataService.Get(player); if not profile then return end
     profile.ShopItems = profile.ShopItems or {}
 
+    -- BUY-DUP (CEO item 70): no owned/equipped/def.stack limit; only the bag per-kind safety cap stays
     local have = profile.ShopItems[itemId] or 0
-    local stackMax = math.min(def.stack or 1, ShopService.StackCap(profile))
+    local stackMax = ShopService.StackCap(profile)
     if have >= stackMax then
-        notify(player, string.format("You already have the max %s (%d)", def.name, stackMax))
+        notify(player, string.format("Bag cannot hold more %s (%d)", def.name, stackMax))
         return
     end
     -- 🎒 (Inventory v2 S2) ไอเทมร้านนับเป็นยูนิตในแท็บ Items — เต็มแล้วไม่ขาย และเช็คก่อนหักเงินเสมอ
@@ -112,7 +113,6 @@ local function buy(player, itemId)
         notify(player, "Not enough money (need $"..NumberFormat.Abbreviate(def.price)..")")
         return
     end
-    -- เครื่องมือ (stack 1) ซื้อซ้ำไม่ได้ — กันเสียเงินฟรี
     profile.Cash -= def.price
     profile.ShopItems[itemId] = have + 1
 
@@ -204,24 +204,10 @@ end
 
 -- ---------- effect ของไอเทมที่ "ถือไว้" ----------
 -- โบนัสเก็บวัตถุดิบ (จอบ/ขวาน) — MaterialService เรียกตอนเก็บ
+-- TAG-3b: the bonus comes from Equipment slots via EquipService (def.groups, usable or spare — CEO items 60/64/68)
 function ShopService.HarvestMultiplier(player, matId)
-    local profile = DataService.Get(player); if not profile then return 1 end
-    local items = profile.ShopItems or {}
     local group = ShopDefs.MaterialGroup[matId]
-    local char = player.Character
-    local held = char and char:FindFirstChildOfClass("Tool")
-    local offId = player:GetAttribute("OffHandItem")   -- 🤚 ถือมือซ้ายก็ได้โบนัสเท่ากัน (แค่กดใช้ไม่ได้)
-    local mult = 1
-    for id, count in pairs(items) do
-        local def = ShopDefs.Get(id)
-        if def and count > 0 and def.effect == "harvest" and def.group == group then
-            -- ต้อง "ถืออยู่" เท่านั้นถึงได้โบนัส — มือขวา (Tool) หรือมือซ้าย (off-hand)
-            if (held and held:GetAttribute("ShopItemId") == id) or offId == id then
-                mult = math.max(mult, def.value or 2)
-            end
-        end
-    end
-    return mult
+    return require(script.Parent.EquipService).HarvestMultiplier(player, group)
 end
 
 -- ให้ ToolService เรียกได้ตอนผู้เล่นกดใช้ไอเทมจากมือ (Tool.Activated)

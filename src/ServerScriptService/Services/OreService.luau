@@ -226,7 +226,10 @@ local function give(player, profile, coreTier)
 		Notify:FireClient(player, string.format("Bag full (%d/%d) — upgrade your bag", ShopService.ItemUnits(profile), cap))
 		return false
 	end
+	-- TAG-3b (CEO item 60): Hoe in an equipment slot (usable or spare) multiplies ore yield · capped by free space (base yield checked above)
+	local oreMult = require(Services.EquipService).HarvestMultiplier(player, "ore")
 	local add = CoreTierDefs.StoneYield or 1   -- ผ่านเช็ค free ≥ yield มาแล้ว ⇒ ใส่ได้ครบ
+	add = math.min(add * oreMult, free)
 	profile.Inventory[coreId] = cur + add
 	Notify:FireClient(player, string.format("Got %s +%d", def.name, add))
 	MaterialService.PushInventory(player)

@@ -20,6 +20,7 @@ local ShopDefsM       = waitFor(Modules, "ShopDefs")
 local NumberFormatM   = waitFor(Modules, "NumberFormat")
 local RoomIconM       = waitFor(Modules, "RoomIconBuilder")   -- ไอคอนโมเดลจริง (ViewportFrame)
 local UILifeM         = waitFor(Modules, "UILifecycle")       -- 🔁 ตัวช่วยปิด UI ตอนตาย/เกิดใหม่ (ไม่มีก็ยังเปิดร้านได้)
+local UIFitM          = waitFor(Modules, "UIFit")             -- 📱 RESP-1a: fit panels to phone/tablet (missing = desktop size)
 
 local Remotes = waitFor(RS, "Remotes")
 local SyncShop           = waitFor(Remotes, "SyncShop")
@@ -36,6 +37,7 @@ local ShopDefs        = require(ShopDefsM)
 local NumberFormat    = require(NumberFormatM)
 local RoomIconBuilder = require(RoomIconM)
 local UILifecycle     = UILifeM and require(UILifeM)
+local UIFit           = UIFitM and require(UIFitM)
 
 -- server clone โมเดลสินค้าตอน ShopService.Init — รอก่อนสร้างแถว (ไม่มาก็ไปต่อ ไอคอนจะว่างเฉยๆ)
 if not waitFor(RS, "ShopModels") then
@@ -51,9 +53,9 @@ local closeShop -- forward: ปุ่ม X อยู่ก่อน buyPop — �
 local panel = Instance.new("Frame")
 panel.Name = "ShopPanel"
 panel.Size = UDim2.fromOffset(560, 430)
-panel.Position = UDim2.new(0.5, -280, 0.5, -215)
+panel.AnchorPoint = Vector2.new(0.5, 0.5); panel.Position = UDim2.fromScale(0.5, 0.5)
 panel.BackgroundColor3 = Color3.fromRGB(28, 30, 38)
-panel.BorderSizePixel = 0; panel.Visible = false; panel.Parent = gui
+panel.BorderSizePixel = 0; panel.Visible = false; panel.Active = true; panel.Parent = gui
 do local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 12); c.Parent = panel end
 do local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(255, 200, 90); st.Thickness = 2; st.Parent = panel end
 
@@ -65,7 +67,7 @@ header.Text = "🏪 Shop"; header.Parent = panel
 do local ct = Instance.new("UITextSizeConstraint"); ct.MaxTextSize = 26; ct.Parent = header end
 
 local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.fromOffset(36, 36); closeBtn.Position = UDim2.new(1, -46, 0, 10)
+closeBtn.Size = UDim2.fromOffset(44, 44); closeBtn.Position = UDim2.new(1, -52, 0, 6)
 closeBtn.BackgroundColor3 = Color3.fromRGB(190, 60, 60); closeBtn.Text = "X"
 closeBtn.Font = Enum.Font.GothamBold; closeBtn.TextScaled = true; closeBtn.TextColor3 = Color3.new(1,1,1)
 closeBtn.BorderSizePixel = 0; closeBtn.Parent = panel
@@ -141,7 +143,7 @@ local function makeRow(def, order)
     do local ct = Instance.new("UITextSizeConstraint"); ct.MaxTextSize = 16; ct.Parent = ownL end
 
     local buyBtn = Instance.new("TextButton")
-    buyBtn.Size = UDim2.fromOffset(80, 34); buyBtn.Position = UDim2.new(1, -84, 0, 20)
+    buyBtn.Size = UDim2.fromOffset(80, 44); buyBtn.Position = UDim2.new(1, -84, 0, 15)
     buyBtn.BackgroundColor3 = Color3.fromRGB(70, 160, 90); buyBtn.Font = Enum.Font.GothamBold
     buyBtn.TextScaled = true; buyBtn.TextColor3 = Color3.new(1,1,1)
     buyBtn.Text = "$"..NumberFormat.Abbreviate(def.price); buyBtn.BorderSizePixel = 0; buyBtn.Parent = row
@@ -161,7 +163,7 @@ local function refresh()
     for id, r in pairs(rows) do
         local have = state.Items[id] or 0
         r.own.Text = "x"..have
-        local maxStack = math.min(r.def.stack or 1, state.BagCap or 9999)
+        local maxStack = state.BagCap or 9999   -- BUY-DUP: owned/equipped items stay buyable
         local full = have >= maxStack
         r.buy.BackgroundColor3 = full and Color3.fromRGB(80, 84, 95) or Color3.fromRGB(70, 160, 90)
         r.buy.Text = full and "Owned" or ("$"..NumberFormat.Abbreviate(r.def.price))
@@ -173,7 +175,7 @@ end
 -- ราคาสูงถึง $8M — กดปุ่มในแถวแล้วซื้อทันทีเสี่ยงพลาด จึงให้ยืนยันก่อนเสมอ
 buyPop = Instance.new("Frame")   -- forward-declared ไว้บนสุดแล้ว (closeBtn ใช้ก่อนถึงบรรทัดนี้)
 buyPop.Name = "BuyPopup"; buyPop.Size = UDim2.fromOffset(420, 300)
-buyPop.Position = UDim2.new(0.5, -210, 0.5, -150)
+buyPop.AnchorPoint = Vector2.new(0.5, 0.5); buyPop.Position = UDim2.fromScale(0.5, 0.5)
 buyPop.BackgroundColor3 = Color3.fromRGB(28, 30, 38); buyPop.BorderSizePixel = 0
 buyPop.Visible = false; buyPop.Active = true; buyPop.ZIndex = 20; buyPop.Parent = gui
 do local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 12); c.Parent = buyPop end
@@ -234,7 +236,7 @@ function showBuy(def)
     buyStroke.Color = def.color or Color3.fromRGB(255, 200, 90)
     buyTitle.Text = def.name
     local have = state.Items[def.id] or 0
-    local maxStack = math.min(def.stack or 1, state.BagCap or 9999)
+    local maxStack = state.BagCap or 9999   -- BUY-DUP: owned/equipped items stay buyable
     -- 🏷️ อธิบายตาม tag — ไอเทมที่มีทั้งสอง tag จะขึ้นทั้งสองบรรทัด
     local lines = {}
     if ShopDefs.HasTag(def, ShopDefs.PASSIVE) then
@@ -244,8 +246,8 @@ function showBuy(def)
         lines[#lines+1] = "• Active — click to use (must be in your main hand)."
     end
     if #lines == 0 then lines[1] = "• No effect" end
-    buyBody.Text = string.format("%s\n\n%s\n\nOwned: %d / %d\nPrice: $%s",
-        def.desc or "", table.concat(lines, "\n"), have, maxStack, NumberFormat.Abbreviate(def.price))
+    buyBody.Text = string.format("%s\n\n%s\n\nOwned: %d\nPrice: $%s",
+        def.desc or "", table.concat(lines, "\n"), have, NumberFormat.Abbreviate(def.price))
     local full = have >= maxStack
     buyYes.Visible = not full
     buyYes.Text = "Buy  $"..NumberFormat.Abbreviate(def.price)
@@ -262,7 +264,7 @@ end
 -- ===== popup อัปเกรดกระเป๋า =====
 local bagPop = Instance.new("Frame")
 bagPop.Name = "BagPopup"; bagPop.Size = UDim2.fromOffset(400, 230)
-bagPop.Position = UDim2.new(0.5, -200, 0.5, -115)
+bagPop.AnchorPoint = Vector2.new(0.5, 0.5); bagPop.Position = UDim2.fromScale(0.5, 0.5)
 bagPop.BackgroundColor3 = Color3.fromRGB(28, 30, 38); bagPop.BorderSizePixel = 0
 bagPop.Visible = false; bagPop.Active = true; bagPop.ZIndex = 20; bagPop.Parent = gui
 do local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 12); c.Parent = bagPop end
@@ -333,6 +335,13 @@ SyncShop.OnClientEvent:Connect(function(t)
 end)
 
 ShowBagUpgrade.OnClientEvent:Connect(showBag)
+
+-- 📱 RESP-1a: phone keeps the full 560 width and fits height (CEO 57); popups shrink only if needed
+if UIFit then
+    UIFit.fit(panel, 560, 430, { mobileFull = true })
+    UIFit.fit(buyPop, 420, 300)
+    UIFit.fit(bagPop, 400, 230)
+end
 
 -- 💀 ตาย/เกิดใหม่ = ปิดทุกบานของร้านเอง (ScreenGui ตั้ง ResetOnSpawn = false จึงไม่ปิดให้)
 if UILifecycle then
