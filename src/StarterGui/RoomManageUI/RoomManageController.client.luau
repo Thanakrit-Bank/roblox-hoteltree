@@ -114,7 +114,7 @@ local function render()
 
     title.Text = def.name; title.TextColor3 = def.color
     local mdef = RoomModelDefs.Get(modelId)
-    local themePrefix = mdef and (mdef.theme.." "..mdef.roomType.." • ") or ""
+    local themePrefix = mdef and (mdef.theme.." "..mdef.roomType.." • ") or "Unknown Room • "
     subtitle.Text = string.format("%sLevel %d / %d", themePrefix, tier, RoomDefs.MaxTier)
     incomeLabel.Text = string.format("Income +$%s/s", NumberFormat.Abbreviate(Economy.RoomIncome(def, tier)))
 
