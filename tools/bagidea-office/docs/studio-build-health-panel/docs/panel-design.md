@@ -190,7 +190,7 @@
     |---|---|---|
     | a | ชิ้นริกของโมเดลที่มี `Humanoid` **ยกเว้น `HumanoidRootPart`** | ancestor เป็น `Model` ที่มีลูกเป็น `Humanoid` **และ** ชื่อชิ้น ≠ `HumanoidRootPart` |
     | b | `Workspace.AntVoxel_BagIdea_V3` | path ขึ้นต้นด้วย path นี้ |
-    | c | `StarterPack.FlyingCarpet.Handle` | path ตรงเป๊ะ |
+    | c | `ServerStorage.FlyingCarpet.Handle` (เดิม `StarterPack.FlyingCarpet.Handle` — พรมย้ายมา ServerStorage ตั้งแต่ place v4287) | path ตรงเป๊ะ |
     | d | ชิ้นของผู้เล่นที่อยู่ในเกมตอนสแกน | อยู่ใต้ `Character` ของ `Player` ที่ยังอยู่ หรือใต้ `Tool` ที่ผู้เล่นถืออยู่ |
   - **`HumanoidRootPart` ที่ไม่ anchor ต้องรายงานเสมอ** — เป็นข้อที่ CEO ตัดสินไว้ชัด ไม่มีข้อยกเว้น
   - **ไม่มี** attribute escape hatch (`hp_ignore_anchor` ถูกตัดทิ้ง — ไม่มีใครอนุมัติ)

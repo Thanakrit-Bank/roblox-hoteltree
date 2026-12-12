@@ -49,7 +49,7 @@ assigning card: offline (mock snapshot JSON) and one live read-only round.
 | C1 | Fixture B: one unanchored part that is a non-root rig piece under a `Humanoid` model | excluded, not reported |
 | C2 | Fixture B: the same rig model's `HumanoidRootPart`, also unanchored | **reported** (root is never excluded) |
 | C3 | an unanchored part under `Workspace.AntVoxel_BagIdea_V3` | excluded |
-| C4 | `StarterPack.FlyingCarpet.Handle`, unanchored | excluded |
+| C4 | `ServerStorage.FlyingCarpet.Handle` (was `StarterPack.FlyingCarpet.Handle` before place v4287), unanchored | excluded |
 | C5 | an unanchored part under a `Tool` currently parented to a live `Player`'s character (mocked) | excluded |
 | C6 | an unanchored part with no matching exclude category | reported, with full path |
 | C7 | `data/anchor-exclude.json` edited to remove one of the four default categories, no code change | that category's parts now appear as findings in the next `scan` |

@@ -94,12 +94,16 @@ four categories the CEO confirmed on 2026-09-21
 |---|---|---|
 | a | Rig pieces of a `Humanoid`-owning model, except `HumanoidRootPart` | ancestor chain contains a `Model` with a `Humanoid` child; part name ≠ `HumanoidRootPart` |
 | b | `AntVoxel_BagIdea_V3` | path starts with `Workspace.AntVoxel_BagIdea_V3` |
-| c | `StarterPack.FlyingCarpet.Handle` | exact path match |
+| c | `ServerStorage.FlyingCarpet.Handle` (was `StarterPack.FlyingCarpet.Handle` until the carpet moved to ServerStorage in place v4287) | exact path match |
 | d | Parts belonging to a live player (a `Tool`/character currently owned by a `Player`) | ancestor is a live `Player`'s `Character`, or a `Tool` currently parented under one — matches the "player who joined mid-session" case the audit's before/after table logged as "ไม่แตะ" |
 
 This exclude list ships as `data/anchor-exclude.json` — an editable config
 (paths, name patterns, and the humanoid/AntVoxel/FlyingCarpet/live-player
-category flags), **not hardcoded** in the scan logic, per the card. Two
+category flags), **not hardcoded** in the scan logic, per the card.
+(As of 2026-12-13 the deployed `data/anchor-exclude.json` and the shipped
+`config/anchor-exclude.default.json` still list the old
+`StarterPack.FlyingCarpet.Handle` path; updating them is a separate,
+CEO-approved plugin change, not a docs edit.) Two
 items the CEO explicitly **removed** from the old exclude list on
 2026-09-21 (the two CEO test plates, and the drop-material folders under
 `Workspace`/`ServerStorage._Backup_Before_DropSystem_20260910`) must **not**
@@ -120,7 +124,8 @@ section, not that one:**
   excludes non-root rig pieces; an unanchored `HumanoidRootPart` **must**
   still be reported.
 - The mockup never mentions `AntVoxel_BagIdea_V3` or
-  `StarterPack.FlyingCarpet.Handle` as exclusions at all — under its rule
+  the FlyingCarpet handle (then `StarterPack.FlyingCarpet.Handle`, now
+  `ServerStorage.FlyingCarpet.Handle`) as exclusions at all — under its rule
   those 48 intentionally-unanchored pieces (per CEO) would incorrectly show
   up as findings.
 - The mockup adds a `hp_ignore_anchor` attribute escape hatch and a
