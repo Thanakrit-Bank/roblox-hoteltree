@@ -13,7 +13,7 @@
     }
   },
   "pathPrefixes": ["Workspace.AntVoxel_BagIdea_V3"],
-  "exactPaths": ["StarterPack.FlyingCarpet.Handle"],
+  "exactPaths": ["StarterPack.FlyingCarpet.Handle", "ServerStorage.FlyingCarpet.Handle"],
   "namePatterns": [],
   "removedOn20260921": {
     "why": "CEO ถอด 2 อย่างนี้ออกจาก exclude เมื่อ 2026-09-21 — anchor ไปแล้ว ถ้าถอย scan ต้องฟ้องซ้ำ ห้ามเติมกลับเข้า pathPrefixes/exactPaths",
