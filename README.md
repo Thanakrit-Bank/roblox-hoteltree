@@ -34,8 +34,7 @@ src/                          โค้ดทั้งหมด 46 สคริ�
 │   └── Services/                 PlotService, GuestService, EconomyService, ShopService, MaterialService, ...
 ├── StarterGui/                   UI controller ทุกหน้าจอ (Hotbar, Inventory, Shop, Roll, Craft, ...)
 ├── StarterPlayer/                effect ฝั่งผู้เล่น + แถบสถานะห้อง
-├── StarterPack/                  พรมบิน
-└── ServerStorage/
+└── ServerStorage/                พรมบิน (FlyingCarpet)
 
 place/HotelTree.rbxl          ไฟล์เพลสเต็ม (โมเดล/ต้นไม้/ห้อง/GUI ทั้งหมด) — เก็บผ่าน Git LFS
 default.project.json          แผนที่ให้ Rojo sync src/ กลับเข้า Studio
