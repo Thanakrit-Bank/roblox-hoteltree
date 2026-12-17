@@ -35,6 +35,15 @@ local gui = script.Parent
 local cashLabel = gui.CashPanel.Cash
 local incLabel = gui.CashPanel.Income
 local toast = gui.Toast
+-- BAG3-EQFULL-PLOTSHOP: toast gets its own layer above every window (HUD=0 drew under ShopUI/CraftUI/InventoryUI=100,
+-- Tree/Elevator=200, InvDetailLayer=900); below both drag ghosts: HBDragGhost (1000) and EUI5_DragLayer (1000), both above ToastLayer 950. GuestController looks for ToastLayer first.
+do
+    local layer = Instance.new("ScreenGui")
+    layer.Name = "ToastLayer"; layer.ResetOnSpawn = false; layer.DisplayOrder = 950
+    layer.IgnoreGuiInset = gui.IgnoreGuiInset; layer.ScreenInsets = gui.ScreenInsets; layer.ZIndexBehavior = gui.ZIndexBehavior
+    layer.Parent = gui.Parent
+    toast.Parent = layer
+end
 local queuePanel = waitFor(gui, "QueuePanel")
 local queueLabel = waitFor(queuePanel, "Label")
 local repPanel = waitFor(gui, "ReputationPanel")
@@ -213,6 +222,35 @@ gzBtn.Font = Enum.Font.GothamBold; gzBtn.TextScaled = true
 gzBtn.TextColor3 = Color3.new(1, 1, 1)
 gzBtn.Text = "🌳 Go to gathering yard"
 gzBtn.BorderSizePixel = 0; gzBtn.AutoButtonColor = true
+
+-- TAG-6-FIX4 D (CEO option ก): phone only, teleport buttons moved off the left column (FIX5 F layout below).
+-- Tablet / PC / gamepad keep -88 / -136.
+local tpCamConn = nil
+local function layoutTeleports()
+    local cam = workspace.CurrentCamera
+    local phone = cam ~= nil and cam.ViewportSize.Y < 500 and game:GetService("UserInputService").TouchEnabled
+    if phone then
+        -- TAG-6-FIX5 F: one row above the hotbar, right of the left panels (x 186) so neither button covers
+        -- Reputation/Guest/Queue, the thumbstick, Jump, Sprint, Attack or the hotbar (gap >= 4 px to each).
+        tpBtn.Size = UDim2.fromOffset(140, 44)
+        gzBtn.Size = UDim2.fromOffset(140, 44)
+        tpBtn.Position = UDim2.new(0, 190, 1, -70)
+        gzBtn.Position = UDim2.new(0, 334, 1, -70)
+        return
+    end
+    tpBtn.Size = UDim2.fromOffset(186, 44)
+    gzBtn.Size = UDim2.fromOffset(186, 44)
+    tpBtn.Position = UDim2.new(0, 16, 1, -88)
+    gzBtn.Position = UDim2.new(0, 16, 1, -136)
+end
+local function hookTeleportCamera()
+    if tpCamConn then tpCamConn:Disconnect() end
+    local cam = workspace.CurrentCamera
+    tpCamConn = cam and cam:GetPropertyChangedSignal("ViewportSize"):Connect(layoutTeleports) or nil
+    layoutTeleports()
+end
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookTeleportCamera)
+hookTeleportCamera()
 gzBtn.Parent = gui
 do local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 10); c.Parent = gzBtn end
 do local st = Instance.new("UIStroke"); st.Color = Color3.fromRGB(140, 215, 165); st.Thickness = 2; st.Parent = gzBtn end

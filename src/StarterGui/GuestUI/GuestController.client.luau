@@ -36,7 +36,7 @@ local popLayer = Instance.new("ScreenGui"); popLayer.Name="GuestPopLayer"; popLa
 
 -- Spec B: จอเตี้ยและมี HUD.Toast โชว์อยู่จริง (เช่น 2 บรรทัด 68 px) → เลื่อนป้ายทั้งคู่ลงด้วย holder ให้ขอบบนตัวหนังสือหลักห่างขอบล่าง toast ≥ 8 px ตลอดการลอย
 local function toastHolder()
-    local hud = playerGui:FindFirstChild("HUD")
+    local hud = playerGui:FindFirstChild("ToastLayer") or playerGui:FindFirstChild("HUD")   -- BAG3-EQFULL-PLOTSHOP: HUDController moves Toast into ToastLayer
     local toast = hud and hud:FindFirstChild("Toast")
     if not (hud and hud:IsA("ScreenGui") and hud.Enabled and toast and toast:IsA("TextLabel") and toast.Visible and toast.TextTransparency < 1) then return nil end
     local bottom = toast.AbsolutePosition.Y + toast.AbsoluteSize.Y - popLayer.AbsolutePosition.Y

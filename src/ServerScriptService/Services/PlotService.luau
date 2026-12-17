@@ -465,9 +465,14 @@ function PlotService.BuyOfferAt(player, pad)
     if not entry then Notify:FireClient(player, "This pad is empty — press Roll first"); return end
     local profile = DataService.Get(player); if not profile then return end
     local def = RoomDefs.Get(entry.grade)
+    local itemKey = entry.grade.."_"..entry.modelId
+    -- BAG-V3: rooms are uncapped (CEO Q8) but the 9,999 per-type cap holds — checked before the cash is taken
+    local BagCategories = require(game:GetService("ReplicatedStorage").Modules.BagCategories)
+    if BagCategories.Addable(profile, "room:" .. itemKey, 1) < 1 then
+        Notify:FireClient(player, BagCategories.RefuseText(profile, "room:" .. itemKey, def.name)); return
+    end
     if profile.Cash < def.price then Notify:FireClient(player, "Not enough money"); return end
     profile.Cash -= def.price
-    local itemKey = entry.grade.."_"..entry.modelId
     profile.RoomItems[itemKey] = (profile.RoomItems[itemKey] or 0) + 1
     pushRoomItems(player); ToolService.Refresh(player); EconomyService.PushSync(player)
     Notify:FireClient(player, string.format("Received: %s — open Inventory to place it", def.name))
@@ -699,6 +704,7 @@ end
 -- ---------- prompt รวมในแปลง (UI ห้องเปิดฝั่ง client เอง) ----------
 -- ℹ️ RollPrompt ไม่อยู่ที่นี่แล้ว — ผูกที่ closure ของแต่ละแปลงตอนสร้าง (แบบ BagPrompt) กันยิงซ้ำ
 local function onTriggered(prompt, player)
+    if player:GetAttribute("ModalOpen") then return end -- TAG-6-FIX7: no world action while a window is open
     local part = prompt.Parent
     if not part then return end
     if prompt.Name == "BuyRoomPrompt" then
@@ -1281,6 +1287,7 @@ local function createPlot(index, originX, originZ, baseY, mapCenterX, mapCenterZ
     prompt.ActionText = "Roll Room"; prompt.ObjectText = "Free"; prompt.Parent = rollHost
     -- 🎲 ผูกที่ closure ของแปลงนี้โดยตรง (แบบเดียวกับ BagPrompt) — onTriggered จึงไม่มีสาขา RollPrompt อีก กันยิงซ้ำ
     prompt.Triggered:Connect(function(player)
+        if player:GetAttribute("ModalOpen") then return end -- TAG-6-FIX7: no world action while a window is open
         if PlotService.GetPlot(player) ~= plot then
             Notify:FireClient(player, "This isn't your pad")
             return
@@ -1297,6 +1304,7 @@ local function createPlot(index, originX, originZ, baseY, mapCenterX, mapCenterZ
             rp.RequiresLineOfSight = false; rp.MaxActivationDistance = 12; rp.HoldDuration = 0
             rp.Parent = upBtn
             rp.Triggered:Connect(function(player)
+                if player:GetAttribute("ModalOpen") then return end -- TAG-6-FIX7: no world action while a window is open
                 if PlotService.GetPlot(player) ~= plot then
                     Notify:FireClient(player, "That's not your roller")
                     return
@@ -1346,6 +1354,7 @@ local function createPlot(index, originX, originZ, baseY, mapCenterX, mapCenterZ
             pr.RequiresLineOfSight = false; pr.MaxActivationDistance = 24; pr.HoldDuration = 0
             pr.Parent = att
             pr.Triggered:Connect(function(player)
+                if player:GetAttribute("ModalOpen") then return end -- TAG-6-FIX7: no world action while a window is open
                 if PlotService.GetPlot(player) ~= plot then
                     Notify:FireClient(player, "That's not your hotel's shop")
                     return
@@ -1366,8 +1375,10 @@ local function createPlot(index, originX, originZ, baseY, mapCenterX, mapCenterZ
         pr.Name = "BagPrompt"
         pr.ActionText = "Upgrade Bag"; pr.ObjectText = "🎒 Bag"
         pr.RequiresLineOfSight = false; pr.MaxActivationDistance = 16; pr.HoldDuration = 0
+        pr.Enabled = require(game:GetService("ReplicatedStorage").Modules.BagCategories).LevelsEnabled()   -- BAG-V3 (CEO Q4): bag levels off = no upgrade prompt
         pr.Parent = att
         pr.Triggered:Connect(function(player)
+            if player:GetAttribute("ModalOpen") then return end -- TAG-6-FIX7: no world action while a window is open
             if PlotService.GetPlot(player) ~= plot then
                 Notify:FireClient(player, "That's not your bag station")
                 return

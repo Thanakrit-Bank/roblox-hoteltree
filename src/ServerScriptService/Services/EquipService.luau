@@ -9,9 +9,13 @@ local RS = game:GetService("ReplicatedStorage")
 local ItemTags = require(RS.Modules.ItemTags)
 local WeaponDefs = require(RS.Modules.WeaponDefs)
 local RateLimit = require(RS.Modules.RateLimit)
+local Config = require(RS.Modules.Config)
+local BagCategories = require(RS.Modules.BagCategories) -- BAG-V3: worn items count in equipment, so equip/unequip never changes bag usage
+local CollectionService = game:GetService("CollectionService")
 local DataService = require(script.Parent.DataService)
 local EquipLooks = require(script.Parent.EquipLooks) -- TAG-4 looks on the body
 local HotbarService = require(script.Parent.HotbarService) -- SM-2b: equipped items leave their hotbar slot
+local DamageService = require(script.Parent.DamageService) -- MONSTER-M2a: target search + damage (Humanoid and HP-attribute targets)
 
 local EquipService = {}
 local ToolService, ShopService -- lazy (circular)
@@ -24,6 +28,8 @@ local MAX_HEALTH_BASE, MAX_HEALTH_CAP = 100, 200
 
 local getProfile = function(player) return DataService.Get(player) end
 local activeHand = setmetatable({}, { __mode = "k" }) -- [player] = "Main" | "Off" | false
+local modalOpen = setmetatable({}, { __mode = "k" }) -- TAG-6-FIX5 A: [player] = true while a modal window is open
+local modalOnly = setmetatable({}, { __mode = "k" }) -- EUI-S2: [player] = "Inventory" while the Inventory is the only window open
 local remotes = {}
 
 local changedEvent = Instance.new("BindableEvent")
@@ -98,16 +104,6 @@ local function giveToBag(profile, ref)
 	end
 end
 
--- bag units an equipped ref takes back when it returns (ShopService.ItemUnits counts ShopItems, not Weapons copies)
-local function unitsOf(ref)
-	return (type(ref) == "string" and string.match(ref, "^shop:") ~= nil) and 1 or 0
-end
-
-local function freeUnits(profile)
-	ShopService = ShopService or require(script.Parent.ShopService)
-	return ShopService.FreeUnits(profile)
-end
-
 local function isDead(player)
 	if not isRealPlayer(player) then return false end
 	local char = player.Character
@@ -157,11 +153,28 @@ function EquipService.Snapshot(profile, player)
 			slots[s] = false
 		end
 	end
+	-- EUI-1 (B.2): weapon copies in the Bag only; worn copies are already in slots
+	local worn = {}
+	for _, s in ipairs(ItemTags.SLOTS) do
+		local wuid = type(equip[s]) == "string" and string.match(equip[s], "^w:(%w+)$")
+		if wuid then worn[wuid] = true end
+	end
+	local weapons = {}
+	if type(profile.Weapons) == "table" then
+		for uid, w in pairs(profile.Weapons) do
+			if type(uid) == "string" and not worn[uid] and type(w) == "table" and type(w.d) == "string" then
+				weapons[uid] = { d = w.d, l = tonumber(w.l) or 1 }
+			end
+		end
+	end
 	return {
 		slots = slots,
 		active = (player and activeHand[player]) or false,
 		twoHandLock = twoHandLock(profile),
 		maxHealth = EquipService.MaxHealthFor(profile),
+		weapons = weapons,
+		weaponCount = BagCategories.Usage(profile).equipment.used, -- BAG-V3: equipment pieces (weapons + shop equipment, worn included)
+		weaponCap = BagCategories.CapOf("equipment"), -- BAG-V3: Config.BagCategories.Caps.equipment (nil = unlimited)
 	}
 end
 
@@ -231,11 +244,6 @@ function EquipService.Equip(player, ref, slot)
 	end
 	local twoHanded = slot == "MainHand" and ItemTags.Has(def, ItemTags.T.TwoHanded)
 	local prev = equip[slot]
-	-- net bag units: the equipped item leaves the bag, the replaced item(s) come back; a 1-for-1 swap is always allowed
-	local delta = unitsOf(prev) - unitsOf(ref) + ((twoHanded and equip.OffHand) and unitsOf(equip.OffHand) or 0)
-	if delta > 0 and freeUnits(profile) < delta then
-		return notify(player, "🎒 Bag full — make room to put away the item you are replacing.", "bag_full")
-	end
 	takeFromBag(player, profile, ref)
 	if prev then giveToBag(profile, prev) end -- equip-swap: one out, one in, allowed with a full bag
 	equip[slot] = ref
@@ -253,9 +261,6 @@ function EquipService.Unequip(player, slot)
 	local equip = equipOf(profile)
 	local ref = equip[slot]
 	if not ref then return false, "empty" end
-	if freeUnits(profile) < unitsOf(ref) then
-		return notify(player, "🎒 Bag full — free a space before you take this off.", "bag_full")
-	end
 	giveToBag(profile, ref)
 	equip[slot] = false
 	changed(player)
@@ -265,7 +270,7 @@ end
 function EquipService.SwapHands(player)
 	local profile = getProfile(player); if not profile then return false, "no_profile" end
 	if isDead(player) then return notify(player, "You can't change equipment while dead.", "dead") end
-	if twoHandLock(profile) then return notify(player, "A two-handed weapon can't swap hands.", "slot_twohand") end
+	if twoHandLock(profile) then return notify(player, "A two-handed weapon can't swap hands.", "twohand_lock") end
 	local equip = equipOf(profile)
 	local main, off = equip.MainHand, equip.OffHand
 	if not main and not off then return false, "empty" end
@@ -278,7 +283,16 @@ end
 
 function EquipService.SetActiveHand(player, hand)
 	if hand ~= false and not HANDS[hand] then return false end
+	local was = activeHand[player] or false
 	activeHand[player] = hand
+	if (was ~= false) ~= (hand ~= false) then -- TAG-6-FIX4b: draw / stow shows or clears the in-hand looks (server-built, replicated)
+		local profile = getProfile(player)
+		if profile and player.Character then EquipLooks.SetHands(player.Character, equipOf(profile), profile.Weapons, hand ~= false) end
+		if isRealPlayer(player) then -- TAG-6-FIX5 E: the passive OffHand look (Torch/Hoe/Axe) follows draw / stow too
+			ToolService = ToolService or require(script.Parent.ToolService)
+			ToolService.ApplyOffHand(player)
+		end
+	end
 	EquipService.Push(player)
 	return true
 end
@@ -323,6 +337,43 @@ function EquipService.ActiveWeapon(player)
 	return { uid = uid, id = def.id, level = w and w.l or 1 }
 end
 
+-- TAG-6-FIX4 B: empty-hand punch, the one server melee hit (weapons will reuse it with their own stats).
+-- Valid only with nothing in hand: no hand selected (or the selected hand slot is empty) and no hotbar Tool held.
+-- Targets (PLAYER-AOE): every living model tagged Config.PunchTargetTag (Humanoid or HP attribute) within Config.PunchRange,
+-- full circle around the HumanoidRootPart; each takes the full damage once per swing (DamageService.FindTargets).
+-- QA counters (player attributes): EqPunch = punches accepted, EqPunchHit = punches that dealt damage.
+-- Hit every target in range once; returns how many took damage.
+local function hitAll(player, hrp, char, amount, source)
+	local hits = 0
+	for _, t in ipairs(DamageService.FindTargets(hrp, Config.PunchRange, char)) do
+		if DamageService.Hit(player, t.model, amount, source) then hits += 1 end
+	end
+	return hits
+end
+
+function EquipService.HandsShown(player)
+	return activeHand[player] == "Main" or activeHand[player] == "Off"
+end
+
+function EquipService.IsModalOpen(player)
+	return modalOpen[player] == true
+end
+
+function EquipService.Punch(player)
+	local profile = getProfile(player); if not profile or isDead(player) then return false end
+	if modalOpen[player] then return false end -- TAG-6-FIX5 A: no damage while a window is open
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp or char:FindFirstChildWhichIsA("Tool") then return false end
+	local hand = activeHand[player]
+	if hand and equipOf(profile)[HANDS[hand]] then return false end
+	if not RateLimit.check(player, "Punch", Config.PunchCooldown) then return false end
+	player:SetAttribute("EqPunch", (tonumber(player:GetAttribute("EqPunch")) or 0) + 1)
+	if hitAll(player, hrp, char, Config.PunchDamage, "Punch") == 0 then return true end
+	player:SetAttribute("EqPunchHit", (tonumber(player:GetAttribute("EqPunchHit")) or 0) + 1)
+	return true
+end
+
 function EquipService.MaxHealthFor(profile)
 	local equip = equipOf(profile)
 	local hp = MAX_HEALTH_BASE
@@ -337,7 +388,9 @@ end
 -- so equipping never heals; a fresh spawn (spawned = true) starts full. Returns the new MaxHealth.
 function EquipService.ApplyBodyTo(char, profile, spawned)
 	if not char or not profile then return nil end
-	EquipLooks.Build(char, equipOf(profile), profile.Weapons)
+	local plr = Players:GetPlayerFromCharacter(char)
+	local handsShown = plr == nil or activeHand[plr] == "Main" or activeHand[plr] == "Off" -- TAG-6-FIX4b
+	EquipLooks.Build(char, equipOf(profile), profile.Weapons, handsShown)
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	if not hum then return nil end
 	local max = EquipService.MaxHealthFor(profile)
@@ -352,13 +405,35 @@ function EquipService.ApplyBody(player, spawned)
 	return EquipService.ApplyBodyTo(player.Character, getProfile(player), spawned)
 end
 
+-- EUI-1b (addendum §3.2, CEO 76): every entry in profile.Weapons counts, worn copies included
+function EquipService.CopyCount(profile)
+	local weapons = type(profile) == "table" and profile.Weapons
+	if type(weapons) ~= "table" then return 0 end
+	local count = 0
+	for _ in pairs(weapons) do count += 1 end
+	return count
+end
+
+-- Callers that charge or consume something ask this before they take it; free = cap - count, never below 0
+function EquipService.CanGrant(player, n)
+	local profile = getProfile(player); if not profile then return false, 0 end
+	local want = math.max(1, math.floor(tonumber(n) or 1))
+	local free = BagCategories.Addable(profile, "w:new", want) -- BAG-V3: equipment category room (CEO 76 cap = Caps.equipment)
+	return free >= want, free
+end
+
 function EquipService.GrantCopy(player, defId, level)
 	local profile = getProfile(player); if not profile or not WeaponDefs.Get(defId) then return nil end
 	if type(profile.Weapons) ~= "table" then profile.Weapons = {} end
+	if BagCategories.Addable(profile, "w:new", 1) < 1 then -- BAG-V3: equipment cap guard, last before the write; NextUid untouched, no Push
+		notify(player, BagCategories.RefuseText(profile, "w:new") .. ". Discard an item to get a new one.")
+		return nil, "copy_cap"
+	end
 	local n = math.max(1, tonumber(profile.NextUid) or 1)
 	local uid = "w" .. n
 	profile.NextUid = n + 1
 	profile.Weapons[uid] = { d = defId, l = math.max(1, math.floor(tonumber(level) or 1)) }
+	if isRealPlayer(player) then EquipService.Push(player) end -- EUI-1: Bag list updates at once
 	return uid
 end
 
@@ -366,6 +441,7 @@ function EquipService.DestroyCopy(player, uid)
 	local profile = getProfile(player); if not profile or type(profile.Weapons) ~= "table" then return false end
 	if not profile.Weapons[uid] or slotOfRef(equipOf(profile), "w:" .. uid) then return false end
 	profile.Weapons[uid] = nil
+	if isRealPlayer(player) then EquipService.Push(player) end -- EUI-1: Bag list updates at once
 	return true
 end
 
@@ -409,19 +485,58 @@ local function guarded(fn)
 	end
 end
 
+-- TAG-6: requests received per remote (before the rate limit), as a player attribute EqReq_<name>; QA reads it on the server
+local function countRequest(plr, name)
+	if isRealPlayer(plr) then
+		local key = "EqReq_" .. name
+		plr:SetAttribute(key, (tonumber(plr:GetAttribute(key)) or 0) + 1)
+	end
+end
+
+-- TAG-6-FIX5 A: damage taken while a window is open closes it; the lock is released in the same step.
+-- A drop to exactly MaxHealth is the equip clamp (ApplyBodyTo), not damage.
+local function watchDamage(player, char)
+	local hum = char and (char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 10))
+	if not hum or not hum:IsA("Humanoid") then return end
+	local last = hum.Health
+	hum.HealthChanged:Connect(function(hp)
+		local dropped = hp < last and hp < hum.MaxHealth
+		last = hp
+		if dropped and modalOpen[player] then
+			modalOpen[player] = nil; modalOnly[player] = nil
+			player:SetAttribute("ModalOpen", nil)
+			if remotes.ModalForceClose then remotes.ModalForceClose:FireClient(player) end
+		end
+	end)
+end
+
 function EquipService.OnPlayerReady(player)
 	EquipService.ApplyBody(player, true)
 	EquipService.Push(player)
-	player.CharacterAdded:Connect(function()
+	task.spawn(watchDamage, player, player.Character)
+	player.CharacterAdded:Connect(function(char)
+		modalOpen[player] = nil -- TAG-6-FIX5 A: a new body starts unlocked
+		modalOnly[player] = nil
+		player:SetAttribute("ModalOpen", nil)
+		task.spawn(watchDamage, player, char)
+		activeHand[player] = false -- TAG-6-FIX4b: a new body spawns with the weapon put away (no hand selected)
 		task.wait(0.5)
 		EquipService.ApplyBody(player, true)
+		ToolService = ToolService or require(script.Parent.ToolService)
+		ToolService.ApplyOffHand(player) -- TAG-6-FIX5 E: respawn = stowed, so no OffHand look
 		EquipService.Push(player)
 	end)
 end
 
 function EquipService.Init()
-	for _, n in ipairs({ "RequestEquip", "RequestUnequip", "RequestSwapHands", "RequestSelectHand", "RequestUseHand", "SyncEquipment" }) do
+	for _, n in ipairs({ "RequestEquip", "RequestUnequip", "RequestSwapHands", "RequestSelectHand", "RequestUseHand", "SyncEquipment", "SetModalOpen", "ModalForceClose", "RequestEquipSync" }) do
 		remotes[n] = remote(n)
+	end
+	if remotes.RequestEquipSync then -- EUI5-FIX2: the client asks once its SyncEquipment listeners are connected (same pattern as RequestHotbarSync)
+		remotes.RequestEquipSync.OnServerEvent:Connect(guarded(function(plr)
+			if not RateLimit.check(plr, "EquipSync", RateLimit.Sync) then return end
+			EquipService.Push(plr)
+		end))
 	end
 	if remotes.RequestEquip then
 		remotes.RequestEquip.OnServerEvent:Connect(guarded(function(plr, ref, slot)
@@ -438,13 +553,17 @@ function EquipService.Init()
 		end))
 	end
 	if remotes.RequestSwapHands then
-		remotes.RequestSwapHands.OnServerEvent:Connect(guarded(function(plr)
+		remotes.RequestSwapHands.OnServerEvent:Connect(guarded(function(plr, source)
+			countRequest(plr, "SwapHands")
+			if modalOpen[plr] and not (source == "window" and modalOnly[plr] == "Inventory") then return end -- TAG-6-FIX7 + EUI-S2: only the Inventory window, open alone, may swap
 			if not RateLimit.check(plr, "SwapHands", 0.2) then return end
 			EquipService.SwapHands(plr)
 		end))
 	end
 	if remotes.RequestSelectHand then
 		remotes.RequestSelectHand.OnServerEvent:Connect(guarded(function(plr, hand)
+			countRequest(plr, "SelectHand")
+			if modalOpen[plr] then return end -- TAG-6-FIX7: no draw/switch while a window is open
 			if not RateLimit.check(plr, "SelectHand", 0.1) then return end
 			if hand ~= false and not HANDS[hand] then return end
 			EquipService.SetActiveHand(plr, hand)
@@ -452,17 +571,44 @@ function EquipService.Init()
 	end
 	if remotes.RequestUseHand then
 		remotes.RequestUseHand.OnServerEvent:Connect(guarded(function(plr, hand, aim)
+			countRequest(plr, "UseHand")
+			if modalOpen[plr] then return end -- TAG-6-FIX5 A: refused while a window is open
+			if hand == "Punch" then EquipService.Punch(plr); return end -- TAG-6-FIX4 B, own cooldown inside
 			if not RateLimit.check(plr, "UseHand", 0.2) then return end
 			if not HANDS[hand] then return end
 			if aim ~= nil then
 				local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 				if typeof(aim) ~= "Vector3" or aim.Magnitude ~= aim.Magnitude or not hrp or (aim - hrp.Position).Magnitude > 512 then return end
 			end
-			-- damage and hit detection arrive with the combat card; only the usable check lives here
-			EquipService.IsUsable(plr, HANDS[hand])
+			-- MONSTER-M2f: a weapon in the drawn hand hits through DamageService. The client sends only the hand:
+			-- damage, cooldown and range come from the server (def stats; range = Config.PunchRange, no def has a range); PLAYER-AOE: every target in range
+			if activeHand[plr] ~= hand or isDead(plr) or not EquipService.IsUsable(plr, HANDS[hand]) then return end
+			local profile = getProfile(plr); if not profile then return end
+			local def = defOf(profile, equipOf(profile)[HANDS[hand]])
+			local stats = def and def.stats
+			local damage = type(stats) == "table" and tonumber(stats.damage) or 0
+			if damage <= 0 or damage ~= damage then return end -- Hoe / Axe (CEO Q-N5): no hit
+			local char = plr.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if not hrp or char:FindFirstChildWhichIsA("Tool") then return end
+			local cooldown = tonumber(stats.cooldown) or Config.PunchCooldown
+			if not RateLimit.check(plr, "Weapon_" .. tostring(def.id), cooldown) then return end
+			plr:SetAttribute("EqWeapon", (tonumber(plr:GetAttribute("EqWeapon")) or 0) + 1)
+			if hitAll(plr, hrp, char, damage, tostring(def.id)) == 0 then return end
+			plr:SetAttribute("EqWeaponHit", (tonumber(plr:GetAttribute("EqWeaponHit")) or 0) + 1)
 		end))
 	end
-	Players.PlayerRemoving:Connect(function(plr) activeHand[plr] = nil end)
+	if remotes.SetModalOpen then
+		remotes.SetModalOpen.OnServerEvent:Connect(guarded(function(plr, open, only)
+			countRequest(plr, "SetModalOpen")
+			if type(open) ~= "boolean" then return end
+			if open and isDead(plr) then return end
+			modalOpen[plr] = open or nil
+			modalOnly[plr] = (open == true and type(only) == "string" and #only <= 16 and only == "Inventory") and "Inventory" or nil -- EUI-S2
+			plr:SetAttribute("ModalOpen", open or nil) -- TAG-6-FIX7: server-owned copy that other services read
+		end))
+	end
+	Players.PlayerRemoving:Connect(function(plr) activeHand[plr] = nil; modalOpen[plr] = nil; modalOnly[plr] = nil end)
 end
 
 -- Studio-only test seam: point Get at a fake profile table (Edit harness, no live player)

@@ -201,4 +201,10 @@ end)
 
 -- 💀 ตาย/เกิดใหม่ = ปิดเอง ใช้ close() ตัวเดิม (ตัด attrConns + ล้าง openPad/sellConfirm ครบอยู่แล้ว)
 if UILifecycle then UILifecycle.bindClose(close) end
+-- TAG-6-FIX5 A: the room-detail popup is a modal window (no walking, no damage while open)
+do
+    local mlM = RS:FindFirstChild("Modules") and RS.Modules:FindFirstChild("ModalLock")
+    local ok, ModalLock = pcall(function() return mlM and require(mlM) end)
+    if ok and ModalLock then ModalLock.watch("RoomDetail", window, close) end
+end
 

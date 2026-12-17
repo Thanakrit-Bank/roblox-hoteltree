@@ -163,7 +163,7 @@ function ToolService.ApplyOffHand(player)
     player:SetAttribute("OffHandItem", EquipService.EffectItemId(profile))   -- light/stamina/hold-anim, spare included (items 58/64)
     local id = EquipService.OffHandShopId(profile)
     local def = id and ShopDefs.Get(id)
-    if not def then
+    if not def or not EquipService.HandsShown(player) then   -- TAG-6-FIX5 E: stowed = no hand look at all (passive effect stays)
         setOffHandPose(char, false)              -- คืนท่าแขนเดิม
         return
     end
@@ -173,6 +173,18 @@ function ToolService.ApplyOffHand(player)
     if not EquipLooks.MountOffHand(char, ItemTags.Get("shop:" .. id) or def, id, char, OFFHAND_NAME) then
         -- R6 rig (no LeftHand/LeftGripAttachment): old hand-centre placement, same body-scaled length
         attachVisual(char, { cat = "shop", id = id, name = def.name, color = def.color }, limb, 1.8 * EquipLooks.BodyScale(char), OFFHAND_NAME)
+    end
+    -- TAG-6-FIX6 T (CEO: hide the light when stowed): a light item (Torch) carries its PointLight inside the
+    --   server-built OffHand look, so every player sees it, it goes out with the look on stow and comes back fresh on draw
+    if def.effect == "light" then
+        local vis = char:FindFirstChild(OFFHAND_NAME)
+        local host = vis and (vis:IsA("BasePart") and vis or vis:FindFirstChildWhichIsA("BasePart", true))
+        if host then
+            local pl = Instance.new("PointLight")
+            pl.Name = "TorchLight"; pl.Brightness = 2.5; pl.Range = def.value or 30
+            pl.Color = Color3.fromRGB(255, 190, 120); pl.Shadows = true
+            pl.Parent = host
+        end
     end
 end
 

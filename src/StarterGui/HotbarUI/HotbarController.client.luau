@@ -1,6 +1,5 @@
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
-local CAS = game:GetService("ContextActionService")
 local UIS = game:GetService("UserInputService")
 local StarterGui = game:GetService("StarterGui")
 
@@ -28,6 +27,8 @@ end
 
 -- 📮 remote ทุกตัวผ่านตัวห่อกลาง — timeout+warn อยู่ใน Modules.Remotes จุดเดียว
 local Remotes = require(RemotesM)
+local ModalLockM = Modules:FindFirstChild("ModalLock")
+local ModalLock = ModalLockM and require(ModalLockM) -- TAG-6-FIX7
 local SyncInventory = Remotes.get("SyncInventory")
 local SyncRoomItems = Remotes.get("SyncRoomItems")
 if not (SyncInventory and SyncRoomItems) then
@@ -49,6 +50,18 @@ if not invDragBegin then
     invDragBegin = Instance.new("BindableEvent")
     invDragBegin.Name = "InvDragBegin"
     invDragBegin.Parent = gui
+end
+-- EUI-5b: links to the window drag engine (InventoryController)
+local function ensureBindable(name)
+    local b = gui:FindFirstChild(name)
+    if not (b and b:IsA("BindableEvent")) then b = Instance.new("BindableEvent"); b.Name = name; b.Parent = gui end
+    return b
+end
+local hudPress = ensureBindable("EUI5_HudPress")   -- fired: a HUD press while the window is open goes to the window engine
+local hotbarOp = ensureBindable("EUI5_HotbarOp")   -- received: ("place", key, slot) / ("clear", slot) from the window engine
+local function windowDrag(inp)   -- InventoryController sets EUI5_WindowDrag while its window is open
+    return gui:GetAttribute("EUI5_WindowDrag") == true
+        and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch)
 end
 
 -- SM-3: the server owns the hotbar order (HotbarService); the client only asks, and SyncHotbar is the truth
@@ -111,7 +124,7 @@ local function infoForKey(key)
     if not key then return nil end
     local cat, id = key:match("^(%a+):(.+)$")
     if cat=="material" then local d=MaterialDefs.Get(id); if d then return {name=d.name,color=d.color,count=mats[id] or 0} end
-    elseif cat=="room" then local gradeStr=id:match("^(%d+)_"); local d=gradeStr and RoomDefs.Get(tonumber(gradeStr)); local modelId=id:match("^%d+_(.+)$"); local md=RoomModelDefs and modelId and RoomModelDefs.Get(modelId); if d then return {name=(md and md.displayName) or d.name,color=d.color,count=roomItems[id] or 0,room=true} end
+    elseif cat=="room" then local gradeStr=id:match("^(%d+)_"); local d=gradeStr and RoomDefs.Get(tonumber(gradeStr)); local modelId=id:match("^%d+_(.+)$"); local md=RoomModelDefs and modelId and RoomModelDefs.Get(modelId); if d then return {name=((md and md.displayName) or modelId or "Room").." ("..d.name..")",color=d.color,count=roomItems[id] or 0,room=true} end   -- EUI5-FIX6: grade in the label, same as the Bag (one key per grade)
     elseif cat=="shop" then local d=ShopDefs.Get(id); if d then return {name=d.name,color=d.color,count=shopItems[id] or 0} end
     elseif cat=="named" then return {name=(id=="FlyingCarpet" and "Flying Carpet" or id), color=CARPET_COLOR, count=nil} end
 end
@@ -171,6 +184,7 @@ local function makeSlot(i)
     do local cc=Instance.new("UITextSizeConstraint"); cc.MaxTextSize=12; cc.Parent=countLbl end
     slotFrames[i] = { frame=sf, stroke=stroke, swatch=sw, iconHolder=iconHolder, nameLbl=nameLbl, countLbl=countLbl }
     sf.InputBegan:Connect(function(inp)
+        if windowDrag(inp) then if slots[i] then hudPress:Fire("hotbar:" .. i, "hotbar", sf, inp) end; return end   -- EUI-5b
         if (inp.UserInputType==Enum.UserInputType.MouseButton1 or inp.UserInputType==Enum.UserInputType.Touch) and slots[i] then
             press = { slot=i, sx=inp.Position.X, sy=inp.Position.Y }
         end
@@ -292,7 +306,7 @@ local function slotUnderPoint(x, y)
         local inClip = x>=cp.X and x<=cp.X+cs.X and y>=cp.Y and y<=cp.Y+cs.Y
         if f.Visible and inClip and x>=ap.X and x<=ap.X+as.X and y>=ap.Y and y<=ap.Y+as.Y then return i end
     end
-    local f = offSlot.frame; local ap, as = f.AbsolutePosition, f.AbsoluteSize
+    local hg = bar:FindFirstChild("HandGroup"); local f = (hg and hg:FindFirstChild("HandOff")) or offSlot.frame; local ap, as = f.AbsolutePosition, f.AbsoluteSize
     if x>=ap.X and x<=ap.X+as.X and y>=ap.Y and y<=ap.Y+as.Y then return "off" end
 end
 local function moveGhost(x,y) ghost.Position = UDim2.fromOffset(x,y) end
@@ -310,49 +324,73 @@ local function placeOptimistic(key, target)
     if from then slots[from] = slots[target] end
     slots[target] = key
 end
+-- EUI-5b: instant hotbar change + rollback. HotbarService sends no SyncHotbar when it refuses a request,
+-- so a change that sees no newer SyncHotbar rev within ROLLBACK_S is undone and a fresh sync is asked for.
+local ROLLBACK_S = 1.5
+local NOT_THROUGH = "That hotbar change did not go through"
+local function fireRemote(name, ...)
+    local args = table.pack(...)
+    task.spawn(function()
+        local r = Remotes.get(name)
+        if r then r:FireServer(table.unpack(args, 1, args.n)) end
+    end)
+end
+local function guardRollback(before)
+    local rev0 = hotbarRev
+    task.delay(ROLLBACK_S, function()
+        if hotbarRev ~= rev0 then return end   -- the server answered: SyncHotbar already set the truth
+        slots = before; render()
+        showToast(NOT_THROUGH)
+        if RequestHotbarSync then RequestHotbarSync:FireServer() end
+    end)
+end
+local function hotbarPlace(key, target)
+    if not hotbarReady or type(target) ~= "number" then return end
+    local before = table.clone(slots)
+    if not requestPlace(key, target) then return end
+    placeOptimistic(key, target)
+    if slots[target] ~= before[target] then guardRollback(before) end
+    render()
+end
+local function hotbarClear(i)
+    if not hotbarReady or not slots[i] then return end
+    local before = table.clone(slots)
+    requestClear(i); slots[i] = nil
+    guardRollback(before); render()
+end
+hotbarOp.Event:Connect(function(op, a, b)   -- the window drag engine asks for the same instant change
+    if op == "place" and type(a) == "string" and type(b) == "number" then hotbarPlace(a, b)
+    elseif op == "clear" and type(a) == "number" then hotbarClear(a) end
+end)
 local function resolveDrop(x,y)
     local target = slotUnderPoint(x,y)
     if not hotbarReady then render() ; return end   -- SM-3 first-render gate: nothing is placed before the first SyncHotbar
 
-    -- off-hand slot dragged out
+    -- EUI-5b: HandOff dragged onto a hotbar slot = unequip (contract §D); outside the bar = silent cancel
     if drag.source=="off" then
-        local key = offKey
-        if target == "off" then render() ; return end
-        offKey = nil ; requestOffHand(nil)
-        if type(target)=="number" and key and requestPlace(key, target) then placeOptimistic(key, target) end
+        if type(target)=="number" then fireRemote("RequestUnequip", "OffHand") end
         render() ; return
     end
 
-    -- dropped on the off-hand slot (passive Shop items only; the server checks again)
+    -- dropped on HandOff: a Bag item asks the server (RequestEquip checks it); a hotbar item never goes in an equipment slot
     if target == "off" then
-        local key = drag.key
-        local itemId = key and key:match("^shop:(.+)$")
-        if itemId and not ShopDefs.HasTag(itemId, ShopDefs.PASSIVE) then
-            local d = ShopDefs.Get(itemId)
-            showToast((d and d.name or "This item") .. " has no passive effect")
-            render() ; return
-        end
-        if itemId then
-            requestOffHand(itemId)
-            offKey = key
-            local i = drag.source ~= "inv" and tonumber(drag.source:match("^hotbar:(%d+)$"))
-            if i then requestClear(i) ; slots[i] = nil end
+        if drag.source=="inv" then
+            if type(drag.key)=="string" and drag.key:match("^shop:") then fireRemote("RequestEquip", drag.key, "OffHand") end
         else
-            showToast("Only passive Shop items can go in the off-hand")
+            showToast("That item doesn't go in an equipment slot.")
         end
         render() ; return
     end
 
     if drag.source=="inv" then
-        if type(target)=="number" and requestPlace(drag.key, target) then placeOptimistic(drag.key, target) end
+        hotbarPlace(drag.key, target)
     else
         local i = tonumber(drag.source:match("^hotbar:(%d+)$"))
         if i then
-            local key = slots[i]
             if type(target)=="number" and target~=i then
-                if key and requestPlace(key, target) then placeOptimistic(key, target) end
-            elseif not target and key then
-                requestClear(i) ; slots[i] = nil   -- dragged off the bar: the item stays in the bag
+                if slots[i] then hotbarPlace(slots[i], target) end
+            elseif not target then
+                hotbarClear(i)   -- dragged off the bar: the item stays in the bag
             end
         end
     end
@@ -391,6 +429,7 @@ local function updateEquippedHighlight()
     render()
 end
 function equipSlot(i)
+    if ModalLock and ModalLock.IsOpen() then return end -- TAG-6-FIX7: no hotbar use while a window is open
     local key=slots[i]; if not key then return end
     local char=player.Character; if not char then return end
     local hum=char:FindFirstChildWhichIsA("Humanoid"); if not hum then return end
@@ -400,10 +439,34 @@ function equipSlot(i)
 end
 
 -- TAG-5: keys 3-7 -> slots 1-5 (keys 1/2 are the hand slots, bound in TAG-6)
-local keyMap={Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six,Enum.KeyCode.Seven}
-for i,kc in ipairs(keyMap) do
-    CAS:BindAction("HBSlot"..i, function(_,st) if st==Enum.UserInputState.Begin then equipSlot(i) end return Enum.ContextActionResult.Sink end, false, kc)
+-- TAG-6: the actions HotbarSlot1..5 live in ReplicatedStorage.Inputs.PlayContext (keys 3-7)
+local playCtx = RS:FindFirstChild("Inputs") and RS.Inputs:WaitForChild("PlayContext", WAIT)
+for i = 1, VISIBLE_MAX do
+    local act = playCtx and playCtx:FindFirstChild("HotbarSlot"..i)
+    if act and act:IsA("InputAction") then act.Pressed:Connect(function() equipSlot(i) end)
+    else warn("[HotbarController] InputAction HotbarSlot"..i.." missing - key "..(i + 2).." does nothing") end
 end
+
+-- TAG-6: EquipController puts HandGroup (HandMain / HandOff / Swap) into the bar; HandOff replaces the old OFF box
+local function adoptHandGroup(hg)
+    if hg.Name ~= "HandGroup" then return end
+    local hOff = hg:WaitForChild("HandOff", WAIT)
+    if not hOff then return end
+    offSlot.frame.Visible = false
+    hOff.InputBegan:Connect(function(inp)
+        if windowDrag(inp) then hudPress:Fire("slot:OffHand", "hand", hOff, inp); return end   -- EUI-5b
+        if (inp.UserInputType==Enum.UserInputType.MouseButton1 or inp.UserInputType==Enum.UserInputType.Touch) and offKey then
+            press = { slot="off", sx=inp.Position.X, sy=inp.Position.Y }
+        end
+    end)
+    local hMain = hg:WaitForChild("HandMain", WAIT)   -- EUI-5b: HandMain is a drag source only while the window is open (HandMain ↔ HandOff swap)
+    if hMain then hMain.InputBegan:Connect(function(inp)
+        if windowDrag(inp) then hudPress:Fire("slot:MainHand", "hand", hMain, inp) end
+    end) end
+    if applyBagSlots then applyBagSlots() end
+end
+bar.ChildAdded:Connect(function(c) task.spawn(adoptHandGroup, c) end)
+if bar:FindFirstChild("HandGroup") then task.spawn(adoptHandGroup, bar.HandGroup) end
 
 local function hookChar(char)
     -- Tool เข้า Character ตรง ๆ (server สั่งให้พก) — ต้อง autofill ด้วย ไม่ใช่แค่หาช่องที่ถืออยู่
@@ -461,7 +524,8 @@ function applyBagSlots()
     end
     local v = math.min(shown, VISIBLE_MAX)
     slotScroll.Size = UDim2.fromOffset(v*58 + (v-1)*6, 66)
-    bar.Size = UDim2.fromOffset(58 + 46 + slotScroll.Size.X.Offset + 12, 66)
+    local hg = bar:FindFirstChild("HandGroup")
+    bar.Size = UDim2.fromOffset((hg and hg.Visible and hg.Size.X.Offset or 58) + 46 + slotScroll.Size.X.Offset + 12, 66)
 end
 
 SyncShop.OnClientEvent:Connect(function(t)
@@ -500,6 +564,7 @@ local function applySyncHotbar(payload)
     slots = nextSlots
     hotbarReady = true
     updateEquippedHighlight()
+    if type(payload.refused) == "string" then showToast(NOT_THROUGH) end   -- EUI5-FIX2: the server refused a move; slots above are its truth
 end
 if SyncHotbar then
     SyncHotbar.OnClientEvent:Connect(applySyncHotbar)

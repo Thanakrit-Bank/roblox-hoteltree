@@ -219,17 +219,18 @@ local function give(player, profile, coreTier)
 	local def = coreId and MaterialDefs.Get(coreId)
 	if not def then return false end
 	if not profile.Inventory then profile.Inventory = {} end
-	-- 🎒 (Inventory v2 S2) ความจุนับเป็นยูนิตรวมทั้งแท็บ Items — ที่ว่างไม่พอให้ครบ StoneYield = ไม่ให้ ไม่เริ่ม cooldown
-	local cap, free = ShopService.ItemCap(profile), ShopService.FreeUnits(profile)
+	-- BAG-V3: room = BagCategories.Addable (category + 9,999 per type) — not enough for the base StoneYield = no grant, no cooldown
+	local BagCategories = require(game:GetService("ReplicatedStorage").Modules.BagCategories)
+	local key = "material:" .. coreId
 	local cur = profile.Inventory[coreId] or 0
-	if free < (CoreTierDefs.StoneYield or 1) then
-		Notify:FireClient(player, string.format("Bag full (%d/%d) — upgrade your bag", ShopService.ItemUnits(profile), cap))
+	local base = CoreTierDefs.StoneYield or 1
+	if BagCategories.Addable(profile, key, base) < base then
+		Notify:FireClient(player, BagCategories.RefuseText(profile, key, def.name))
 		return false
 	end
-	-- TAG-3b (CEO item 60): Hoe in an equipment slot (usable or spare) multiplies ore yield · capped by free space (base yield checked above)
+	-- TAG-3b (CEO item 60): Hoe in an equipment slot (usable or spare) multiplies ore yield · capped by the room Addable gives (base yield checked above)
 	local oreMult = require(Services.EquipService).HarvestMultiplier(player, "ore")
-	local add = CoreTierDefs.StoneYield or 1   -- ผ่านเช็ค free ≥ yield มาแล้ว ⇒ ใส่ได้ครบ
-	add = math.min(add * oreMult, free)
+	local add = BagCategories.Addable(profile, key, math.floor(base * oreMult))
 	profile.Inventory[coreId] = cur + add
 	Notify:FireClient(player, string.format("Got %s +%d", def.name, add))
 	MaterialService.PushInventory(player)
@@ -239,6 +240,7 @@ end
 
 -- กด prompt แล้ว (ต่อ Triggered ใน slice 8): กดรัว → ระยะฝั่ง server → cooldown ต่อเกรด
 local function onTriggered(player, row)
+	if player:GetAttribute("ModalOpen") then return end -- TAG-6-FIX7: no world action while a window is open
 	if not RateLimit.check(player, "OreHit", RateLimit.Action) then return end
 	local profile = DataService.Get(player)
 	if not profile then return end

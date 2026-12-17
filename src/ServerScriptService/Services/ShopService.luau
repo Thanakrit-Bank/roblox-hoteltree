@@ -10,6 +10,7 @@ local ShopDefs     = require(RS.Modules.ShopDefs)
 local NumberFormat = require(RS.Modules.NumberFormat)
 local DataService  = require(script.Parent.DataService)
 local RateLimit    = require(RS.Modules.RateLimit)   -- 🛡️ กันยิง remote รัว (ตัวกลางตัวเดียวทั้งเกม)
+local BagCategories = require(RS.Modules.BagCategories) -- BAG-V3: 4 categories, pieces, 9,999 per type
 
 -- 📮 remote ทุกตัวผ่านตัวห่อกลาง — timeout+warn อยู่ใน Modules.Remotes จุดเดียว (โมดูลนี้ใช้ได้ทั้ง client/server)
 -- ⏱ timeout 10 วิ อยู่ในตัวห่อ: หาไม่เจอ → warn ชื่อ remote + บรรทัดผู้เรียก แล้วคืน nil (ไม่ค้างเงียบ)
@@ -41,8 +42,7 @@ end
 -- เพดานต่อชนิด (ใช้ร่วมทั้งวัตถุดิบและไอเทมร้าน) — มาจาก Config.BagLevels[lv].cap ทางเดียว
 -- 9999 = กันเหนียวเฉยๆ กรณี BagLevels พัง — ตรงกับ cap ทุกระดับ (2026-10-02 เดิม 99) (Config.MaterialStackCap ถูกลบทิ้งแล้ว 2026-09-18 — ไม่มีผู้อ่านอื่น)
 function ShopService.StackCap(profile)
-    local info = ShopService.BagInfo(profile)
-    return (info and info.cap) or 9999
+    return BagCategories.PerTypeCap()   -- BAG-V3: Config.BagCategories.PerTypeCap (bag levels are off)
 end
 
 -- จำนวน "ชนิด" ที่พกติดตัวได้พร้อมกัน
@@ -52,43 +52,27 @@ function ShopService.SlotCap(profile)
     return math.huge
 end
 
--- 🎒 (2026-10-11 · Inventory v2 dl-041) ความจุแท็บ Items นับเป็นยูนิต: 1 ชิ้น = 1 ยูนิต
---    ใช้ = Σ Inventory (วัตถุดิบ + Core) + Σ ShopItems · ไม่นับ RoomItems / Blueprints / Learned
-function ShopService.ItemUnits(profile): number
-    local used = 0
-    if not profile then return used end
-    for _, n in pairs(profile.Inventory or {}) do used += math.max(0, tonumber(n) or 0) end
-    for _, n in pairs(profile.ShopItems or {}) do used += math.max(0, tonumber(n) or 0) end
-    return used
-end
-
-function ShopService.ItemCap(profile): number
-    local info = ShopService.BagInfo(profile)
-    return (info and info.units) or Config.BagLevels[1].units or 100
-end
-
--- ถือเกินความจุอยู่แล้ว (grandfather) = 0 ไม่ติดลบ · ของเดิมไม่ถูกลบ แค่เก็บเพิ่มไม่ได้
-function ShopService.FreeUnits(profile): number
-    return math.max(0, ShopService.ItemCap(profile) - ShopService.ItemUnits(profile))
-end
+-- BAG-V3 (17 Dec 2026): ItemUnits/ItemCap/FreeUnits removed — capacity is per category in pieces (ReplicatedStorage.Modules.BagCategories)
 
 function ShopService.PushSync(player)
     local profile = DataService.Get(player); if not profile then return end
-    local info, lv = ShopService.BagInfo(profile)
-    local nxt = Config.BagLevels[lv + 1]
+    local _, lv = ShopService.BagInfo(profile)
     if not SyncShop then return end
+    -- BAG-V3: Bags = 4 categories (used/cap/over/maxStack); BagCap/BagSlots/BagUnits/Next* dropped (levels off, BagLevel kept for info)
     SyncShop:FireClient(player, {
         Items    = profile.ShopItems or {},
         BagLevel = lv,
-        BagCap   = info.cap,
-        BagUnits = info.units,
-        BagSlots = info.slots,
-        NextCost = nxt and nxt.cost or nil,
-        NextCap  = nxt and nxt.cap or nil,
-        NextSlots= nxt and nxt.slots or nil,
-        NextUnits= nxt and nxt.units or nil,
+        Bags     = BagCategories.Payload(profile),
         OffHand  = require(script.Parent.EquipService).OffHandShopId(profile) or false,   -- 🤚 TAG-3b: Equipment.OffHand (shop id) · false = ว่าง
     })
+end
+-- BAG3-EQFULL-TOAST (CEO 17 Dec): bag-full refusal toast at most once per 2 s per player (spam-clicking Buy)
+local refuseToastAt = {}   -- [userId] = os.clock() of the last refusal toast
+local function refuseToastOk(player)
+    local now = os.clock()
+    if now - (refuseToastAt[player.UserId] or -math.huge) < 2 then return false end
+    refuseToastAt[player.UserId] = now
+    return true
 end
 
 -- ---------- ซื้อ ----------
@@ -99,14 +83,9 @@ local function buy(player, itemId)
 
     -- BUY-DUP (CEO item 70): no owned/equipped/def.stack limit; only the bag per-kind safety cap stays
     local have = profile.ShopItems[itemId] or 0
-    local stackMax = ShopService.StackCap(profile)
-    if have >= stackMax then
-        notify(player, string.format("Bag cannot hold more %s (%d)", def.name, stackMax))
-        return
-    end
-    -- 🎒 (Inventory v2 S2) ไอเทมร้านนับเป็นยูนิตในแท็บ Items — เต็มแล้วไม่ขาย และเช็คก่อนหักเงินเสมอ
-    if ShopService.FreeUnits(profile) < 1 then
-        notify(player, string.format("Bag full (%d/%d) — upgrade your bag", ShopService.ItemUnits(profile), ShopService.ItemCap(profile)))
+    -- BAG-V3: category room + 9,999 per type, checked before the cash is taken
+    if BagCategories.Addable(profile, "shop:" .. itemId, 1) < 1 then
+        if refuseToastOk(player) then notify(player, BagCategories.RefuseText(profile, "shop:" .. itemId, def.name)) end
         return
     end
     if (profile.Cash or 0) < def.price then
@@ -178,9 +157,25 @@ local function use(player, itemId)
     notify(player, "Used "..def.name)
 end
 
+-- EUI-S1 (CEO decision 75): discard n from the Bag; only CraftService.RequestDiscardItem calls this. Same write as use().
+-- Fewer than n owned = false and nothing changes (no clamping, no PushSync).
+function ShopService.RemoveFromBag(player, itemId: string, n: number): boolean
+    local profile = DataService.Get(player); if not profile then return false end
+    local have = (profile.ShopItems or {})[itemId] or 0
+    if type(n) ~= "number" or n < 1 or have < n then return false end
+    profile.ShopItems[itemId] = have - n
+    if profile.ShopItems[itemId] <= 0 then profile.ShopItems[itemId] = nil end
+    ShopService.PushSync(player)
+    return true
+end
+
 -- ---------- อัปเกรดกระเป๋า ----------
 local function upgradeBag(player)
     local profile = DataService.Get(player); if not profile then return end
+    if not BagCategories.LevelsEnabled() then   -- BAG-V3 (CEO Q4): bag levels are off; nothing is charged, BagLevel untouched
+        notify(player, "🎒 Bag upgrades are off for now")
+        return
+    end
     local _, lv = ShopService.BagInfo(profile)
     local nxt = Config.BagLevels[lv + 1]
     if not nxt then
@@ -212,6 +207,7 @@ end
 
 -- ให้ ToolService เรียกได้ตอนผู้เล่นกดใช้ไอเทมจากมือ (Tool.Activated)
 function ShopService.UseItem(player, itemId)
+    if player:GetAttribute("ModalOpen") then return end -- TAG-6-FIX7: no world action while a window is open
     use(player, itemId)
 end
 
@@ -278,7 +274,7 @@ function ShopService.Init()
         if #icon:GetChildren() > 0 then icon.Parent = dst else icon:Destroy() end
     end
 
-    Players.PlayerRemoving:Connect(function(p) speedUntil[p.UserId] = nil end)
+    Players.PlayerRemoving:Connect(function(p) speedUntil[p.UserId] = nil; refuseToastAt[p.UserId] = nil end)
 end
 
 function ShopService.OnPlayerReady(player)

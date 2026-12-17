@@ -107,11 +107,74 @@ end
 
 CAS:BindAction("Sprint", onSprintAction, true, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL3)
 CAS:SetTitle("Sprint", "Sprint")
-local touchBtn = CAS:GetButton("Sprint")
-if touchBtn then
-    touchBtn.Position = UDim2.new(1, -130, 1, -160)
-    touchBtn.Size = UDim2.fromOffset(78, 78)
+-- touch Sprint sits right above the jump button, centred on it, 8 px gap (HUD v6; phone 48 so it stays below the
+-- Inventory button and clear of Attack). Laid out again on every viewport / jump move, like EquipTouch.Attack (TAG-6-FIX3 A).
+local UIS = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+local SPRINT_GAP = 8
+local playerGui = player:WaitForChild("PlayerGui")
+local watchedJump = nil
+local layoutSprint
+
+-- top-left offset of a GuiObject's AbsolutePosition in screen space (IgnoreGuiInset ScreenGuis start at 0)
+local function insetOf(obj)
+    local sg = obj:FindFirstAncestorWhichIsA("ScreenGui")
+    return (sg and sg.IgnoreGuiInset) and 0 or GuiService:GetGuiInset().Y
 end
+
+layoutSprint = function()
+    local btn = CAS:GetButton("Sprint")
+    local cam = workspace.CurrentCamera
+    local frame = btn and btn.Parent
+    if not (btn and cam and frame and frame:IsA("GuiObject")) then return end
+    local vp = cam.ViewportSize
+    local phone = vp.Y < 500
+    local sz = phone and 48 or 78
+    local jx, jy, jw
+    local tg = playerGui:FindFirstChild("TouchGui")
+    local jb = tg and tg:FindFirstChild("JumpButton", true)
+    if jb and jb:IsA("GuiObject") and jb.AbsoluteSize.X > 0 then
+        jx, jy, jw = jb.AbsolutePosition.X, jb.AbsolutePosition.Y + insetOf(jb), jb.AbsoluteSize.X
+        if watchedJump ~= jb then
+            watchedJump = jb
+            jb:GetPropertyChangedSignal("AbsolutePosition"):Connect(function() task.defer(layoutSprint) end)
+        end
+        btn.Visible = true
+    else
+        -- TAG-6-FIX4 C: no real jump button yet. The old estimate put Sprint 57 px low on phone, so stay hidden
+        -- until the jump button exists (TouchGui DescendantAdded below lays out again the moment it does).
+        btn.Visible = false
+        return
+    end
+    local x = math.floor(jx + (jw - sz) / 2 + 0.5)
+    local y = jy - SPRINT_GAP - sz
+    local fx, fy = frame.AbsolutePosition.X, frame.AbsolutePosition.Y + insetOf(frame)
+    btn.Size = UDim2.fromOffset(sz, sz)
+    btn.Position = UDim2.fromOffset(x - fx + btn.AnchorPoint.X * sz, y - fy + btn.AnchorPoint.Y * sz)
+end
+
+local function relayoutSprint() task.defer(layoutSprint) end
+local camConn = nil
+local function hookCamera()
+    if camConn then camConn:Disconnect() end
+    local cam = workspace.CurrentCamera
+    camConn = cam and cam:GetPropertyChangedSignal("ViewportSize"):Connect(relayoutSprint) or nil
+    relayoutSprint()
+end
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookCamera)
+hookCamera()
+local function hookTouchGui(c)
+    relayoutSprint()
+    c.DescendantAdded:Connect(function(d)
+        if d.Name == "JumpButton" and d:IsA("GuiObject") then
+            relayoutSprint()
+            d:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayoutSprint)
+        end
+    end)
+end
+if playerGui:FindFirstChild("TouchGui") then hookTouchGui(playerGui.TouchGui) end
+playerGui.ChildAdded:Connect(function(c) if c.Name == "TouchGui" then hookTouchGui(c) end end)
+pcall(function() UIS:GetPropertyChangedSignal("PreferredInput"):Connect(relayoutSprint) end)
 
 -- ===== loop =====
 RunService.Heartbeat:Connect(function(dt)

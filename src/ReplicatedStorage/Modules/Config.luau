@@ -200,6 +200,11 @@ Config.BagLevels = {
 -- Sprint / Stamina
 Config.WalkSpeed = 18
 Config.SprintSpeed = 30
+-- TAG-6-FIX4 punch (empty hand): below Mint Sword 10 dmg / 0.5 s. Server checks all three (EquipService.Punch).
+Config.PunchDamage = 5          -- HP per hit
+Config.PunchCooldown = 0.6      -- seconds between punches
+Config.PunchRange = 6           -- studs from HumanoidRootPart, target must be in front
+Config.PunchTargetTag = "Damageable" -- only Humanoid models with this CollectionService tag take punch damage (no PvP, no guests)
 Config.MaxStamina = 100
 Config.StaminaDrain = 50        -- ต่อวินาที (ตอนวิ่งและเคลื่อนที่) 24 ต่าเดิม
 Config.StaminaRegen = 20         -- ต่อวินาที 16 ค่าเดิม
@@ -220,5 +225,29 @@ Config.CloudHoldTime = 1.5        -- ถูกดูดติดกี่วิ�
 Config.CloudRadiusXZ = 30         -- รัศมีตรวจจับแนวราบ (ขยายตามก้อนเมฆที่ใหญ่ขึ้น)
 Config.CloudRadiusY = 15          -- รัศมีตรวจจับแนวดิ่ง
 Config.CloudReleaseCooldown = 3   -- กันโดนดูดซ้ำทันทีหลังปล่อย (วิ)
+
+-- MONSTER-M2a (14 Dec 2026): monster stats per model name under Workspace.Monster (MONSTER_M1_DESIGN §7, CEO approved).
+-- HP/Damage in HP points · ranges in studs · times in seconds · Drop = none in M2 (Q2).
+Config.Monsters = {
+	["มอนตัวใหญ่"] = { HP = 150, Damage = 15, AttackRange = 7, WindUp = 0.7, Cooldown = 2.0, MoveSpeed = 10, AggroRange = 30, LeashRange = 50, Respawn = 20, Corpse = 20, WakeRange = 80, StopDistance = 5, TurnRate = 360, BobHeight = 0.15, BobPeriod = 1.2, StepLimit = 0.5, StuckReturnSec = 5, MaxStepDown = 10 },
+	["มอนตัวเล็ก"] = { HP = 60, Damage = 8, AttackRange = 6, WindUp = 0.4, Cooldown = 1.4, MoveSpeed = 14, AggroRange = 25, LeashRange = 40, Respawn = 20, Corpse = 20, WakeRange = 80, StopDistance = 4, TurnRate = 360, BobHeight = 0.15, BobPeriod = 1.2, StepLimit = 0.5, StuckReturnSec = 5, MaxStepDown = 10 },
+}
+-- RESPAWN-TIMES (CEO 15 Dec 2026): Respawn = seconds from death to the new monster at home; Corpse = seconds the dead body stays (fade inside it).
+-- A dead player waits this many seconds before the character comes back (sets Players.RespawnTime at server start).
+Config.PlayerRespawnSec = 60
+
+-- EUI-1b (CEO decision 76, 15 Dec 2026): most weapon copies one player may hold; worn copies count. An old save over the cap keeps every copy, only new grants are refused.
+Config.WEAPON_COPY_CAP = 50
+
+-- BAG-V3 (CEO 17 Dec 2026, BAG_V3_BUILD_BRIEF_souta.md): 4 bag categories, capacity counted in pieces.
+-- Caps: nil = unlimited (OPEN-1 default for materials/usable; rooms unlimited, CEO Q8). equipment = flat 50 incl. worn (decision 76, Q6/Q7).
+-- Stack = display cell size only (Q3). PerTypeCap = most pieces of one type, enforced on every add path.
+-- LevelsEnabled = false: bag levels are off (Q4); profile.BagLevel stays in the save untouched. Read through ReplicatedStorage.Modules.BagCategories.
+Config.BagCategories = {
+	Caps = { materials = nil, usable = nil, equipment = 50, rooms = nil },
+	Stack = { materials = 99, usable = 10, equipment = 1, rooms = 99 },
+	PerTypeCap = 9999,
+	LevelsEnabled = false,
+}
 
 return Config

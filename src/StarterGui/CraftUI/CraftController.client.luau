@@ -241,6 +241,12 @@ gui.Destroying:Connect(function()
 end)
 -- ตาย/เกิดใหม่ = ปิดเอง (เหมือนตัวเดิม)
 if UILifecycle then UILifecycle.bindClose(closePanel) end
+-- TAG-6-FIX6 W: the craft table is a modal window (CEO: no walking, no attack while open)
+do
+    local mlM = RS:FindFirstChild("Modules") and RS.Modules:FindFirstChild("ModalLock")
+    local ok, ModalLock = pcall(function() return mlM and require(mlM) end)
+    if ok and ModalLock then ModalLock.watch("Craft", panel, closePanel) end
+end
 setTab(curTab)
 -- @@m6:B
 -- ===== ก้อน C1: ปุ่ม 9 โซน (จาก RoomDesignDefs) + ล็อกตาม learned (ไม่มี remote ในก้อนนี้) =====

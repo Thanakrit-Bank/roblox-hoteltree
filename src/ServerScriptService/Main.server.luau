@@ -22,6 +22,7 @@ local ShopService    = require(Services.ShopService)
 local OreService = require(Services.OreService)
 local EquipService = require(Services.EquipService)   -- TAG-3b: equipment slots + remotes
 local HotbarService = require(Services.HotbarService)   -- SM-2b: single owner of Hotbar/Carried (SAVE-MIG 2.4)
+local MonsterService = require(Services.MonsterService)   -- MONSTER-M2b: monster setup, death, graveyard, respawn
 
 HotbarService.Init()   -- SM-2b: first, so the hotbar remotes exist before any client asks (Remotes.get waits 10 s)
 DataService.Init()
@@ -37,6 +38,8 @@ ShopService.Init()
 local okOre, errOre = pcall(OreService.Init)
 if not okOre then warn("[OreService] Init failed:", errOre) end
 EquipService.Init()
+do local okMon, errMon = pcall(MonsterService.Init); if not okMon then warn("[MonsterService] Init failed:", errMon) end end
+do local okPR, errPR = pcall(function() require(Services.PlayerRespawnService).Init() end); if not okPR then warn("[PlayerRespawnService] Init failed:", errPR) end end   -- RESPAWN-TIMES: player 60 s wait + RespawnAt
 
 -- เรียก fn แบบกันพัง: service ตัวใดตัวหนึ่ง error จะไม่ตัด service ถัดไป (โปรไฟล์โหลดมาแล้ว)
 local function safe(label, fn, ...)

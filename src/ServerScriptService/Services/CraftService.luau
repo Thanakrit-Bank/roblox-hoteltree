@@ -15,6 +15,7 @@ local CoreTierDefs   = require(RS.Modules.CoreTierDefs)
 local RoomDesignDefs = require(RS.Modules.RoomDesignDefs)
 local BlueprintDefs  = require(RS.Modules.BlueprintDefs)
 local CraftRoll      = require(script.Parent.CraftRoll)   -- ตัวทอย pure (ไม่มีเลขโอกาสในไฟล์นี้)
+local BagCategories  = require(RS.Modules.BagCategories)   -- BAG-V3: add checks (category + 9,999 per type)
 
 local Notify        = RS.Remotes.Notify
 local SyncInventory = RS.Remotes.SyncInventory
@@ -106,6 +107,10 @@ local function craftRoom(player, reqId, designId, coreTier)
     if not grade then return "DISABLED" end
     local vip = CraftRoll.vip(craftRng)
     local itemKey = grade .. "_" .. (vip and models.vip or models.normal)
+    -- BAG-V3: rooms are uncapped (CEO Q8) but the 9,999 per-type cap holds — checked before cash/materials are taken
+    if BagCategories.Addable(profile, "room:" .. itemKey, 1) < 1 then
+        return "BAG_FULL", { text = BagCategories.RefuseText(profile, "room:" .. itemKey) }
+    end
 
     profile.Cash -= cash                                                                    -- 11 บล็อกเดียว ไม่มี yield
     for matId, qty in pairs(recipe.pieces) do
@@ -137,6 +142,7 @@ function CraftService.RequestCraftRoom(player, reqId, designId, coreTier)
     extra = extra or {}
     if code ~= "OK" then
         sendResult(player, { reqId = reqId, ok = false, code = code, need = extra.need, missing = extra.missing })
+        if code == "BAG_FULL" and extra.text then Notify:FireClient(player, extra.text) end
         return code
     end
     local profile = extra.profile                                                           -- 13
@@ -166,17 +172,21 @@ local function recycleRoom(player, itemKey)
     local rmDef = modelId and RoomModelDefs.Get(modelId)                    -- VIP ชี้ design เดียวกับแบบปกติ
     local recipe = rmDef and rmDef.pool ~= "pull" and rmDef.design and RecipeDefs.Get(rmDef.design) or nil
     if not (recipe and recipe.total and recipe.total > 0) then return "NOT_RECYCLABLE" end
-    -- 🎒 (Inventory v2 S2) เช็คที่ว่างก่อนทอยและก่อนลบห้อง — ไม่พอ = BAG_FULL ห้องยังอยู่ครบ (เลิกตรรกะ lost)
-    local ShopService = require(script.Parent.ShopService)
-    local need, free = RecipeDefs.RecycleCount(recipe.total), ShopService.FreeUnits(profile)
-    if free < need then return "BAG_FULL", { need = need, free = free } end
-
-    local back, k = CraftRoll.recycle(recycleRng, recipe)                   -- ทอยก่อนเขียน
+    local back, k = CraftRoll.recycle(recycleRng, recipe)                   -- ทอยก่อนเขียน (pure, ยังไม่แตะ profile)
+    -- BAG-V3: all-or-nothing — every rolled material must fit (category + 9,999 per type) before the room is removed; no = BAG_FULL, room kept
+    local adds = {}
+    for matId, n in pairs(back) do if n > 0 then adds["material:" .. matId] = n end end
+    local fits, failKey = BagCategories.AddableMany(profile, adds)
+    if not fits then
+        MaterialDefs = MaterialDefs or require(RS.Modules.MaterialDefs)
+        local md = failKey and MaterialDefs.Get(string.sub(failKey, 10))
+        return "BAG_FULL", { text = BagCategories.RefuseText(profile, failKey or "material:?", md and md.name or nil) }
+    end
 
     local left = profile.RoomItems[itemKey] - 1                              -- บล็อกเดียว ไม่มี yield: เอาห้องออกก่อน
     profile.RoomItems[itemKey] = left > 0 and left or nil
     local got = {}
-    for matId, n in pairs(back) do                                           -- แล้วจ่ายของ (ผ่านเช็ค FreeUnits แล้ว ⇒ เข้าครบ ไม่มีของหาย)
+    for matId, n in pairs(back) do                                           -- แล้วจ่ายของ (ผ่าน AddableMany แล้ว ⇒ เข้าครบ ไม่มีของหาย)
         if n > 0 then
             profile.Inventory[matId] = (profile.Inventory[matId] or 0) + n
             got[matId] = n
@@ -205,7 +215,7 @@ function CraftService.RequestRecycleRoom(player, itemKey)
         if code == "NOT_RECYCLABLE" then
             Notify:FireClient(player, "This room can't be recycled (roll-only rooms can only be discarded)")
         elseif code == "BAG_FULL" and extra then
-            Notify:FireClient(player, string.format("Not enough bag space to recycle (need %d, free %d)", extra.need, extra.free))
+            Notify:FireClient(player, "Can't recycle: " .. tostring(extra.text))
         elseif code == "BAD_ARGS" and typeof(itemKey) == "string" then
             Notify:FireClient(player, "You don't have this room item")   -- ข้อความเดียวกับ PlotService.RequestPlaceRoom
         end
@@ -229,29 +239,62 @@ function CraftService.RequestRecycleRoom(player, itemKey)
     return code
 end
 
+-- EUI-S1 (CEO decision 75 · addendum §2.3): every Bag kind, strict integer count, one Notify style · nothing is ever given back
 function CraftService.RequestDiscardItem(player, cat, id, amount)
-    if throttled(player) then return end
-    if typeof(id) ~= "string" then return end
-    local profile = DataService.Get(player); if not profile then return end
-    local n = math.max(1, math.floor(tonumber(amount) or 1))
+    if throttled(player) then return end                                                                              -- 1
+    if typeof(cat) ~= "string" or typeof(id) ~= "string" or #id > 64 or typeof(amount) ~= "number" then return end -- 2
+    if amount ~= amount or amount ~= math.floor(amount) or amount < 1 or amount >= math.huge then return end          -- 3
+    if cat ~= "material" and cat ~= "room" and cat ~= "shop" and cat ~= "weapon" and cat ~= "blueprint" then return end
+    if cat == "weapon" and (amount ~= 1 or not string.match(id, "^w%d+$")) then return end
+    local profile = DataService.Get(player); if not profile then return end                                           -- 4
+    local hum = cat ~= "blueprint" and player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    if hum and hum.Health <= 0 then Notify:FireClient(player, "You can't change items while dead."); return end
+    local have, name = 0, nil                                                                                         -- 5
     if cat == "material" then
-        local have = profile.Inventory[id] or 0
-        if have <= 0 then return end
-        profile.Inventory[id] = (have - n > 0) and (have - n) or nil
+        have = tonumber(profile.Inventory[id]) or 0
+        MaterialDefs = MaterialDefs or require(RS.Modules.MaterialDefs)
+        local m = MaterialDefs.Get(id); name = m and m.name
+    elseif cat == "room" then
+        have = tonumber(profile.RoomItems[id]) or 0
+        local modelId = id:match("^%d+_(.+)$")
+        local rm = modelId and RoomModelDefs.Get(modelId); name = rm and rm.displayName
+    elseif cat == "shop" then
+        have = tonumber((profile.ShopItems or {})[id]) or 0
+        local def = require(RS.Modules.ShopDefs).Get(id); name = def and def.name
+    elseif cat == "weapon" then
+        local w = type(profile.Weapons) == "table" and profile.Weapons[id] or nil
+        have = w and 1 or 0
+        local def = w and require(RS.Modules.WeaponDefs).Get(w.d)
+        name = w and ((def and def.name or id) .. " Lv " .. tostring(w.l or 1)) or nil
+    end
+    if cat ~= "blueprint" then
+        if have <= 0 then Notify:FireClient(player, "You don't have that item."); return end
+        if amount > have then Notify:FireClient(player, ("You only have %d."):format(have)); return end
+    end
+    if cat == "material" then                                                                                        -- 6
+        local left = have - amount
+        profile.Inventory[id] = left > 0 and left or nil
         SyncInventory:FireClient(player, profile.Inventory)
         ToolService.Refresh(player)
-        Notify:FireClient(player, "Discarded material")
     elseif cat == "room" then
-        local itemKey = tostring(id)
-        local have = profile.RoomItems[itemKey] or 0
-        if have <= 0 then return end
-        profile.RoomItems[itemKey] = (have - n > 0) and (have - n) or nil
+        local left = have - amount
+        profile.RoomItems[id] = left > 0 and left or nil
         SyncRoomItems:FireClient(player, profile.RoomItems)
         ToolService.Refresh(player)
-        Notify:FireClient(player, "Discarded room item")
+    elseif cat == "shop" then
+        if not require(script.Parent.ShopService).RemoveFromBag(player, id, amount) then return end   -- pushes SyncShop itself
+        ToolService.Refresh(player)
+    elseif cat == "weapon" then
+        local EquipService = require(script.Parent.EquipService)
+        for _, ref in pairs(EquipService.Get(player) or {}) do   -- worn in a slot: public Get, same test as DestroyCopy's slotOfRef
+            if ref == "w:" .. id then Notify:FireClient(player, "Unequip it first."); return end
+        end
+        if not EquipService.DestroyCopy(player, id) then return end   -- pushes SyncEquipment itself (EUI-1)
     elseif cat == "blueprint" then   -- Inventory v2 S3: ใบ Blueprint ไม่อยู่ในกระเป๋าแล้ว (เก็บ = เรียน) ⇒ ไม่มีอะไรให้ทิ้ง · no-op ไม่มี Notify (client เก่ายังส่งมาได้)
         return
     end
+    Notify:FireClient(player, ("🗑️ Discarded %d× %s"):format(amount, name or id))                                   -- 7
+    print(("[Discard] %s %s %s x%d"):format(tostring(player.UserId), cat, id, amount))                              -- 8
 end
 
 -- ──────────── RequestUseBlueprint(player, bpId) — Inventory v2 S3: no-op ────────────

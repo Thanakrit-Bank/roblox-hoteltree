@@ -319,17 +319,19 @@ local function pickup(drop, player)
     local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
     if not hrp or (hrp.Position - pos).Magnitude > PICKUP_MAX_DIST then return end
 
-    -- 🎒 (Inventory v2 S2 · dl-041) ที่ว่างนับเป็นยูนิตรวมทั้งแท็บ Items (ShopService.FreeUnits) ไม่ใช่เพดานต่อชนิดแล้ว
+    -- BAG-V3: room = BagCategories.Addable (materials category room + 9,999 per type); the multiplier only fills that room
     local ShopService = require(script.Parent.ShopService)
-    local cap, space = ShopService.ItemCap(profile), ShopService.FreeUnits(profile)
+    local BagCategories = require(game:GetService("ReplicatedStorage").Modules.BagCategories)
+    local key = "material:" .. matId
     local cur = profile.Inventory[matId] or 0
-    if space < 1 then
-        Notify:FireClient(player, string.format("Bag full (%d/%d) — upgrade your bag", ShopService.ItemUnits(profile), cap))
-        return   -- กระเป๋าเต็ม — ของยังอยู่บนพื้น
-    end
     -- 🪓 โบนัสเครื่องมือที่ถืออยู่ตอนเก็บ (จอบ = พื้นดิน · ขวาน = ผลไม้บนต้น)
     local amount = drop:GetAttribute("Amount") or 1
     local mult = ShopService.HarvestMultiplier(player, matId)
+    local space = BagCategories.Addable(profile, key, math.max(1, math.ceil(amount * mult)))
+    if space < 1 then
+        Notify:FireClient(player, BagCategories.RefuseText(profile, key, def.name))
+        return   -- กระเป๋าเต็ม — ของยังอยู่บนพื้น
+    end
     -- space = ที่ว่างในกระเป๋า (ยูนิต) — อย่างน้อย 1 เสมอ (ผ่านเช็ค space < 1 มาแล้ว)
     -- 🧮 นับไปข้างหน้า: "หยิบจากพื้นกี่ชิ้น (taken)" → "เข้ากระเป๋ากี่ชิ้น (add)" → "เหลือบนพื้น = amount - taken"
     --    เดิมคำนวณย้อนกลับ `left = amount - math.ceil(add / mult)` — จำนวนที่เหลือมาจากการหารกลับด้วยตัวคูณ
@@ -348,7 +350,7 @@ local function pickup(drop, player)
         drop:SetAttribute("Amount", left)   -- ใส่ได้ไม่หมด → ส่วนที่เหลือยังอยู่บนพื้น
         refreshDropText(drop)
         -- ถึงบรรทัดนี้ได้ = หยิบไปไม่หมด แปลว่ากระเป๋าเต็มพอดี (add = space) ข้อความ bag full จึงตรงเสมอ
-        Notify:FireClient(player, string.format("Collected %s +%d — bag full (%d/%d), %d left on the ground", def.name, add, ShopService.ItemUnits(profile), cap, left))
+        Notify:FireClient(player, string.format("Collected %s +%d — %s, %d left on the ground", def.name, add, BagCategories.RefuseText(profile, key, def.name), left))
     else
         drop:Destroy()
         burstParticle(pos, def.color)
@@ -515,6 +517,7 @@ function MaterialService.OnPlayerReady(player, profile)
 end
 
 local function onTriggered(prompt, player)
+    if player:GetAttribute("ModalOpen") then return end -- TAG-6-FIX7: no world action while a window is open
     if prompt.Name == "HarvestPrompt" then
         local node = prompt.Parent
         while node and node.Parent ~= nodesFolder do node = node.Parent end

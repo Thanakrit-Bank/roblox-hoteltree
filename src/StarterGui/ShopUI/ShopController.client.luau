@@ -44,7 +44,8 @@ if not waitFor(RS, "ShopModels") then
     warn("[ShopController] ไม่พบ ShopModels — แถวสินค้าจะไม่มีไอคอนโมเดล")
 end
 
-local state = { Items = {}, BagLevel = 1, BagCap = 9999, BagSlots = 8 }   -- 📦 2026-10-02 ค่าเริ่มก่อน SyncShop มาถึง = cap ใหม่ 9999 (เดิม 99)
+local state = { Items = {}, BagLevel = 1 }   -- BAG-V3: SyncShop sends Bags = { cats, perType, levels } (BagCap/BagSlots dropped)
+local function perTypeCap() return (type(state.Bags) == "table" and tonumber(state.Bags.perType)) or 9999 end
 local showBuy   -- forward: makeRow ใช้ก่อนที่ popup ยืนยันซื้อจะถูกประกาศด้านล่าง
 local buyPop    -- forward: ปุ่มปิดร้าน (ด้านล่าง) อ้าง buyPop ก่อนที่ Frame จริงจะถูกสร้าง
 local closeShop -- forward: ปุ่ม X อยู่ก่อน buyPop — ตัวปิดจริงประกาสหลัง popup ทั้งสองอัน
@@ -163,7 +164,7 @@ local function refresh()
     for id, r in pairs(rows) do
         local have = state.Items[id] or 0
         r.own.Text = "x"..have
-        local maxStack = state.BagCap or 9999   -- BUY-DUP: owned/equipped items stay buyable
+        local maxStack = perTypeCap()   -- BUY-DUP: owned/equipped items stay buyable · BAG-V3: 9,999 per type (server also checks the category)
         local full = have >= maxStack
         r.buy.BackgroundColor3 = full and Color3.fromRGB(80, 84, 95) or Color3.fromRGB(70, 160, 90)
         r.buy.Text = full and "Owned" or ("$"..NumberFormat.Abbreviate(r.def.price))
@@ -236,7 +237,7 @@ function showBuy(def)
     buyStroke.Color = def.color or Color3.fromRGB(255, 200, 90)
     buyTitle.Text = def.name
     local have = state.Items[def.id] or 0
-    local maxStack = state.BagCap or 9999   -- BUY-DUP: owned/equipped items stay buyable
+    local maxStack = perTypeCap()   -- BUY-DUP: owned/equipped items stay buyable
     -- 🏷️ อธิบายตาม tag — ไอเทมที่มีทั้งสอง tag จะขึ้นทั้งสองบรรทัด
     local lines = {}
     if ShopDefs.HasTag(def, ShopDefs.PASSIVE) then
@@ -305,7 +306,10 @@ end)
 
 local function showBag()
     local lv = state.BagLevel or 1
-    if state.NextCost and state.NextUnits then
+    if type(state.Bags) == "table" and state.Bags.levels == false then   -- BAG-V3 (CEO Q4): bag levels are off — no level text, no upgrade
+        bagBody.Text = "Bag upgrades are off for now."
+        bagYes.Visible = false
+    elseif state.NextCost and state.NextUnits then
         -- 🎒 (2026-10-12 S10) กระเป๋านับความจุเป็น units — เพดานต่อชนิด (BagCap) ไม่โชว์ในหน้านี้แล้ว
         bagBody.Text = string.format("Bag Lv.%d → Lv.%d\n\nCapacity  %d → %d units\n\nCost: $%s",
             lv, lv + 1, state.BagUnits or 0, state.NextUnits,
@@ -329,6 +333,7 @@ SyncShop.OnClientEvent:Connect(function(t)
     -- 🎒 ที่ Lv สูงสุด server ส่ง NextUnits/NextCost เป็น nil ซึ่ง pairs ข้ามไป — ตั้งตรงๆ กันค่าของเลเวลก่อนค้าง
     if t.BagLevel ~= nil then
         state.BagUnits, state.NextUnits, state.NextCost = t.BagUnits, t.NextUnits, t.NextCost
+        state.Bags = t.Bags
     end
     refresh()
     if bagPop.Visible then showBag() end
@@ -347,6 +352,15 @@ end
 if UILifecycle then
     UILifecycle.bindClose(closeShop)
     UILifecycle.bindClose(closeBag)
+end
+-- TAG-6-FIX6 W: the shop window and the bag-upgrade popup are modal windows (CEO: no walking, no attack while open)
+do
+    local mlM = RS:FindFirstChild("Modules") and RS.Modules:FindFirstChild("ModalLock")
+    local ok, ModalLock = pcall(function() return mlM and require(mlM) end)
+    if ok and ModalLock then
+        ModalLock.watch("Shop", panel, closeShop)
+        ModalLock.watch("ShopBag", bagPop, closeBag)
+    end
 end
 
 

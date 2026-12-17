@@ -27,6 +27,7 @@ ArchiveView.Changed = Instance.new("BindableEvent")
 
 local DISPLAY_ORDER = 101   -- InventoryUI = CraftUI = 100 (อ่านจาก StarterGui 11 ต.ค.) ⇒ +1
 local MOBILE_W = 700        -- ViewportSize.X < 700 = มือถือ (แบบเต็มความสูง)
+local SELF_VIEW_CLEAR_X = 192 -- EUI4B-FIX3: phone Self View box (CoreGui, top-left) reaches about x 178, +12 margin
 local DESK_W, DESK_H = 460, 540
 
 local COL = {
@@ -223,8 +224,12 @@ local function applyLayout()
 	local testX = RunService:IsStudio() and tonumber(gui:GetAttribute("__TestViewportX")) or nil
 	if testX and testX > 0 then vp = Vector2.new(testX, vp.Y) end
 	isMobile = vp.X < MOBILE_W
+	panel.AnchorPoint = Vector2.new(0.5, 0.5); panel.Position = UDim2.fromScale(0.5, 0.5)
 	if isMobile then
-		panel.Size = UDim2.new(1, -16, 1, -16)
+		-- EUI4B-FIX3: left edge clear of the phone Self View box (x < 192), right edge clear of the jump zone (vp.X - 103, same as the bag window)
+		local left, right = SELF_VIEW_CLEAR_X, vp.X - 103
+		panel.AnchorPoint = Vector2.new(0, 0.5); panel.Position = UDim2.new(0, left, 0.5, 0)
+		panel.Size = UDim2.new(0, math.min(520, right - left), 1, -16)
 		sizeCap.MaxSize = Vector2.new(520, math.huge)
 		scale.Scale = 1
 		gridLayout.CellSize = UDim2.new(1 / 3, -6, 0, 96)
@@ -287,6 +292,14 @@ do
 	if m then
 		local ok, mod = pcall(require, m)
 		if ok and type(mod) == "table" and type(mod.bindClose) == "function" then mod.bindClose(ArchiveView.Close) end
+	end
+end
+-- TAG-6-FIX6 W: Archive is a modal window too (same lock as Inventory); the bag / craft panel hides while Archive is open
+do
+	local m = Modules:FindFirstChild("ModalLock")
+	if m then
+		local ok, ModalLock = pcall(require, m)
+		if ok and type(ModalLock) == "table" and type(ModalLock.watch) == "function" then ModalLock.watch("Archive", panel, ArchiveView.Close) end
 	end
 end
 

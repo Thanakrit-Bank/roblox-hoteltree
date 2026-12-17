@@ -318,7 +318,7 @@ handlers.recycle = function(player, args)
     say(player, string.format("♻️ recycle %s -> %s", itemKey, tostring(code)))
 end
 
--- /bag — ความจุแท็บ Items (Inventory v2 S2): ระดับกระเป๋า + ยูนิตที่ใช้ / ความจุ · ตัวนับเดียวกับด่านเก็บของ (ShopService.ItemUnits/ItemCap)
+-- /bag — BAG-V3: pieces per category (used/cap, Over) from BagCategories.Usage, the same count every add path checks
 -- /giveitem <itemId> [n] (TAG-4): grant any item def for tests, Hammer included. Weapon ids get per-copy uids
 --    via EquipService.GrantCopy; ShopDefs ids go to ShopItems. Studio only: the script returns at the top when
 --    not IsStudio, and this handler checks again so a live server can never grant. Not sold in the shop.
@@ -333,9 +333,19 @@ handlers.giveitem = function(player, args)
     local WeaponDefs = require(RS.Modules.WeaponDefs)
     local ShopDefs = require(RS.Modules.ShopDefs)
     if WeaponDefs.Get(id) then
-        local uids = {}
-        for _ = 1, n do table.insert(uids, EquipService.GrantCopy(player, id, 1)) end
-        say(player, string.format("giveitem %s x%d -> Weapons %s", id, n, table.concat(uids, ",")))
+        local uids, why = {}, nil
+        for _ = 1, n do -- EUI-1c: stop at the first refusal (one Notify, no more GrantCopy calls)
+            local uid, reason = EquipService.GrantCopy(player, id, 1)
+            if not uid then why = reason; break end
+            table.insert(uids, uid)
+        end
+        if #uids == n then
+            say(player, string.format("giveitem %s x%d -> Weapons %s", id, n, table.concat(uids, ",")))
+        else -- addendum §3.3 row 1: "(cap N)" only for a copy_cap refusal
+            local eqCap = require(RS.Modules.BagCategories).CapOf("equipment")
+            local capText = (why == "copy_cap" and eqCap) and string.format(" (equipment cap %d)", eqCap) or ""
+            say(player, string.format("giveitem %s x%d -> granted %s · refused %d%s", id, n, #uids > 0 and table.concat(uids, ",") or "none", n - #uids, capText))
+        end
     elseif ShopDefs.Get(id) then
         profile.ShopItems = profile.ShopItems or {}
         profile.ShopItems[id] = (profile.ShopItems[id] or 0) + n
@@ -352,11 +362,16 @@ end
 handlers.bag = function(player)
     local profile = DataService.Get(player)
     if not profile then say(player, "Profile not loaded yet") return end
-    local _, lv = ShopService.BagInfo(profile)
-    say(player, string.format("Bag Lv.%d · %d / %d units", lv, ShopService.ItemUnits(profile), ShopService.ItemCap(profile)))
+    local BagCategories = require(RS.Modules.BagCategories)
+    local usage, parts = BagCategories.Usage(profile), {}
+    for _, c in ipairs(BagCategories.List) do
+        local u = usage[c.id]
+        table.insert(parts, string.format("%s %d%s%s", c.name, u.used, u.cap and ("/" .. u.cap) or "", u.over and " Over" or ""))
+    end
+    say(player, string.format("Bag (BagLevel %s, levels %s) · %s", tostring(profile.BagLevel), BagCategories.LevelsEnabled() and "on" or "off", table.concat(parts, " · ")))
 end
 
--- /fillitems <n> — เติม Inventory.CandyStick ให้ยอดรวม Items = n ยูนิต (เกินความจุได้ — ใช้เทส Bag full / grandfather)
+-- /fillitems <n> — BAG-V3: set Inventory.CandyStick so the materials category holds n pieces (may pass caps — grandfather tests)
 --    ปรับได้แค่ CandyStick: n ต่ำกว่ายอดของชนิดอื่นรวมกัน = CandyStick เหลือ 0 แล้วบอกยอดจริง
 handlers.fillitems = function(player, args)
     local n = tonumber(args[1])
@@ -364,11 +379,13 @@ handlers.fillitems = function(player, args)
     local profile = DataService.Get(player)
     if not profile then say(player, "Profile not loaded yet") return end
     profile.Inventory = profile.Inventory or {}
-    local new = math.max(0, (profile.Inventory.CandyStick or 0) + n - ShopService.ItemUnits(profile))
+    local BagCategories = require(RS.Modules.BagCategories)
+    local new = math.max(0, (profile.Inventory.CandyStick or 0) + n - BagCategories.Usage(profile).materials.used)
     profile.Inventory.CandyStick = new > 0 and new or nil
     SyncInventory:FireClient(player, profile.Inventory)
     ToolService.Refresh(player)
-    say(player, string.format("Items filled to %d units", ShopService.ItemUnits(profile)))
+    ShopService.PushSync(player)
+    say(player, string.format("Materials filled to %d pieces", BagCategories.Usage(profile).materials.used))
 end
 
 -- ตัวแยกคำสั่งตัวเดียวของสคริปต์นี้ — ทั้งทางแชตและทาง DebugInvoke เข้าทางนี้เหมือนกัน

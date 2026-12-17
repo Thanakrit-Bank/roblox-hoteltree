@@ -147,8 +147,23 @@ local function mountsFor(def, slot, isShop)
 	return { slot }
 end
 
--- equip = profile.Equipment, weapons = profile.Weapons; returns the number of looks built
-function EquipLooks.Build(char, equip, weapons)
+-- in-hand mounts follow the selected hand (TAG-6-FIX4b): no hand selected = no look in either hand. Server-built,
+-- so every client sees the hand empty; the item stays in its slot and saved data is not touched
+local HAND_MOUNTS = { Grip = true, OffGrip = true }
+EquipLooks.HAND_MOUNTS = HAND_MOUNTS
+
+-- equipped ref -> def, id, uid (uid only for weapon copies)
+local function resolve(ref, weapons)
+	if type(ref) ~= "string" then return nil, nil, nil end
+	local uid = string.match(ref, "^w:(%w+)$")
+	local id = uid and (type(weapons) == "table" and weapons[uid] and weapons[uid].d) or string.match(ref, "^shop:(.+)$")
+	local def = uid and id and WeaponDefs.Get(id) or ItemTags.Get(ref)
+	return def, id, uid
+end
+
+-- equip = profile.Equipment, weapons = profile.Weapons; handsShown = false leaves the in-hand mounts out
+-- (nil = shown, for rigs with no selected hand); returns the number of looks built
+function EquipLooks.Build(char, equip, weapons, handsShown)
 	if not char then return 0 end
 	local old = char:FindFirstChild(EquipLooks.FOLDER)
 	if old then old:Destroy() end
@@ -157,21 +172,78 @@ function EquipLooks.Build(char, equip, weapons)
 	folder.Name = EquipLooks.FOLDER
 	local n, backs = 0, 0
 	for _, slot in ipairs(ItemTags.SLOTS) do
-		local ref = equip[slot]
-		if type(ref) == "string" then
-			local uid = string.match(ref, "^w:(%w+)$")
-			local id = uid and (type(weapons) == "table" and weapons[uid] and weapons[uid].d) or string.match(ref, "^shop:(.+)$")
-			local def = uid and id and WeaponDefs.Get(id) or ItemTags.Get(ref)
-			if def then
-				for _, m in ipairs(mountsFor(def, slot, uid == nil)) do
-					if m == "Back" then backs += 1; m = (backs == 1) and "Back1" or "Back2" end
-					if EquipLooks.Mount(char, m, def, id, folder) then n += 1 end
-				end
+		local def, id, uid = resolve(equip[slot], weapons)
+		if def then
+			for _, m in ipairs(mountsFor(def, slot, uid == nil)) do
+				if m == "Back" then backs += 1; m = (backs == 1) and "Back1" or "Back2" end
+				if (handsShown ~= false or not HAND_MOUNTS[m]) and EquipLooks.Mount(char, m, def, id, folder) then n += 1 end
 			end
 		end
 	end
 	folder.Parent = char
 	return n
 end
+
+-- draw / stow: clear the in-hand looks and, when shown, mount them again from the current slots; every other look
+-- stays as built. Returns the number of in-hand looks now on the body
+function EquipLooks.SetHands(char, equip, weapons, shown)
+	local folder = char and char:FindFirstChild(EquipLooks.FOLDER)
+	if not folder then return 0 end
+	for _, c in ipairs(folder:GetChildren()) do
+		if HAND_MOUNTS[c:GetAttribute("EquipLook")] then c:Destroy() end
+	end
+	if not shown or type(equip) ~= "table" then return 0 end
+	local n = 0
+	for _, slot in ipairs({ "MainHand", "OffHand" }) do
+		local def, id, uid = resolve(equip[slot], weapons)
+		if def then
+			for _, m in ipairs(mountsFor(def, slot, uid == nil)) do
+				if HAND_MOUNTS[m] and EquipLooks.Mount(char, m, def, id, folder) then n += 1 end
+			end
+		end
+	end
+	return n
+end
+
+-- EUI5-FIX5 (17 Dec 2026): display-only copies of the Workspace.Weapon models in RS.EquipModels, named by def.look,
+-- so the client (InventoryController weaponTemplate step 1) and sourceFor find them while Workspace.Weapon is not
+-- streamed in. Workspace.Weapon itself is never moved or changed. Idempotent: a copy that already exists is kept.
+function EquipLooks.PublishWeaponModels(): number
+	local w = workspace:FindFirstChild("Weapon")
+	if not w then
+		warn("[EquipLooks] Workspace.Weapon missing; RS.EquipModels not filled")
+		return 0
+	end
+	local folder = RS:FindFirstChild("EquipModels")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "EquipModels"
+		folder.Parent = RS
+	end
+	local lookOf = {}
+	for _, d in ipairs(WeaponDefs.List) do
+		lookOf[d.name] = d.look
+		lookOf[d.id] = d.look
+	end
+	local n = 0
+	for _, m in ipairs(w:GetChildren()) do
+		local key = lookOf[m.Name] or m.Name
+		local c = m:IsA("Model") and not folder:FindFirstChild(key) and m:Clone() or nil
+		if c then
+			c.Name = key
+			for _, d in ipairs(c:GetDescendants()) do
+				if d:IsA("LuaSourceContainer") then
+					d:Destroy()
+				elseif d:IsA("BasePart") then
+					d.Anchored = true; d.CanCollide = false; d.CanTouch = false; d.CanQuery = false
+				end
+			end
+			c.Parent = folder
+			n += 1
+		end
+	end
+	return n
+end
+EquipLooks.PublishWeaponModels()
 
 return EquipLooks

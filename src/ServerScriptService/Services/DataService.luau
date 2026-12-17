@@ -38,7 +38,7 @@ local PROFILE_TEMPLATE = {
     Weapons = {},                   -- [uid] = { d = "<WeaponDefs id>", l = <level >= 1> }
     NextUid = 1,                    -- per-profile uid counter, only ever increases
     Hotbar = { false, false, false, false, false },   -- SM-1 (v8): slot 1..5 -> item key or false = empty; Carried = set(Hotbar)
-    Version = 8,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
+    Version = 9,                    -- 🔢 schema version ของโปรไฟล์ (ดู migrateSchema ข้างล่าง) — ต้องเท่า SCHEMA_VERSION เสมอ
 }
 
 -- 🔢 migration ตาม schema version — จุดเดียวของทั้งเกมที่ไต่เวอร์ชันข้อมูลผู้เล่น (เรียกหลัง Reconcile เสมอ)
@@ -49,7 +49,7 @@ local PROFILE_TEMPLATE = {
 --                            v6 (CEO 12 ต.ค. 2026) ลบ Learned.bp_zone_Sweet ที่ได้ฟรีจาก template/v4 L5 · คีย์อื่นใน Learned ไม่แตะ
 -- หมายเหตุขอบเขตรอบแรก: โปรไฟล์ก่อนมี Version จะถูก Reconcile เติมเป็น 1 ไปแล้ว ⇒ แยกจากโปรไฟล์ใหม่ไม่ได้
 -- ซึ่งไม่เป็นไร เพราะ v0→v1 ไม่มีการย้ายข้อมูลเลย (เพิ่ม field ล้วน ๆ ซึ่ง Reconcile จัดการครบ) — ตั้งแต่ v2 ไปจะแยกได้ชัด
-local SCHEMA_VERSION = 8   -- SM-1 (12 Dec 2026): Hotbar order in the save (SAVE-MIG, decision 73)
+local SCHEMA_VERSION = 9   -- BAG-V3 (17 Dec 2026): bag categories (v9 = log only, no data moves). v8 = SM-1 Hotbar order (decision 73)
 
 -- 🔢 ขั้น v5 (dl-034 · Inventory v2 S4) แยกเป็นฟังก์ชันให้ harness เทสตรงได้ (_QA.MigrateV5) → learned, dropped, zones
 --    learned = โซนที่เพิ่งเรียน · dropped = ใบที่ถูกล้าง: ใบส่วนเกิน / ใบของโซนที่เรียนแล้ว / id ไม่ valid หรือจำนวนไม่ใช่เลข ≥ 1 (นับคีย์ละ 1) / คีย์ blueprint: ใน Carried+SeenItems
@@ -314,6 +314,21 @@ local function reconcileHotbar(data, owned)
     return log
 end
 
+-- v8 -> v9 (BAG-V3, CEO 17 Dec 2026): bag categories are derived from item tags, so nothing moves and nothing is deleted.
+--    BagLevel stays as stored (levels are off, CEO Q4). Over a new cap = keep everything (grandfather, Q5).
+--    Pure on `data` (harness: _QA.MigrateV9). Version = 9 is the last write. Returns { used = {cat=n}, over = {cat=true} }.
+local function migrateV9(data)
+    local log = { used = {}, over = {} }
+    if type(data) ~= "table" or (tonumber(data.Version) or 0) >= 9 then return log end
+    local BagCategories = require(RS.Modules.BagCategories)
+    for cat, u in pairs(BagCategories.Usage(data)) do
+        log.used[cat] = u.used
+        if u.over then log.over[cat] = true end
+    end
+    data.Version = 9
+    return log
+end
+
 local function migrateSchema(data)
     if type(data) ~= "table" then return end
     local v = tonumber(data.Version) or 0
@@ -420,8 +435,13 @@ local function migrateSchema(data)
         v8log = migrateV8(data)
         v = 8
     end
+    local v9log   -- BAG-V3: v8 -> v9 bag categories (log only) · nil = did not run
+    if v < 9 then
+        v9log = migrateV9(data)
+        v = 9
+    end
     data.Version = math.max(v, SCHEMA_VERSION)   -- โปรไฟล์จากบิลด์ใหม่กว่า (v สูงกว่า) คงเลขเดิมไว้ ไม่ถอยหลัง
-    return v4log, v5log, v6log, v7log, v8log
+    return v4log, v5log, v6log, v7log, v8log, v9log
 end
 
 -- SM-4 (SAVE-MIG 4.2, CEO Q3-A): Studio Play uses the test store while ServerStorage.SaveMigTestStore == true.
@@ -562,7 +582,7 @@ local function loadFromStore(store, key, player)
     end
     profile:Reconcile()                -- เติม field ใหม่ ๆ ที่เพิ่มภายหลัง
     local loadedVersion = tonumber(profile.Data.Version) or 0   -- before migrate: for the newer-schema log
-    local v4log, v5log, v6log, v7log, v8log = migrateSchema(profile.Data)   -- 🔢 ไต่เวอร์ชันข้อมูล (ต้องอยู่หลัง Reconcile — ไม่งั้น field ใหม่ยังไม่มีให้ดู)
+    local v4log, v5log, v6log, v7log, v8log, v9log = migrateSchema(profile.Data)   -- 🔢 ไต่เวอร์ชันข้อมูล (ต้องอยู่หลัง Reconcile — ไม่งั้น field ใหม่ยังไม่มีให้ดู)
     if v4log then   -- 📝 หลักฐานการล้างบนเซิร์ฟเวอร์จริง (QA C11) — หนึ่งบรรทัดต่อผู้เล่นที่เพิ่งไต่ขึ้น v4
         print(("[DataService] migrate v%s→v4 user=%s rooms=%s slots=%s carriedRoom=%s seenRoom=%s duck=%s duckDrop=%s"):format(
             tostring(v4log.from), tostring(player.UserId), tostring(v4log.rooms), tostring(v4log.slots),
@@ -587,6 +607,14 @@ local function loadFromStore(store, key, player)
     if v8log then   -- SM-1: one line per player who just moved to v8 (ids printed whole, never cut)
         print(("[migrate v7→v8] user=%d placed=%d hotbarDropped=%d order=%s"):format(
             player.UserId, v8log.placed, v8log.hotbarDropped, table.concat(v8log.order, "|")))
+    end
+    if v9log then   -- BAG-V3: one line per player who just moved to v9 (pieces per category + over-cap flags)
+        local overs = {}
+        for cat in pairs(v9log.over) do table.insert(overs, cat) end
+        table.sort(overs)
+        print(("[migrate v8→v9] user=%d materials=%d usable=%d equipment=%d rooms=%d over=%s"):format(player.UserId,
+            v9log.used.materials or 0, v9log.used.usable or 0, v9log.used.equipment or 0, v9log.used.rooms or 0,
+            #overs > 0 and table.concat(overs, "|") or "none"))
     end
     -- [PLOT-256 fix B] CEO 12 Dec 2026: grade 9 no longer exists, turn it into grade 8 (rule 1 Oct: never lose items). Every load, idempotent, only `grade` changes, no schema bump.
     do
@@ -731,7 +759,7 @@ end
 
 -- 🧪 test seam (QA Seam-A · การ์ด ③): ให้เทสเรียก migrate + template บน store ปลอม `ProfileStore.New("QA_V4_*", Template).Mock`
 --    อ่านอย่างเดียว ห้ามแก้ Template จากข้างนอก · ไม่มีผลกับเกม (ไม่มีโค้ดเกมเรียก)
-DataService._QA = { Template = PROFILE_TEMPLATE, Migrate = migrateSchema, MigrateV5 = migrateV5, MigrateV6 = migrateV6, MigrateV7 = migrateV7, MigrateV8 = migrateV8, ReconcileHotbar = reconcileHotbar, ResolveStoreName = resolveStoreName, StoreName = PLAYER_STORE_NAME, BackupStoreName = BACKUP_STORE_NAME, ResolveBackupName = resolveBackupName, SchemaVersion = SCHEMA_VERSION }
+DataService._QA = { Template = PROFILE_TEMPLATE, Migrate = migrateSchema, MigrateV5 = migrateV5, MigrateV6 = migrateV6, MigrateV7 = migrateV7, MigrateV8 = migrateV8, MigrateV9 = migrateV9, ReconcileHotbar = reconcileHotbar, ResolveStoreName = resolveStoreName, StoreName = PLAYER_STORE_NAME, BackupStoreName = BACKUP_STORE_NAME, ResolveBackupName = resolveBackupName, SchemaVersion = SCHEMA_VERSION }
 -- 🧪 Seam-B (QA): โหลดโปรไฟล์ผ่านเส้นทาง Load จริง (StartSession→Reconcile→migrate→handout) บน store ที่เทสส่งมา (`store.Mock`)
 --    มีเฉพาะใน Studio และเช็ค IsStudio ซ้ำตอนเรียก ⇒ เกมจริงไม่มีทางเรียกได้
 if game:GetService("RunService"):IsStudio() then

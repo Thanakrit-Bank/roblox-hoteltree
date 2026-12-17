@@ -136,3 +136,9 @@ end)
 
 -- 💀 ตาย/เกิดใหม่ = ปิดเอง (ScreenGui ตั้ง ResetOnSpawn = false จึงไม่ปิดให้)
 if UILifecycle then UILifecycle.bindClose(hide) end
+-- TAG-6-FIX6 W: the tree-upgrade window is a modal window (CEO: no walking, no attack while open)
+do
+    local mlM = RS:FindFirstChild("Modules") and RS.Modules:FindFirstChild("ModalLock")
+    local ok, ModalLock = pcall(function() return mlM and require(mlM) end)
+    if ok and ModalLock then ModalLock.watch("TreeUpgrade", dim, hide) end
+end

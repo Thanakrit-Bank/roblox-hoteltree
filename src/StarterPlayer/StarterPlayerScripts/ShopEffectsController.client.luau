@@ -33,14 +33,9 @@ RunService.Heartbeat:Connect(function()
     local host                      -- ชิ้นที่ควรเอาไฟไปเกาะ
     if def and def.effect == "light" then
         host = tool:FindFirstChild("Handle")
-    else
-        local offId = offHandShopId()
-        local offDef = offId and ShopDefs.Get(offId)
-        if offDef and offDef.effect == "light" then
-            def = offDef
-            host = leftHandPart()
-        end
     end
+    -- TAG-6-FIX6 T: the OffHand Torch light is now server-built inside OffHandVisual (ToolService.ApplyOffHand),
+    --   so every player sees it and it goes out when the hand is stowed. This client light is only for a held Tool torch.
     if host then
         if not torchLight or torchLight.Parent ~= host then
             if torchLight then torchLight:Destroy() end

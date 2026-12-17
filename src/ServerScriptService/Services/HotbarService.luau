@@ -112,11 +112,12 @@ function HotbarService.Snapshot(profile)
 	return slots
 end
 
-function HotbarService.Push(player)
+-- refused (EUI5-FIX2) = refusal code when this push undoes a refused move; the client then shows its "did not go through" toast
+function HotbarService.Push(player, refused: string?)
 	local profile = getProfile(player); if not profile then return end
 	local n = (rev[player] or 0) + 1
 	rev[player] = n
-	send("SyncHotbar", player, { slots = HotbarService.Snapshot(profile), rev = n })
+	send("SyncHotbar", player, { slots = HotbarService.Snapshot(profile), rev = n, refused = refused })
 end
 
 local function changed(player, profile, bar)
@@ -147,16 +148,19 @@ function HotbarService.Place(player, key, slot)
 	if not validSlot(slot) then return false, "bad_slot" end
 	if isEquipmentKey(key) then
 		send("Notify", player, "🤚 Equipment goes in an equipment slot, not the hotbar.")
-		HotbarService.Push(player) -- undo the client's optimistic move
+		HotbarService.Push(player, "equipment") -- undo the client's optimistic move
 		return false, "equipment"
 	end
 	if not HotbarService.Owned(profile, key) then
-		HotbarService.Push(player)
+		HotbarService.Push(player, "not_owned")
 		return false, "not_owned"
 	end
 	local bar = hotbarOf(profile)
 	local from = slotOf(bar, key)
-	if from == slot then return true, "same" end
+	if from == slot then
+		HotbarService.Push(player) -- EUI5-FIX6: nothing moves; the push puts the server's slots back on a client whose instant move guessed wrong
+		return true, "same"
+	end
 	if from then
 		bar[from], bar[slot] = bar[slot], key -- swap (the other slot may be empty)
 	else
@@ -171,7 +175,7 @@ function HotbarService.Clear(player, slot)
 	if not validSlot(slot) then return false, "bad_slot" end
 	local bar = hotbarOf(profile)
 	if bar[slot] == false then
-		HotbarService.Push(player)
+		HotbarService.Push(player, "empty")
 		return false, "empty"
 	end
 	bar[slot] = false
