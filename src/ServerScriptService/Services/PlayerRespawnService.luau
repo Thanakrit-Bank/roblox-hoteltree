@@ -72,6 +72,9 @@ local function onCharacter(player: Player, char: Model)
 		if player.Parent == Players and player.Character == char then
 			player:SetAttribute("RespawnAt", workspace:GetServerTimeNow() + Players.RespawnTime)
 		end
+		-- DL-2 (CEO 75-77): death loss at Died, never at respawn, so leaving during the wait cannot skip it
+		local okDL, errDL = pcall(function() require(script.Parent.DeathLossService).OnDied(player) end)
+		if not okDL then warn("[PlayerRespawnService] death loss failed:", errDL) end
 	end)
 end
 

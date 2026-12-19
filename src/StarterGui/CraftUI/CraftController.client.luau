@@ -474,6 +474,7 @@ task.spawn(function()
     local t0 = os.clock()
     while not (SyncInventory and SyncData) and os.clock() - t0 < 50 do task.wait(0.25) end
     if SyncInventory then SyncInventory.OnClientEvent:Connect(function(t) if type(t) == "table" then inv = t; refreshAll() end end)
+        task.spawn(function() local r = Remotes.get("RequestInventorySync", 15); if r then r:FireServer() end end) -- DL-5d: ask for the inventory snapshot now that the handler above is connected
     else warn("[CraftController] ไม่มี SyncInventory — จำนวน Core/วัตถุดิบจะเป็น 0") end
     if SyncData then SyncData.OnClientEvent:Connect(function(d) if type(d) == "table" and tonumber(d.Cash) then cash = d.Cash; refreshCraftButton() end end)
     else warn("[CraftController] ไม่มี SyncData — ปุ่มคราฟจะเทา \"เงินไม่พอ\"") end

@@ -30,6 +30,7 @@ local bpRng = Random.new()  -- M4: RNG แยกของการทอยใ�
 
 local Notify         = RS.Remotes.Notify
 local SyncInventory  = RS.Remotes.SyncInventory
+local RateLimit      = require(RS.Modules.RateLimit)  -- DL-5d: RequestInventorySync cooldown
 local HARVEST_MAX_DIST = 24   -- server เช็คระยะผู้เล่น↔โคนต้น (prompt 14 + รัศมีต้น + เผื่อ lag)
 local DROP_SIZE = 2.2         -- ด้านยาวสุดของชิ้นผลที่ลอยเข้าตัว (studs)
 local DROP_MODEL_SIZE = 3     -- ด้านยาวสุดของของดรอปที่วางบนพื้น (studs)
@@ -558,6 +559,34 @@ local function findSource(src, name)
 end
 
 function MaterialService.Init()
+    -- DL-5d: client pull for the inventory snapshot (same pattern as RequestEquipSync, EUI5-FIX2).
+    -- Each client controller fires it once after its own SyncInventory handler is connected, so a join push
+    -- that arrived before the UI was ready is sent again. Pulls inside the cooldown get ONE trailing push
+    -- instead of being dropped (3 controllers fire within the same second at join).
+    local reqInvSync = SyncInventory.Parent:FindFirstChild("RequestInventorySync")
+    if not reqInvSync then
+        reqInvSync = Instance.new("RemoteEvent")
+        reqInvSync.Name = "RequestInventorySync"
+        reqInvSync.Parent = SyncInventory.Parent
+    end
+    local invSyncPending = {}   -- [userId] = true while a trailing push is scheduled
+    reqInvSync.OnServerEvent:Connect(function(plr)
+        if RateLimit.check(plr, "InvSync", RateLimit.Sync) then
+            MaterialService.PushInventory(plr)
+            return
+        end
+        local uid = plr.UserId
+        if invSyncPending[uid] then return end
+        invSyncPending[uid] = true
+        task.delay(RateLimit.Sync, function()
+            invSyncPending[uid] = nil
+            if plr.Parent then
+                RateLimit.stamp(plr, "InvSync")
+                MaterialService.PushInventory(plr)
+            end
+        end)
+    end)
+
     -- 1) เตรียม template: ต้น (workspace."Hotel Material"."Base Drop"/<zone> · fallback workspace."Drop material") → ServerStorage.HarvestModels
     --                     ชิ้นผลที่ดรอป (workspace."Hotel Material"."Item Drop"/<zone> · fallback workspace."Item drop material") → ReplicatedStorage.MaterialModels[id] (ไอคอน/ของในมือ/ชิ้นที่ลอย)
     local old = SS:FindFirstChild("HarvestModels"); if old then old:Destroy() end

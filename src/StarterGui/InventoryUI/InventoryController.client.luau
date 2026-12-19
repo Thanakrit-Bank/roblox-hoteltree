@@ -1454,6 +1454,7 @@ SyncInventory.OnClientEvent:Connect(function(t) if type(t)=="table" then mats=t
     if panel.Visible and currentTab~="rooms" then renderContent() end
     if currentKey and currentKey:match("^material:") then refreshPopup() end
 end end)
+task.spawn(function() local r = Remotes.get("RequestInventorySync", 15); if r then r:FireServer() end end) -- DL-5d: ask for the inventory snapshot now that the handler above is connected
 SyncRoomItems.OnClientEvent:Connect(function(t)
     if type(t)=="table" then roomItems=t
         if panel.Visible and currentTab=="rooms" then renderContent() end   -- other tabs: header counts are per tab, rooms only change here

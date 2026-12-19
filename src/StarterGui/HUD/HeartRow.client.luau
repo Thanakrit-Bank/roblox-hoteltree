@@ -8,7 +8,7 @@ local player = Players.LocalPlayer
 local gui = script.Parent
 
 local C_EMPTY, C_EMPTY_S = Color3.fromRGB(42,45,58), Color3.fromRGB(139,144,163)
-local C_RED, C_OR, C_DARK = Color3.fromRGB(255,92,138), Color3.fromRGB(255,159,90), Color3.fromRGB(17,19,27)
+local C_RED, C_OR, C_DARK = Color3.fromRGB(235,30,45), Color3.fromRGB(255,159,90), Color3.fromRGB(17,19,27)
 
 local row = Instance.new("Frame")
 row.Name = "HeartRow"; row.AnchorPoint = Vector2.new(0.5,1); row.Position = UDim2.new(0.5,0,1,-80)

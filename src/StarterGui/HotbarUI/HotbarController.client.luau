@@ -479,6 +479,7 @@ player.CharacterAdded:Connect(function(c) hideNative(); hookChar(c) end)
 
 local function onSync() autofill(); render() end
 SyncInventory.OnClientEvent:Connect(function(t) if type(t)=="table" then mats=t; onSync() end end)
+task.spawn(function() local r = Remotes.get("RequestInventorySync", 15); if r then r:FireServer() end end) -- DL-5d: ask for the inventory snapshot now that the handler above is connected
 SyncRoomItems.OnClientEvent:Connect(function(t) if type(t)=="table" then roomItems=t; onSync() end end)
 
 -- 🎒 ของเข้า/ออกกระเป๋า = เหตุการณ์ (เดิมโพล autofill ทุก 0.6 วิ)
