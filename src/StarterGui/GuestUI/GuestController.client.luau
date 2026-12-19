@@ -37,9 +37,17 @@ local popLayer = Instance.new("ScreenGui"); popLayer.Name="GuestPopLayer"; popLa
 -- Spec B: จอเตี้ยและมี HUD.Toast โชว์อยู่จริง (เช่น 2 บรรทัด 68 px) → เลื่อนป้ายทั้งคู่ลงด้วย holder ให้ขอบบนตัวหนังสือหลักห่างขอบล่าง toast ≥ 8 px ตลอดการลอย
 local function toastHolder()
     local hud = playerGui:FindFirstChild("ToastLayer") or playerGui:FindFirstChild("HUD")   -- BAG3-EQFULL-PLOTSHOP: HUDController moves Toast into ToastLayer
-    local toast = hud and hud:FindFirstChild("Toast")
-    if not (hud and hud:IsA("ScreenGui") and hud.Enabled and toast and toast:IsA("TextLabel") and toast.Visible and toast.TextTransparency < 1) then return nil end
-    local bottom = toast.AbsolutePosition.Y + toast.AbsoluteSize.Y - popLayer.AbsolutePosition.Y
+    -- BAG3-PH2-FIX: the pop goes below the lowest visible toast row (row 1 Toast, row 2 GuestToast)
+    if not (hud and hud:IsA("ScreenGui") and hud.Enabled) then return nil end
+    local bottom = nil
+    for _, name in ipairs({"Toast", "GuestToast"}) do
+        local row = hud:FindFirstChild(name)
+        if row and row:IsA("TextLabel") and row.Visible and row.TextTransparency < 1 then
+            local b = row.AbsolutePosition.Y + row.AbsoluteSize.Y - popLayer.AbsolutePosition.Y
+            if not bottom or b > bottom then bottom = b end
+        end
+    end
+    if not bottom then return nil end
     local dy = math.ceil(bottom + 8 + 14 - 96)  -- 96 = จุดสูงสุดของศูนย์กลางป้ายหลัก, 14 = ครึ่งความสูง TextBounds จริง 28
     if dy <= 0 then return nil end
     local h = Instance.new("Frame"); h.Name="CheckoutPopHolder"; h.BackgroundTransparency=1; h.Size=UDim2.fromScale(1,1); h.Position=UDim2.fromOffset(0,dy); h.Parent=popLayer

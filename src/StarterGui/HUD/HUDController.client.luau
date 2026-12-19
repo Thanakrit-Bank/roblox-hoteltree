@@ -35,15 +35,32 @@ local gui = script.Parent
 local cashLabel = gui.CashPanel.Cash
 local incLabel = gui.CashPanel.Income
 local toast = gui.Toast
--- BAG3-EQFULL-PLOTSHOP: toast gets its own layer above every window (HUD=0 drew under ShopUI/CraftUI/InventoryUI=100,
+-- BAG3-EQFULL-PLOTSHOP: toasts get their own layer above every window (HUD=0 drew under ShopUI/CraftUI/InventoryUI=100,
 -- Tree/Elevator=200, InvDetailLayer=900); below both drag ghosts: HBDragGhost (1000) and EUI5_DragLayer (1000), both above ToastLayer 950. GuestController looks for ToastLayer first.
+-- BAG3-PH2-FIX: ToastLayer holds two rows: row 1 Toast (non-guest, queued) and row 2 GuestToast (guest checkouts, coalesced).
 do
     local layer = Instance.new("ScreenGui")
     layer.Name = "ToastLayer"; layer.ResetOnSpawn = false; layer.DisplayOrder = 950
     layer.IgnoreGuiInset = gui.IgnoreGuiInset; layer.ScreenInsets = gui.ScreenInsets; layer.ZIndexBehavior = gui.ZIndexBehavior
     layer.Parent = gui.Parent
     toast.Parent = layer
+    -- BAG3-PH2-FIX row 2: GuestToast = same style as Toast at ~80% size, directly under row 1 (kind "guest" only).
+    local g = toast:Clone()
+    g.Name = "GuestToast"; g.Active = false; g.Text = ""
+    g.BackgroundTransparency = 1; g.TextTransparency = 1
+    g.Size = UDim2.fromOffset(math.floor(toast.Size.X.Offset * 0.8), math.floor(toast.Size.Y.Offset * 0.8))
+    local gc = g:FindFirstChildOfClass("UISizeConstraint")
+    if gc then gc.MaxSize = Vector2.new(math.floor(gc.MaxSize.X * 0.8), math.floor(gc.MaxSize.Y * 0.8)) end
+    g.Parent = layer
 end
+local guestToast = toast.Parent:FindFirstChild("GuestToast")
+local GUEST_ROW_GAP = 4
+-- row 2 follows row 1's real bottom edge (44 px one line, 68 px two lines) so the rows never overlap
+local function placeGuestToast()
+    guestToast.Position = UDim2.new(0.5, 0, 0, toast.Position.Y.Offset + toast.AbsoluteSize.Y + GUEST_ROW_GAP)
+end
+toast:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeGuestToast)
+placeGuestToast()
 local queuePanel = waitFor(gui, "QueuePanel")
 local queueLabel = waitFor(queuePanel, "Label")
 local repPanel = waitFor(gui, "ReputationPanel")
@@ -134,6 +151,9 @@ local function resetToastStyle()
     toastStroke.Transparency = 1
 end
 
+-- BAG3-PH2-FIX (CEO option ค): row 1 = Toast, every kind except "guest", FIFO; 4 kept = 1 on screen + 3 queued.
+-- A 5th drops the oldest queued item, never the one on screen.
+local TOAST_QUEUE_CAP = 3
 local toastQueue = {}
 local showing = false
 local function runToast()
@@ -168,8 +188,45 @@ local function runToast()
     end)
 end
 
-Notify.OnClientEvent:Connect(function(msg, kind)
+
+-- BAG3-PH2-FIX row 2: guest checkouts, no queue. Each guest Notify adds to the running total, restarts the 2.6 s hold;
+-- the total and count reset once the label has faded.
+local guestTotal, guestCount, guestSeq = 0, 0, 0
+local guestFade = nil
+local function guestText(total, n)
+    return string.format("+$%s · %d %s", NumberFormat.Abbreviate(total), n, n == 1 and "guest" or "guests")
+end
+local function showGuest(amount)
+    amount = tonumber(amount)
+    if not amount or amount ~= amount or amount < 0 or amount == math.huge then amount = 0 end
+    guestTotal += amount
+    guestCount += 1
+    guestSeq += 1
+    local seq = guestSeq
+    guestToast.Text = guestText(guestTotal, guestCount)
+    if guestFade then guestFade:Cancel(); guestFade = nil end
+    TweenService:Create(guestToast, TweenInfo.new(0.3), {BackgroundTransparency = 0.1, TextTransparency = 0}):Play()
+    task.delay(2.6, function()
+        if seq ~= guestSeq then return end
+        guestFade = TweenService:Create(guestToast, TweenInfo.new(0.4), {BackgroundTransparency = 1, TextTransparency = 1})
+        guestFade:Play()
+        task.wait(0.5)
+        if seq ~= guestSeq then return end
+        guestFade = nil
+        guestTotal, guestCount = 0, 0
+    end)
+end
+
+-- Notify(msg, kind, amount?) · amount is read only for kind "guest" (GuestService checkout)
+Notify.OnClientEvent:Connect(function(msg, kind, amount)
+    if kind == "guest" then
+        showGuest(amount)
+        return
+    end
     table.insert(toastQueue, {msg = tostring(msg), kind = kind})
+    if #toastQueue > TOAST_QUEUE_CAP then
+        table.remove(toastQueue, 1)
+    end
     runToast()
 end)
 

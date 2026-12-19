@@ -1756,10 +1756,11 @@ local function spawnGuest(entry, guestType)
                     amount=payment, grade=grade,
                     guest=model,
                 })
+                -- BAG3-PH2-FIX: kind "guest" + numeric amount → HUD row 2 sums checkouts without parsing text
                 Notify:FireClient(player, string.format(
                     "%s %s checkout — +$%s",
                     guestType.emoji, guestType.name, NumberFormat.Abbreviate(payment)
-                ))
+                ), "guest", payment)
             end
 
             if guestsByPlot[plotIdx] then guestsByPlot[plotIdx][slotId]=nil end
